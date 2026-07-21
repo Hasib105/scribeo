@@ -7,7 +7,7 @@ from functools import lru_cache
 import edge_tts
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from moviepy.editor import (
+from moviepy import (
     VideoClip,
     AudioFileClip,
     concatenate_videoclips,
@@ -119,7 +119,7 @@ def make_step_clip(base_code, add_code, audio_clip):
 
         return render_code_cached(base_code + partial)
 
-    return VideoClip(make_frame, duration=duration).set_fps(FPS).set_audio(audio_clip)
+    return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
 def main():
@@ -160,7 +160,7 @@ def main():
     final_video = concatenate_videoclips(video_clips, method="compose")
     # Set the audio track explicitly from the concatenated per-step audio — relying
     # on per-clip set_audio + compose alone was dropping the sound in the output.
-    final_video = final_video.set_audio(concatenate_audioclips(audio_clips))
+    final_video = final_video.with_audio(concatenate_audioclips(audio_clips))
     final_video.write_videofile(
         "output_sync.mp4",
         fps=FPS,
