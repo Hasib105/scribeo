@@ -7,6 +7,7 @@ Pillow, NumPy, and (optionally) matplotlib for math rendering.
 
 import math
 import os
+import re
 from functools import lru_cache
 
 import numpy as np
@@ -34,16 +35,32 @@ ACTIVE_ROW = (40, 48, 72)
 
 
 def load_font(size, bold=False):
-    """Load a monospace or sans font, falling back gracefully."""
+    """Load a sans font for UI / theory / math fallback (not monospace)."""
     candidates = [
-        ("C:/Windows/Fonts/consola.ttf", False),
-        ("C:/Windows/Fonts/arial.ttf", True),
-        ("C:/Windows/Fonts/arialbd.ttf", True),
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", False),
-        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", True),
-        ("/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf", False),
+        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
+        "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
+        "C:/Windows/Fonts/calibri.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "C:/Windows/Fonts/consola.ttf",
     ]
-    for path, is_sans in candidates:
+    for path in candidates:
+        if path and os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+
+def load_mono_font(size):
+    """Monospace font for the IDE code editor / terminal."""
+    for path in [
+        "C:/Windows/Fonts/consola.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "C:/Windows/Fonts/arial.ttf",
+    ]:
         if os.path.exists(path):
             try:
                 return ImageFont.truetype(path, size)
@@ -377,53 +394,28 @@ class Canvas:
             draw.polygon([(x, y + 22), (x + 7, y + 17), (x + 14, y + 24)], fill=color)
 
     def _draw_equation(self, draw, img, op):
-        """Render a LaTeX-style equation. Uses matplotlib mathtext if available,
-        falls back to plain text rendering."""
+        """Render a LaTeX-style equation via matplotlib mathtext."""
         x, y = op["pos"]
         latex = op["latex"]
         color = self._ensure_color(op["color"])
         fs = op["font_size"]
 
-        # Try matplotlib mathtext for proper math rendering
-        try:
-            import matplotlib
-            matplotlib.use("Agg")
-            import matplotlib.pyplot as plt
-            from io import BytesIO
-
-            fig, ax = plt.subplots(figsize=(8, 1.5), dpi=100)
-            fig.patch.set_facecolor("#11111a")
-            ax.set_facecolor("#11111a")
-            ax.axis("off")
-
-            text_color_hex = "#{:02x}{:02x}{:02x}".format(*color)
-
-            # Handle highlight terms by splitting
-            if op.get("highlight_terms"):
-                # Render full equation, we'll overlay highlights separately
-                ax.text(0.5, 0.5, f"${latex}$", fontsize=fs, color=text_color_hex,
-                        ha="center", va="center", transform=ax.transAxes)
-            else:
-                ax.text(0.5, 0.5, f"${latex}$", fontsize=fs, color=text_color_hex,
-                        ha="center", va="center", transform=ax.transAxes)
-
-            buf = BytesIO()
-            fig.savefig(buf, format="png", dpi=100, bbox_inches="tight",
-                        facecolor=fig.get_facecolor(), edgecolor="none")
-            plt.close(fig)
-            buf.seek(0)
-
-            eq_img = Image.open(buf).convert("RGBA")
-            # Resize to fit width
+        result = render_latex_to_image(latex, fontsize=fs, color=color)
+        if result is not None:
+            eq_img, _ew, _eh = result
             target_w = min(self.width - 100, eq_img.width)
-            scale = target_w / eq_img.width
-            eq_img = eq_img.resize((int(eq_img.width * scale), int(eq_img.height * scale)), Image.LANCZOS)
-            img.paste(eq_img, (x, y), eq_img)
+            if eq_img.width > target_w:
+                scale = target_w / eq_img.width
+                eq_img = eq_img.resize(
+                    (int(eq_img.width * scale), int(eq_img.height * scale)),
+                    Image.LANCZOS,
+                )
+            img.paste(eq_img, (int(x), int(y)), eq_img)
+            return
 
-        except ImportError:
-            # Fallback: plain text
-            font = load_font(fs)
-            draw.text((x, y), latex, fill=color, font=font)
+        # Readable fallback — strip LaTeX commands, never dump raw backslashes
+        font = load_font(fs)
+        draw.text((x, y), _latex_to_plain(latex), fill=color, font=font)
 
     def _draw_glow(self, img, op):
         """Draw a soft radial glow effect."""
@@ -461,33 +453,215 @@ def cached_render(layers_key, progress, width, height, bg_r, bg_g, bg_b):
 # ---------------------------------------------------------------------------
 # Math rendering helper
 # ---------------------------------------------------------------------------
-def render_latex_to_image(latex_str, fontsize=32, color=(217, 224, 238), dpi=100):
-    """Render a LaTeX string to a PIL Image using matplotlib.
+
+def _normalize_latex_key(s: str) -> str:
+    """Normalize LaTeX for equality checks (parts vs formula)."""
+    s = _sanitize_mathtext(s or "")
+    s = s.replace(" ", "").replace("{", "").replace("}", "")
+    return s
+
+
+def _sanitize_mathtext(latex_str: str) -> str:
+    """Normalize common LLM LaTeX so matplotlib mathtext can parse it."""
+    s = (latex_str or "").strip()
+    if not s:
+        return "y"
+    s = s.strip("`")
+    if s.startswith("$$") and s.endswith("$$"):
+        s = s[2:-2]
+    if s.startswith("$") and s.endswith("$"):
+        s = s[1:-1]
+    while r"\\" in s:
+        s = s.replace(r"\\", "\\")
+    s = s.replace("...", r"\cdots")
+    s = s.replace("·", r"\cdot")
+    s = s.replace("−", "-")
+    s = s.replace("*", " ")
+    while "  " in s:
+        s = s.replace("  ", " ")
+    return s.strip()
+
+
+def parts_rebuild_formula(parts, formula) -> bool:
+    """True if joining parts (with or without spaces) matches formula."""
+    if not parts or not formula:
+        return False
+    joined_space = _normalize_latex_key(" ".join(str(p) for p in parts))
+    joined_nospace = _normalize_latex_key("".join(str(p) for p in parts))
+    target = _normalize_latex_key(formula)
+    return joined_space == target or joined_nospace == target
+
+
+def tokenize_formula(formula: str) -> list[str]:
+    """Split a formula into progressive reveal chunks that always rebuild it.
+
+    Prefer splitting on top-level operators (=, +) while keeping LaTeX
+    commands, braces, and parentheses intact. Falls back to the whole formula.
+    """
+    s = _sanitize_mathtext(formula)
+    if not s:
+        return ["y"]
+
+    tokens: list[str] = []
+    buf: list[str] = []
+    brace_depth = 0
+    paren_depth = 0
+    i = 0
+    n = len(s)
+
+    def flush():
+        nonlocal buf
+        piece = "".join(buf).strip()
+        if piece:
+            tokens.append(piece)
+        buf = []
+
+    while i < n:
+        ch = s[i]
+        if ch == "{":
+            brace_depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "}":
+            brace_depth = max(0, brace_depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "(":
+            paren_depth += 1
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == ")":
+            paren_depth = max(0, paren_depth - 1)
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "\\" and brace_depth == 0:
+            buf.append(ch)
+            i += 1
+            while i < n and s[i].isalpha():
+                buf.append(s[i])
+                i += 1
+            continue
+        # Split only at top-level = and +
+        if brace_depth == 0 and paren_depth == 0 and ch in "=+" and buf:
+            if ch == "=":
+                buf.append(ch)
+                flush()
+                i += 1
+                continue
+            flush()
+            buf.append(ch)
+            i += 1
+            continue
+        buf.append(ch)
+        i += 1
+    flush()
+
+    if not tokens:
+        return [s]
+    return tokens
+
+
+def resolve_math_reveal(math_spec: dict, visible_parts: int) -> tuple[str, int]:
+    """Pick the LaTeX string to show for progressive reveal.
+
+    Returns (latex, total_chunks). Ignores LLM parts that don't rebuild formula.
+    """
+    formula = (math_spec or {}).get("formula") or ""
+    parts = (math_spec or {}).get("parts") or []
+
+    if parts and parts_rebuild_formula(parts, formula):
+        chunks = [str(p) for p in parts]
+        n = max(1, len(chunks))
+        vp = max(1, min(n, visible_parts))
+        # Prefer no-space join when that matches; else spaced
+        joined = " ".join(chunks[:vp])
+        return joined, n
+
+    chunks = tokenize_formula(formula) if formula else ["y"]
+    n = max(1, len(chunks))
+    vp = max(1, min(n, visible_parts))
+    # Progressive: show prefix of tokens joined by space
+    revealed = " ".join(chunks[:vp])
+    # On final frame always use canonical formula
+    if vp >= n and formula:
+        revealed = _sanitize_mathtext(formula)
+    return revealed, n
+
+
+def looks_like_math(text: str) -> bool:
+    """Detect formulas that should go through mathtext (not plain text)."""
+    if not text:
+        return False
+    if "\\" in text:
+        return True
+    return bool(re.search(r"[=_^]|[σθαβ∇∂·×∞Σ]|\\frac|\\sum|\\sigma", text))
+
+
+def _latex_to_plain(latex_str: str) -> str:
+    """Best-effort human-readable fallback when mathtext fails."""
+    s = _sanitize_mathtext(latex_str)
+    while r"\\" in s:
+        s = s.replace(r"\\", "\\")
+    replacements = [
+        (r"\cdots", "…"), (r"\ldots", "…"),
+        (r"\sigma", "σ"), (r"\theta", "θ"), (r"\alpha", "α"),
+        (r"\beta", "β"), (r"\nabla", "∇"), (r"\partial", "∂"),
+        (r"\infty", "∞"), (r"\times", "×"), (r"\cdot", "·"),
+        (r"\sum", "Σ"), (r"\frac", ""), (r"\hat", ""),
+        ("{", ""), ("}", ""), ("\\", ""),
+    ]
+    for a, b in replacements:
+        s = s.replace(a, b)
+    return s.strip() or "equation"
+
+
+def render_latex_to_image(latex_str, fontsize=56, color=(217, 224, 238), dpi=160):
+    """Render a LaTeX string to a PIL Image using matplotlib mathtext.
 
     Returns (Image, bbox_width, bbox_height) or None on failure.
     """
+    sanitized = _sanitize_mathtext(latex_str)
+    sanitized = sanitized.rstrip("+-=*/ ")
+
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
         from io import BytesIO
-
-        fig, ax = plt.subplots(figsize=(10, 2), dpi=dpi)
-        fig.patch.set_facecolor("#11111a")
-        ax.set_facecolor("#11111a")
-        ax.axis("off")
-
-        hex_color = "#{:02x}{:02x}{:02x}".format(*color)
-        ax.text(0.5, 0.5, f"${latex_str}$", fontsize=fontsize, color=hex_color,
-                ha="center", va="center", transform=ax.transAxes)
-
-        buf = BytesIO()
-        fig.savefig(buf, format="png", dpi=dpi, bbox_inches="tight",
-                    facecolor=fig.get_facecolor(), edgecolor="none")
-        plt.close(fig)
-        buf.seek(0)
-
-        img = Image.open(buf).convert("RGBA")
-        return img, img.width, img.height
-    except Exception:
+    except ImportError:
         return None
+
+    candidates = [sanitized]
+    if r"\times" in sanitized:
+        candidates.append(sanitized.replace(r"\times", " "))
+
+    for formula in candidates:
+        try:
+            fig = plt.figure(figsize=(14, 2.8), dpi=dpi)
+            fig.patch.set_alpha(0.0)
+            hex_color = "#{:02x}{:02x}{:02x}".format(*color)
+            fig.text(
+                0.5, 0.5, f"${formula}$",
+                fontsize=fontsize, color=hex_color,
+                ha="center", va="center",
+            )
+            buf = BytesIO()
+            fig.savefig(
+                buf, format="png", dpi=dpi, transparent=True,
+                bbox_inches="tight", pad_inches=0.35,
+            )
+            plt.close(fig)
+            buf.seek(0)
+            img = Image.open(buf).convert("RGBA")
+            return img, img.width, img.height
+        except Exception:
+            try:
+                plt.close("all")
+            except Exception:
+                pass
+            continue
+    return None

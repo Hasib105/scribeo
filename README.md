@@ -6,31 +6,54 @@ duration → code types (or terminal runs) within that duration.
 Supports **single-file** and **multi-file project** tutorials with a file tree,
 editor tabs, and a scripted terminal panel.
 
+## View modes
+
+| Action | What you see |
+|--------|----------------|
+| `slide` | Title + bullets + optional formula highlight |
+| `diagram` | **Mermaid** flowchart / sequence / state (draw.io-quality). Falls back to node boxes if Mermaid unavailable |
+| `math` | LaTeX equation via matplotlib mathtext |
+| `whiteboard` | Step-by-step derivation |
+| `type` / `open` / `create` / `run` | VS Code-style IDE |
+
+### Mermaid diagrams (recommended)
+
+Requires **Node.js** (you already need it for `npx`). First render downloads `@mermaid-js/mermaid-cli` automatically.
+
+```bash
+# System design example
+copy examples\system_design_url_shortener.json script_sync.json
+python sync_video_gen.py
+
+# Or generate from a topic (auto-detects domain)
+python gen_script.py "URL shortener system design"
+python gen_script.py "Newton second law physics intuition and math"
+python gen_script.py "Gradient descent math derivation"
+python sync_video_gen.py
+```
+
+Put Mermaid in the script as:
+
+```json
+{
+  "action": "diagram",
+  "diagram": {
+    "title": "Architecture",
+    "mermaid": "flowchart LR\n  A[Client] --> B[API]\n  B --> C[(DB)]"
+  }
+}
+```
+
+Domains auto-detected: `system_design`, `physics`, `math`, `ml`, `programming`.
+
 ## Install
 ```bash
-pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ffmpeg
-# + ffmpeg on the system (brew install ffmpeg / apt install ffmpeg / winget install Gyan.FFmpeg)
+pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ffmpeg matplotlib
+# Node.js required for Mermaid diagrams (npx)
+# Optional: Graphviz (dot) for DOT rendering
 ```
 
-## Setup
-```bash
-cp .env.example .env
-# edit .env and put your GROQ_API_KEY
-```
-
-## Use
-```bash
-# LLM generates a multi-file script (when the topic needs it)
-python gen_script.py "Tiny Python project: greet helper + main, then run"
-python sync_video_gen.py
-
-# Or start from the hand-written example
-copy examples\project_demo.json script_sync.json   # Windows
-# cp examples/project_demo.json script_sync.json  # macOS/Linux
-python sync_video_gen.py
-```
-
-## Script format
+## Script format (IDE)
 
 ```json
 {
@@ -46,17 +69,13 @@ python sync_video_gen.py
 }
 ```
 
-| Action | What happens on screen |
-|--------|-------------------------|
-| `type` | Types `add` into `file` (voice-synced) |
-| `open` | Focuses an existing file in the tree/tab |
-| `create` | Adds a new file, focuses it, optionally types `add` |
-| `run` | Types `cmd` in the terminal, then reveals `output` |
-
 Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still work.
 
 ## Notes
 - `.env` is gitignored — never commit API keys.
 - Terminal `output` is **scripted** (from the JSON), not live execution — videos stay reproducible.
 - Each typed `add` gets a trailing newline so accumulated code stays on separate lines.
-- Final audio is concatenated from the per-step MP3s and set on the video explicitly.
+- Math uses **matplotlib mathtext** — install `matplotlib`. Formulas must not be dumped into `type`/`add`.
+- Mermaid PNGs are cached under `assets/diagrams/`.
+- Each step's voice is attached to that step's video clip so canvas and audio stay in sync.
+- + ffmpeg on the system (`winget install Gyan.FFmpeg` / `brew install ffmpeg`)

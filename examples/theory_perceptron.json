@@ -1,0 +1,82 @@
+{
+  "title": "Perceptron — Theory & Math",
+  "files": {},
+  "active_file": "",
+  "voice": "en-US-AndrewNeural",
+  "intent": "theory",
+  "steps": [
+    {
+      "action": "slide",
+      "say": "A perceptron is the simplest neural unit. It takes several inputs, mixes them with weights, and decides yes or no.",
+      "reveal": "progressive",
+      "slide": {
+        "title": "What is a Perceptron?",
+        "bullets": [
+          "Single neuron with weighted inputs",
+          "Computes a weighted sum plus bias",
+          "Applies an activation to decide output"
+        ],
+        "highlight": "y = \\sigma(w \\cdot x + b)"
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Picture the inputs flowing into one neuron. Each connection carries a weight, then we add bias and activate.",
+      "reveal": "progressive",
+      "diagram": {
+        "title": "Perceptron architecture",
+        "nodes": [
+          {"id": "x1", "label": "x_1", "x": 80, "y": 180, "w": 100, "h": 70, "shape": "circle", "color": "blue"},
+          {"id": "x2", "label": "x_2", "x": 80, "y": 320, "w": 100, "h": 70, "shape": "circle", "color": "blue"},
+          {"id": "xn", "label": "x_n", "x": 80, "y": 460, "w": 100, "h": 70, "shape": "circle", "color": "blue"},
+          {"id": "sum", "label": "\\Sigma w\\cdot x+b", "x": 420, "y": 300, "w": 200, "h": 90, "shape": "box", "color": "orange"},
+          {"id": "act", "label": "\\sigma(\\cdot)", "x": 760, "y": 300, "w": 120, "h": 90, "shape": "box", "color": "purple"},
+          {"id": "y", "label": "y", "x": 1020, "y": 300, "w": 100, "h": 90, "shape": "circle", "color": "green"}
+        ],
+        "edges": [
+          {"from": "x1", "to": "sum", "label": "w_1", "style": "solid"},
+          {"from": "x2", "to": "sum", "label": "w_2", "style": "solid"},
+          {"from": "xn", "to": "sum", "label": "w_n", "style": "solid"},
+          {"from": "sum", "to": "act", "label": "", "style": "solid"},
+          {"from": "act", "to": "y", "label": "", "style": "solid"}
+        ]
+      }
+    },
+    {
+      "action": "math",
+      "say": "Here is the core equation. Sigma is the activation. Inside we have the weighted sum of every input, plus bias.",
+      "reveal": "progressive",
+      "math": {
+        "formula": "y = \\sigma(w_1 x_1 + w_2 x_2 + \\cdots + w_n x_n + b)",
+        "parts": [],
+        "caption": "Perceptron activation"
+      }
+    },
+    {
+      "action": "whiteboard",
+      "say": "Step by step: multiply each input by its weight, add them up, add bias, then pass through sigma.",
+      "reveal": "progressive",
+      "whiteboard": {
+        "lines": [
+          "z = w_1 x_1 + w_2 x_2 + \\cdots + w_n x_n",
+          "z \\leftarrow z + b",
+          "y = \\sigma(z)"
+        ]
+      }
+    },
+    {
+      "action": "slide",
+      "say": "That is the whole idea. Weighted sum, bias, activation. Everything deeper in deep learning builds on this unit.",
+      "reveal": "all",
+      "slide": {
+        "title": "Takeaway",
+        "bullets": [
+          "Weights scale each input",
+          "Bias shifts the decision boundary",
+          "Activation turns the sum into an output"
+        ],
+        "highlight": "neuron = \\Sigma + \\sigma"
+      }
+    }
+  ]
+}
