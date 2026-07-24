@@ -3,6 +3,7 @@ import json
 import math
 import os
 import textwrap
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
 
 import edge_tts
@@ -159,9 +160,12 @@ def coerce_view_fields(step):
 
     diagram = step.get("diagram")
     if isinstance(diagram, str):
-        step["diagram"] = {"mermaid": diagram, "title": "Architecture"}
+        step["diagram"] = {"title": "Architecture", "nodes": [], "edges": []}
     elif isinstance(diagram, list):
         step["diagram"] = {"nodes": diagram, "edges": []}
+    elif isinstance(diagram, dict):
+        diagram.pop("mermaid", None)
+        diagram.pop("source", None)
     return step
 
 
@@ -838,52 +842,52 @@ def make_slide_clip(slide, audio_clip, reveal="progressive"):
 
 
 def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"):
+    """Render theory diagrams with Manim only (neon icon style)."""
     dur = snap_duration(audio_clip.duration or 0.5)
     if isinstance(diagram, list):
         diagram = {"nodes": diagram, "edges": []}
     elif isinstance(diagram, str):
-        diagram = {"mermaid": diagram, "title": title}
+        raise SystemExit(
+            "Diagram must use Manim icon nodes (phone, load_balancer, server, …), "
+            "not Mermaid/Excalidraw strings."
+        )
     elif not isinstance(diagram, dict):
         diagram = {}
 
-    from diagram_engine import resolve_diagram_mermaid, mermaid_available
+    from manim_engine import (
+        manim_available, render_manim_diagram, resolve_diagram, _cache_key,
+    )
 
-    mermaid_src = resolve_diagram_mermaid(diagram)
-    # Prefer Mermaid whenever we have source (nodes auto-convert too)
-    if mermaid_src and mermaid_available():
-        # Warm the cache once before frame loop (avoids npx per frame)
-        from diagram_engine import cached_mermaid_image
-        cached_mermaid_image(mermaid_src, True)
+    if not manim_available():
+        raise SystemExit("Manim is required for diagrams. Run: pip install manim")
 
-        def make_frame(t):
-            p = max(0.0, min(1.0, t / dur))
-            return np.array(render_mermaid_diagram_frame(mermaid_src, title, progress=p))
+    resolved = resolve_diagram(diagram)
+    if not resolved:
+        raise SystemExit(
+            "Diagram needs nodes[] with Manim shapes "
+            "(phone, load_balancer, server, servers, database, redis, dns, table, …)."
+        )
 
-        return VideoClip(make_frame, duration=dur).with_fps(FPS)
+    dtitle = resolved.get("title") or title
+    key = _cache_key(resolved, dur, dtitle, FPS)
+    out_mp4 = os.path.join("assets", "manim", f"diagram_{key}.mp4")
+    os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+    ok = render_manim_diagram(
+        resolved, duration=dur, out_mp4=out_mp4, title=dtitle, fps=FPS,
+    )
+    if not ok or not os.path.exists(out_mp4):
+        raise SystemExit(f"Manim diagram render failed for: {dtitle}")
 
-    # Legacy PIL node/edge renderer
-    nodes = diagram.get("nodes", [])
-    edges = diagram.get("edges", [])
-    n_nodes = len(nodes)
-    n_edges = len(edges)
-
-    def make_frame(t):
-        p = max(0.0, min(1.0, t / dur))
-        if reveal == "all":
-            vn, ve = n_nodes, n_edges
+    from moviepy import VideoFileClip, concatenate_videoclips
+    v = VideoFileClip(out_mp4)
+    if abs((v.duration or 0) - dur) > 0.08:
+        if (v.duration or 0) > dur:
+            v = v.subclipped(0, dur)
         else:
-            if p < 0.45:
-                vn = _reveal_count(p / 0.45, n_nodes, hold=0.0) if n_nodes else 0
-                ve = 0
-            elif p < 0.82:
-                vn = n_nodes
-                pe = (p - 0.45) / 0.37
-                ve = _reveal_count(pe, n_edges, hold=0.0) if n_edges else 0
-            else:
-                vn, ve = n_nodes, n_edges
-        return np.array(render_diagram_image(diagram, vn, ve, title))
-
-    return VideoClip(make_frame, duration=dur).with_fps(FPS)
+            last = v.get_frame(max(0, (v.duration or 0.1) - 0.04))
+            pad = VideoClip(lambda t, _f=last: _f, duration=dur - (v.duration or 0)).with_fps(FPS)
+            v = concatenate_videoclips([v, pad])
+    return v.with_fps(FPS)
 
 
 def make_math_view_clip(math_spec, audio_clip, title="Equation"):
@@ -1016,6 +1020,75 @@ def _draw_mini_ide(draw, ox, oy, w, h, title, files, active_file, terminal_lines
 async def generate_voice(text, voice, out_path):
     communicate = edge_tts.Communicate(text, voice)
     await communicate.save(out_path)
+
+
+async def prefetch_all_voices(steps, voice, assets_dir="assets"):
+    """Generate every step's TTS in parallel (same files/quality as sequential)."""
+    os.makedirs(assets_dir, exist_ok=True)
+    sem = asyncio.Semaphore(8)  # cap concurrent Edge TTS connections
+
+    async def one(i, step):
+        path = os.path.join(assets_dir, f"step_{i:03d}.mp3")
+        say = (step.get("say") or "").strip() or " "
+        async with sem:
+            await generate_voice(say, voice, path)
+        return path
+
+    paths = await asyncio.gather(*[one(i, s) for i, s in enumerate(steps)])
+    print(f"Prefetched {len(paths)} voice clips in parallel.")
+    return list(paths)
+
+
+def prefetch_all_diagrams(steps, durations=None, workers=None):
+    """Warm Manim diagram caches concurrently (Manim only)."""
+    from manim_engine import manim_available, render_manim_diagram, resolve_diagram
+
+    if not manim_available():
+        print("[diagram prefetch] Manim not installed — skip (pip install manim)")
+        return
+
+    jobs = []
+    for i, step in enumerate(steps):
+        if step.get("action") != "diagram":
+            continue
+        diagram = step.get("diagram") or {}
+        if isinstance(diagram, list):
+            diagram = {"nodes": diagram, "edges": []}
+        if not isinstance(diagram, dict):
+            continue
+        if durations and i < len(durations) and durations[i]:
+            est_dur = float(durations[i])
+        else:
+            say = (step.get("say") or "").strip() or " "
+            est_dur = max(3.0, min(40.0, len(say) / 14.0))
+        jobs.append((diagram, est_dur, i))
+
+    if not jobs:
+        return
+
+    workers = workers or min(2, max(1, len(jobs)))
+
+    def warm(item):
+        diagram, est_dur, _i = item
+        resolved = resolve_diagram(diagram)
+        if not resolved:
+            return "skip"
+        title = resolved.get("title") or "Diagram"
+        out = os.path.join("assets", "manim", f"prefetch_{_i}.mp4")
+        if render_manim_diagram(resolved, est_dur, out, title=title, fps=FPS):
+            return "manim"
+        return "skip"
+
+    ok = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(warm, d) for d in jobs]
+        for fut in as_completed(futs):
+            try:
+                if fut.result() != "skip":
+                    ok += 1
+            except Exception as exc:
+                print(f"[diagram prefetch] {exc}")
+    print(f"Prefetched {ok}/{len(jobs)} Manim diagrams (workers={workers}).")
 
 
 # ============================================================================
@@ -1345,6 +1418,18 @@ def main():
     if not steps:
         raise SystemExit("script_sync.json has no steps.")
 
+    # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
+    print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
+    asyncio.run(prefetch_all_voices(steps, voice))
+    durations = []
+    for i in range(len(steps)):
+        p = f"assets/step_{i:03d}.mp3"
+        try:
+            durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
+        except Exception:
+            durations.append(None)
+    prefetch_all_diagrams(steps, durations=durations)
+
     video_clips = []
 
     for i, step in enumerate(steps):
@@ -1363,9 +1448,6 @@ def main():
                 break
 
         audio_path = f"assets/step_{i:03d}.mp3"
-        say = step.get("say", "").strip() or " "
-
-        asyncio.run(generate_voice(say, voice, audio_path))
         audio = AudioFileClip(audio_path)
 
         def _add(clip):

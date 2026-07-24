@@ -1,0 +1,352 @@
+{
+  "title": "Newton's Laws of Motion",
+  "files": {},
+  "active_file": "",
+  "voice": "en-US-AndrewNeural",
+  "intent": "theory",
+  "domain": "physics",
+  "steps": [
+    {
+      "action": "diagram",
+      "say": "Newton's First Law states that an object at rest stays at rest, and an object in motion stays in motion at constant velocity, unless acted upon by an unbalanced force. This is also called the Law of Inertia.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "NEWTON'S FIRST LAW: INERTIA",
+        "nodes": [
+          {
+            "id": "ball_rest",
+            "label": "AT REST",
+            "shape": "circle",
+            "color": "cyan",
+            "x": 100,
+            "y": 260,
+            "w": 140,
+            "h": 140,
+            "scale": 1.0
+          },
+          {
+            "id": "arrow_push",
+            "label": "FORCE",
+            "shape": "arrow_right",
+            "color": "orange",
+            "x": 340,
+            "y": 280,
+            "w": 160,
+            "h": 60,
+            "scale": 1.0
+          },
+          {
+            "id": "ball_motion",
+            "label": "MOVES",
+            "shape": "circle",
+            "color": "pink",
+            "x": 600,
+            "y": 260,
+            "w": 140,
+            "h": 140,
+            "scale": 1.0
+          },
+          {
+            "id": "no_force",
+            "label": "NO FORCE",
+            "shape": "process",
+            "color": "cyan",
+            "x": 860,
+            "y": 260,
+            "w": 180,
+            "h": 100,
+            "scale": 1.0
+          },
+          {
+            "id": "keeps_going",
+            "label": "KEEPS MOVING",
+            "shape": "circle",
+            "color": "orange",
+            "x": 1120,
+            "y": 260,
+            "w": 160,
+            "h": 140,
+            "scale": 1.0
+          }
+        ],
+        "edges": [
+          {"from": "ball_rest", "to": "arrow_push", "color": "orange", "width": 3},
+          {"from": "arrow_push", "to": "ball_motion", "color": "orange", "width": 3},
+          {"from": "ball_motion", "to": "no_force", "color": "orange", "width": 3},
+          {"from": "no_force", "to": "keeps_going", "color": "orange", "width": 3}
+        ],
+        "annotations": [
+          {"text": "Inertia: resistance to change in motion", "x": 400, "y": 460, "color": "cyan", "size": 24}
+        ]
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Newton's Second Law defines the relationship between force, mass, and acceleration. The formula is Force equals mass times acceleration. A larger force produces greater acceleration, while a larger mass requires more force to accelerate.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "NEWTON'S SECOND LAW: F = ma",
+        "nodes": [
+          {
+            "id": "formula",
+            "label": "F = m × a",
+            "shape": "process",
+            "color": "cyan",
+            "x": 440,
+            "y": 80,
+            "w": 280,
+            "h": 120,
+            "scale": 1.2
+          },
+          {
+            "id": "force_box",
+            "label": "FORCE (F)\nMeasured in Newtons",
+            "shape": "process",
+            "color": "orange",
+            "x": 80,
+            "y": 320,
+            "w": 220,
+            "h": 120,
+            "scale": 1.0
+          },
+          {
+            "id": "mass_box",
+            "label": "MASS (m)\nMeasured in kg",
+            "shape": "process",
+            "color": "pink",
+            "x": 440,
+            "y": 320,
+            "w": 220,
+            "h": 120,
+            "scale": 1.0
+          },
+          {
+            "id": "accel_box",
+            "label": "ACCELERATION (a)\nMeasured in m/s²",
+            "shape": "process",
+            "color": "cyan",
+            "x": 800,
+            "y": 320,
+            "w": 220,
+            "h": 120,
+            "scale": 1.0
+          }
+        ],
+        "edges": [
+          {"from": "formula", "to": "force_box", "color": "orange", "width": 3},
+          {"from": "formula", "to": "mass_box", "color": "pink", "width": 3},
+          {"from": "formula", "to": "accel_box", "color": "cyan", "width": 3}
+        ],
+        "annotations": [
+          {"text": "Example: F = 10 kg × 2 m/s² = 20 N", "x": 350, "y": 520, "color": "orange", "size": 24}
+        ]
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Let's see F equals m a in action. A car with mass 1000 kilograms accelerates at 2 meters per second squared. The engine must produce a force of 2000 Newtons to achieve this acceleration.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "F = ma EXAMPLE: CAR ACCELERATION",
+        "nodes": [
+          {
+            "id": "car",
+            "label": "CAR\n1000 kg",
+            "shape": "server",
+            "color": "cyan",
+            "x": 80,
+            "y": 240,
+            "w": 200,
+            "h": 160,
+            "scale": 1.0
+          },
+          {
+            "id": "engine",
+            "label": "ENGINE\nForce = ?",
+            "shape": "process",
+            "color": "orange",
+            "x": 400,
+            "y": 240,
+            "w": 200,
+            "h": 120,
+            "scale": 1.0
+          },
+          {
+            "id": "accel",
+            "label": "2 m/s²",
+            "shape": "process",
+            "color": "pink",
+            "x": 400,
+            "y": 420,
+            "w": 200,
+            "h": 100,
+            "scale": 1.0
+          },
+          {
+            "id": "calc",
+            "label": "F = 1000 × 2\nF = 2000 N",
+            "shape": "process",
+            "color": "cyan",
+            "x": 760,
+            "y": 260,
+            "w": 240,
+            "h": 120,
+            "scale": 1.1
+          }
+        ],
+        "edges": [
+          {"from": "car", "to": "engine", "color": "orange", "width": 4},
+          {"from": "engine", "to": "calc", "color": "orange", "width": 4},
+          {"from": "accel", "to": "calc", "color": "pink", "width": 3}
+        ],
+        "annotations": [
+          {"text": "Engine produces 2000 N to accelerate car", "x": 350, "y": 580, "color": "cyan", "size": 22}
+        ]
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Newton's Third Law states that for every action, there is an equal and opposite reaction. When you push against a wall, the wall pushes back with the same force in the opposite direction.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "NEWTON'S THIRD LAW: ACTION-REACTION",
+        "nodes": [
+          {
+            "id": "hand",
+            "label": "YOUR HAND\nPushes wall",
+            "shape": "process",
+            "color": "orange",
+            "x": 100,
+            "y": 240,
+            "w": 200,
+            "h": 140,
+            "scale": 1.0
+          },
+          {
+            "id": "wall",
+            "label": "WALL",
+            "shape": "server",
+            "color": "cyan",
+            "x": 460,
+            "y": 240,
+            "w": 160,
+            "h": 160,
+            "scale": 1.1
+          },
+          {
+            "id": "action",
+            "label": "ACTION\nForce →",
+            "shape": "process",
+            "color": "orange",
+            "x": 340,
+            "y": 140,
+            "w": 180,
+            "h": 80,
+            "scale": 1.0
+          },
+          {
+            "id": "reaction",
+            "label": "REACTION\n← Force",
+            "shape": "process",
+            "color": "pink",
+            "x": 340,
+            "y": 400,
+            "w": 180,
+            "h": 80,
+            "scale": 1.0
+          }
+        ],
+        "edges": [
+          {"from": "hand", "to": "action", "color": "orange", "width": 4},
+          {"from": "action", "to": "wall", "color": "orange", "width": 4},
+          {"from": "wall", "to": "reaction", "color": "pink", "width": 4}
+        ],
+        "annotations": [
+          {"text": "Equal magnitude, opposite direction", "x": 350, "y": 560, "color": "cyan", "size": 24}
+        ]
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Rockets use Newton's Third Law to fly. The engine pushes hot gas downward. The gas pushes the rocket upward with an equal force. This is why rockets work even in the vacuum of space where there is no air.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "ROCKET: ACTION-REACTION IN SPACE",
+        "nodes": [
+          {
+            "id": "rocket",
+            "label": "ROCKET",
+            "shape": "process",
+            "color": "cyan",
+            "x": 460,
+            "y": 80,
+            "w": 200,
+            "h": 160,
+            "scale": 1.1
+          },
+          {
+            "id": "gas_down",
+            "label": "HOT GAS\n↓ DOWN",
+            "shape": "process",
+            "color": "orange",
+            "x": 460,
+            "y": 380,
+            "w": 200,
+            "h": 100,
+            "scale": 1.0
+          },
+          {
+            "id": "action_force",
+            "label": "ACTION\nGas pushed down",
+            "shape": "process",
+            "color": "orange",
+            "x": 140,
+            "y": 260,
+            "w": 200,
+            "h": 100,
+            "scale": 1.0
+          },
+          {
+            "id": "reaction_force",
+            "label": "REACTION\nRocket pushed up",
+            "shape": "process",
+            "color": "pink",
+            "x": 780,
+            "y": 260,
+            "w": 200,
+            "h": 100,
+            "scale": 1.0
+          }
+        ],
+        "edges": [
+          {"from": "rocket", "to": "gas_down", "color": "orange", "width": 4},
+          {"from": "rocket", "to": "action_force", "color": "orange", "width": 3},
+          {"from": "rocket", "to": "reaction_force", "color": "pink", "width": 3}
+        ],
+        "annotations": [
+          {"text": "Works in space: no air needed!", "x": 400, "y": 540, "color": "cyan", "size": 24}
+        ]
+      }
+    },
+    {
+      "action": "slide",
+      "say": "Newton's three laws explain almost all everyday motion. First law: objects resist changes in motion. Second law: force equals mass times acceleration. Third law: every action has an equal and opposite reaction.",
+      "reveal": "all",
+      "slide": {
+        "title": "Summary: Newton's Three Laws",
+        "bullets": [
+          "1st Law (Inertia): Objects resist changes in motion",
+          "2nd Law (F=ma): Force = mass × acceleration",
+          "3rd Law (Action-Reaction): Every action has equal opposite reaction",
+          "These laws apply to everything from cars to rockets"
+        ],
+        "highlight": ""
+      }
+    }
+  ]
+}

@@ -11,46 +11,46 @@ editor tabs, and a scripted terminal panel.
 | Action | What you see |
 |--------|----------------|
 | `slide` | Title + bullets + optional formula highlight |
-| `diagram` | **Mermaid** flowchart / sequence / state (draw.io-quality). Falls back to node boxes if Mermaid unavailable |
+| `diagram` | **Manim** neon icon diagrams (phone, LB, servers, DB, …) |
 | `math` | LaTeX equation via matplotlib mathtext |
-| `whiteboard` | Step-by-step derivation |
+| `whiteboard` | Step-by-step derivation (math lines) |
 | `type` / `open` / `create` / `run` | VS Code-style IDE |
 
-### Mermaid diagrams (recommended)
+### Theory diagrams = Manim only
 
-Requires **Node.js** (you already need it for `npx`). First render downloads `@mermaid-js/mermaid-cli` automatically.
+No Excalidraw, no Mermaid, no PIL sketch boards. Architecture / flow diagrams
+are animated with **Manim** using neon icons on black (like system-design tutorial frames).
 
 ```bash
-# System design example
-copy examples\system_design_url_shortener.json script_sync.json
-python sync_video_gen.py
-
-# Or generate from a topic (auto-detects domain)
-python gen_script.py "URL shortener system design"
-python gen_script.py "Newton second law physics intuition and math"
-python gen_script.py "Gradient descent math derivation"
+pip install manim
+copy examples\neon_stateless.json script_sync.json
 python sync_video_gen.py
 ```
-
-Put Mermaid in the script as:
 
 ```json
 {
   "action": "diagram",
   "diagram": {
-    "title": "Architecture",
-    "mermaid": "flowchart LR\n  A[Client] --> B[API]\n  B --> C[(DB)]"
+    "title": "STATELESS",
+    "nodes": [
+      {"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440},
+      {"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200},
+      {"id": "srv", "shape": "servers", "color": "cyan", "x": 820, "y": 200, "w": 320, "h": 220}
+    ],
+    "edges": [],
+    "annotations": []
   }
 }
 ```
+
+Shapes: `phone`, `load_balancer`, `server`, `servers`, `database`, `redis`, `dns`, `table`  
+(+ `box` / `circle` / `diamond` if needed). Colors: `cyan`, `pink`, `orange`, `teal`, `yellow`, `red`.
 
 Domains auto-detected: `system_design`, `physics`, `math`, `ml`, `programming`.
 
 ## Install
 ```bash
-pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ffmpeg matplotlib
-# Node.js required for Mermaid diagrams (npx)
-# Optional: Graphviz (dot) for DOT rendering
+pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ffmpeg matplotlib manim
 ```
 
 ## Script format (IDE)
@@ -76,6 +76,7 @@ Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still wo
 - Terminal `output` is **scripted** (from the JSON), not live execution — videos stay reproducible.
 - Each typed `add` gets a trailing newline so accumulated code stays on separate lines.
 - Math uses **matplotlib mathtext** — install `matplotlib`. Formulas must not be dumped into `type`/`add`.
-- Mermaid PNGs are cached under `assets/diagrams/`.
+- Manim clips are cached under `assets/manim/`.
+- Voice + diagrams are prefetched concurrently; clip assembly stays sequential so IDE state stays correct.
 - Each step's voice is attached to that step's video clip so canvas and audio stay in sync.
 - + ffmpeg on the system (`winget install Gyan.FFmpeg` / `brew install ffmpeg`)

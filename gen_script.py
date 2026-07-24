@@ -42,7 +42,7 @@ class DiagramEdge(BaseModel):
 
 class Diagram(BaseModel):
     title: str = ""
-    mermaid: str = ""  # preferred — Mermaid flowchart / sequence / etc.
+    mermaid: str = ""  # legacy ignored — Manim icon nodes only
     direction: str = "LR"
     nodes: list[DiagramNode] = Field(default_factory=list)
     edges: list[DiagramEdge] = Field(default_factory=list)
@@ -137,39 +137,40 @@ def detect_domain(topic: str) -> str:
 
 DOMAIN_GUIDES = {
     "system_design": """DOMAIN = SYSTEM DESIGN:
-- Prefer action "diagram" with a Mermaid `mermaid` string (NOT hand-placed nodes).
-- Use flowchart LR/TD for architecture, sequenceDiagram for request flows.
-- Example mermaid:
-  flowchart LR
-    Client --> LB[Load Balancer]
-    LB --> API[API Gateway]
-    API --> Svc[Service]
-    Svc --> DB[(Database)]
-    Svc --> Cache[(Redis)]
-- Use slide for tradeoffs (scalability, consistency), whiteboard sparingly.
-- Avoid fake code unless the topic asks to implement.""",
+- Diagrams MUST use Manim icon nodes (NOT Mermaid, NOT Excalidraw boxes).
+- Shapes: phone, load_balancer, server, servers, database, redis, dns, table.
+- Colors: cyan, pink, orange, teal, yellow, red (neon on black).
+- Always set x,y,w,h for layout. Labels under icons in ALL CAPS when shown.
+- Example:
+  {
+    "title": "STATELESS",
+    "nodes": [
+      {"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440},
+      {"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200},
+      {"id": "srv", "shape": "servers", "color": "cyan", "x": 820, "y": 200, "w": 320, "h": 220}
+    ],
+    "edges": [],
+    "annotations": []
+  }
+- Use slide for tradeoffs. Avoid fake code unless implementing.""",
     "physics": """DOMAIN = PHYSICS:
-- Start with slide (intuition + real-world picture).
-- Use diagram with Mermaid for process/force flow OR state changes.
-- Use math for key laws (F=ma, V=IR, etc.) with valid mathtext LaTeX.
-- Use whiteboard for multi-step problem solving / derivations.
-- Keep diagrams conceptual and labeled clearly.""",
+- Start with slide (intuition).
+- Use Manim diagram with icon/box nodes for process/force flow.
+- Use math for key laws. Whiteboard for multi-step derivations.""",
     "math": """DOMAIN = MATHEMATICS:
 - Heavy use of math + whiteboard (derivations).
-- slide for intuition; diagram (Mermaid) only for concept maps / proof structure.
-- formula must be valid matplotlib mathtext (\\\\frac, \\\\sum, \\\\partial, \\\\hat).
-- parts optional; if present must rebuild formula exactly.""",
+- slide for intuition; Manim diagram only for concept maps.
+- formula must be valid matplotlib mathtext.""",
     "ml": """DOMAIN = ML / DEEP LEARNING:
-- slide → Mermaid diagram (architecture) → math → whiteboard → optional code.
-- Mermaid for model pipelines / data flow.
+- slide → Manim diagram (architecture icons) → math → whiteboard → optional code.
 - Math for loss / update rules.""",
     "programming": """DOMAIN = PROGRAMMING:
 - IDE actions (create/type/run) are primary.
-- Optional intro slide + Mermaid diagram for call flow / modules.
+- Optional intro slide + Manim diagram for call flow.
 - Never put LaTeX into typed code.""",
     "general": """DOMAIN = GENERAL TUTORIAL:
-- Mix slide, Mermaid diagram, math, whiteboard as needed.
-- Prefer Mermaid for any architecture/flow visualization.""",
+- Mix slide, Manim diagram, math, whiteboard as needed.
+- Architecture/flow = Manim icon nodes only.""",
 }
 
 
@@ -181,20 +182,20 @@ domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
 if intent == "theory":
     structure = """STRUCTURE (THEORY / EXPLAIN — NO CODE unless essential):
 1. slide — intuition
-2. diagram — Mermaid architecture / flow (REQUIRED for system design & processes)
+2. diagram — Manim neon icon architecture / flow (REQUIRED for system design)
 3. math — key equation(s) when relevant
-4. whiteboard — derivation / worked example when relevant
+4. whiteboard — derivation when relevant
 5. closing slide
 Do NOT use type/open/create/run. files may be {}.
 Actions only: slide | diagram | math | whiteboard."""
 elif intent == "mixed":
     structure = """STRUCTURE (EXPLAIN + CODE):
-1. slide + Mermaid diagram + math/whiteboard as needed
+1. slide + Manim diagram + math/whiteboard as needed
 2. Then create/type/run to implement
 3. Closing slide optional"""
 else:
     structure = """STRUCTURE (CODE PRIMARY):
-1. Optional short slide + Mermaid diagram for structure
+1. Optional short slide + Manim diagram for structure
 2. create/type/run for implementation
 3. At least one run with output when applicable"""
 
@@ -223,11 +224,13 @@ Return ONLY a JSON object:
       "output": "",
       "slide": {{"title":"", "bullets":[], "highlight":""}},
       "diagram": {{
-        "title": "Architecture",
-        "mermaid": "flowchart LR\\n  A[Client] --> B[API]\\n  B --> C[(DB)]",
-        "direction": "LR",
-        "nodes": [],
-        "edges": []
+        "title": "STATELESS",
+        "nodes": [
+          {{"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440}},
+          {{"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200}}
+        ],
+        "edges": [],
+        "annotations": []
       }},
       "math": {{"formula":"LaTeX mathtext", "parts":[], "caption":""}},
       "whiteboard": {{"lines":["...", "..."]}}
@@ -237,19 +240,17 @@ Return ONLY a JSON object:
 
 ACTION RULES:
 - "slide" → concepts / intuition. highlight = formula (unicode or mathtext).
-- "diagram" → PREFER filling `diagram.mermaid` with valid Mermaid (flowchart, sequenceDiagram, stateDiagram-v2, classDiagram, mindmap).
-  Do NOT wrap mermaid in markdown fences.
-  Keep node labels short. Dark theme will be applied by the renderer.
-  You MAY leave nodes/edges empty when mermaid is set.
-  Legacy nodes/edges still allowed as fallback only.
+- "diagram" → Manim neon icons ONLY. Fill nodes[] + edges[] (+ annotations[]).
+  NEVER use mermaid, Excalidraw, or plain text-only boxes for system design.
+  Shapes: phone|load_balancer|server|servers|database|redis|dns|table.
+  Colors: cyan|pink|orange|teal|yellow|red. Always set x,y,w,h.
 - "math" → one equation. formula = matplotlib mathtext WITHOUT $...$.
-  parts OPTIONAL; must rebuild formula or leave [].
-- "whiteboard" → ALWAYS {{"lines":[...]}} object, never a bare array. Each line mathtext or plain.
+- "whiteboard" → ALWAYS {{"lines":[...]}} object. Each line mathtext or plain.
 - "type"/"run"/"open"/"create" → real code only, never LaTeX.
 
 QUALITY:
 - Narration teaches; do not just read bullets.
-- For system design: at least one sequenceDiagram OR flowchart showing the request path.
+- For system design: at least one Manim icon diagram (phone → LB → servers).
 - For physics/math: at least one math or whiteboard step with correct notation.
 - NEVER put LaTeX into type/add.
 """
@@ -264,7 +265,8 @@ resp = client.chat.completions.create(
             "role": "system",
             "content": (
                 "You output only valid JSON. No markdown, no prose. "
-                "For diagrams prefer Mermaid source in diagram.mermaid. "
+                "Diagrams must use Manim icon shapes (phone, load_balancer, server, database, redis, dns). "
+                "Never emit mermaid or Excalidraw. "
                 "Respect intent: theory-only topics must not include code actions."
             ),
         },
@@ -332,19 +334,12 @@ def _coerce_view_fields(step: dict) -> None:
 
     diagram = step.get("diagram")
     if isinstance(diagram, str):
-        step["diagram"] = {"mermaid": diagram, "title": "Architecture"}
+        step["diagram"] = {"title": "Architecture", "nodes": [], "edges": []}
     elif isinstance(diagram, list):
         step["diagram"] = {"nodes": diagram, "edges": []}
     elif isinstance(diagram, dict):
-        # Strip markdown fences from mermaid if present
-        mmd = diagram.get("mermaid") or ""
-        if mmd.strip().startswith("```"):
-            lines = mmd.splitlines()
-            if lines and lines[0].startswith("```"):
-                lines = lines[1:]
-            if lines and lines[-1].strip() == "```":
-                lines = lines[:-1]
-            diagram["mermaid"] = "\n".join(lines).strip()
+        diagram.pop("mermaid", None)
+        diagram.pop("source", None)
 
 
 for s in data.get("steps", []):
@@ -395,12 +390,13 @@ with open("script_sync.json", "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, indent=2)
 
 actions = [s.get("action", "?") for s in data.get("steps", [])]
-has_mmd = any(
-    isinstance(s.get("diagram"), dict) and s["diagram"].get("mermaid")
+has_manim_diag = any(
+    isinstance(s.get("diagram"), dict) and s["diagram"].get("nodes")
     for s in data.get("steps", [])
+    if s.get("action") == "diagram"
 )
 print(
     f"script_sync.json created: {data['title']} "
     f"({len(data['steps'])} steps, intent={intent}, domain={domain}, "
-    f"mermaid={has_mmd}, actions={actions})"
+    f"manim_diagrams={has_manim_diag}, actions={actions})"
 )

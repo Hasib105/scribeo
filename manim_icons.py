@@ -1,0 +1,303 @@
+"""Neon system-design icons for Manim theory diagrams.
+
+Phone, load balancer, servers, database, Redis, DNS — matching
+neon-on-black tutorial frames (not Excalidraw / Mermaid).
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+
+# Neon palette from reference frames
+TEAL = "#5EEAD4"
+PINK = "#F472B6"
+ORANGE = "#FBBF24"
+CYAN = "#67E8F9"
+RED = "#F87171"
+WHITE = "#E5E7EB"
+MUTED = "#9CA3AF"
+GOLD = "#D4A574"
+
+
+def _hand_font() -> str | None:
+    """Prefer a marker / handwritten Windows font."""
+    import os
+    for name, path in (
+        ("Segoe Print", r"C:\Windows\Fonts\segoepr.ttf"),
+        ("Ink Free", r"C:\Windows\Fonts\Inkfree.ttf"),
+        ("Comic Sans MS", r"C:\Windows\Fonts\comic.ttf"),
+        ("Segoe UI", r"C:\Windows\Fonts\segoeui.ttf"),
+    ):
+        if os.path.exists(path):
+            return name
+    return None
+
+
+def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "BOLD"):
+    from manim import Text
+    content = (content or "").replace("\\n", "\n")
+    font = _hand_font()
+    kw = {"font_size": font_size, "color": color, "weight": weight}
+    if font:
+        try:
+            return Text(content, font=font, **kw)
+        except Exception:
+            pass
+    try:
+        return Text(content, **kw)
+    except Exception:
+        return Text(content, font_size=font_size, color=color)
+
+
+def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
+    """Smartphone outline with optional mini social feed."""
+    from manim import VGroup, RoundedRectangle, Line, Circle, Polygon, Dot, Text
+
+    w = height * 0.52
+    body = RoundedRectangle(
+        width=w, height=height, corner_radius=0.12,
+        stroke_color=color, stroke_width=5, fill_opacity=0,
+    )
+    # notch / speaker
+    notch = Line([-w * 0.12, height * 0.42, 0], [w * 0.12, height * 0.42, 0],
+                 stroke_color=color, stroke_width=3)
+    group = VGroup(body, notch)
+
+    if with_feed:
+        # simplified feed cards inside phone
+        y0 = height * 0.22
+        for i, (uname, mcol) in enumerate((("DEVOPS_DAN", GOLD), ("AISHA_K", TEAL))):
+            y = y0 - i * height * 0.38
+            card_h = height * 0.28
+            card_w = w * 0.72
+            # landscape rectangle
+            img = RoundedRectangle(
+                width=card_w, height=card_h * 0.55, corner_radius=0.04,
+                stroke_color=mcol, stroke_width=2, fill_opacity=0,
+            )
+            # tiny mountain + sun
+            mountains = Polygon(
+                [-card_w * 0.35, -card_h * 0.05, 0],
+                [-card_w * 0.1, card_h * 0.12, 0],
+                [card_w * 0.05, -card_h * 0.05, 0],
+                [card_w * 0.25, card_h * 0.08, 0],
+                [card_w * 0.4, -card_h * 0.05, 0],
+                stroke_color=mcol, stroke_width=1.5, fill_opacity=0,
+            )
+            sun = Circle(radius=0.06, stroke_color=ORANGE, stroke_width=2, fill_opacity=0)
+            sun.shift([card_w * 0.22, card_h * 0.12, 0])
+            img_group = VGroup(img, mountains, sun)
+            img_group.move_to([0, y, 0])
+
+            name = Text(uname, font_size=10, color=WHITE)
+            try:
+                name = sketch_text(uname, font_size=10, color=WHITE, weight="NORMAL")
+            except Exception:
+                pass
+            name.next_to(img_group, direction=np.array([0, 1, 0]), buff=0.04)
+            # heart + comment dots
+            heart = Text("♡", font_size=12, color=color)
+            heart.next_to(img_group, direction=np.array([0, -1, 0]), buff=0.03).shift([-card_w * 0.25, 0, 0])
+            group.add(name, img_group, heart)
+
+    return group
+
+
+def icon_load_balancer(color: str = TEAL, scale: float = 1.0):
+    """Diamond → three branch squares (classic LB glyph)."""
+    from manim import VGroup, Polygon, Square, Line
+
+    diamond = Polygon(
+        [-0.55, 0, 0], [0, 0.45, 0], [0.35, 0, 0], [0, -0.45, 0],
+        stroke_color=color, stroke_width=5, fill_opacity=0,
+    )
+    # trunk from diamond to branches
+    trunk = Line([0.35, 0, 0], [0.7, 0, 0], stroke_color=color, stroke_width=4)
+    spine = Line([0.7, 0.45, 0], [0.7, -0.45, 0], stroke_color=color, stroke_width=4)
+    boxes = VGroup()
+    for dy in (0.45, 0.0, -0.45):
+        arm = Line([0.7, dy, 0], [1.05, dy, 0], stroke_color=color, stroke_width=4)
+        sq = Square(side_length=0.28, stroke_color=color, stroke_width=4, fill_opacity=0)
+        sq.move_to([1.25, dy, 0])
+        boxes.add(arm, sq)
+    g = VGroup(diamond, trunk, spine, boxes)
+    g.scale(scale)
+    return g
+
+
+def icon_server(color: str = TEAL, scale: float = 1.0, units: int = 2):
+    """Stacked server rack units with LED dots + slot lines."""
+    from manim import VGroup, RoundedRectangle, Circle, Line
+
+    units = max(1, min(4, units))
+    group = VGroup()
+    h = 0.42
+    gap = 0.08
+    total_h = units * h + (units - 1) * gap
+    y0 = total_h / 2 - h / 2
+    for i in range(units):
+        y = y0 - i * (h + gap)
+        rack = RoundedRectangle(
+            width=1.35, height=h, corner_radius=0.06,
+            stroke_color=color, stroke_width=4, fill_opacity=0,
+        )
+        rack.move_to([0, y, 0])
+        led1 = Circle(radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8)
+        led2 = Circle(radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8)
+        led1.move_to([-0.45, y, 0])
+        led2.move_to([-0.28, y, 0])
+        slot1 = Line([0.0, y + 0.08, 0], [0.5, y + 0.08, 0], stroke_color=color, stroke_width=2)
+        slot2 = Line([0.0, y - 0.08, 0], [0.5, y - 0.08, 0], stroke_color=color, stroke_width=2)
+        group.add(rack, led1, led2, slot1, slot2)
+    group.scale(scale)
+    return group
+
+
+def icon_server_farm(color: str = TEAL, scale: float = 1.0, count: int = 2):
+    """Two server stacks side by side."""
+    from manim import VGroup
+    g = VGroup()
+    for i in range(count):
+        s = icon_server(color=color, scale=scale * 0.85, units=2)
+        s.shift([i * 1.55 * scale, 0, 0])
+        g.add(s)
+    g.move_to([0.0, 0.0, 0.0])
+    return g
+
+
+def icon_database(color: str = ORANGE, scale: float = 1.0):
+    """Cylinder database glyph."""
+    from manim import VGroup, Ellipse, Line
+
+    top = Ellipse(width=1.2, height=0.35, stroke_color=color, stroke_width=5, fill_opacity=0)
+    top.shift([0, 0.55, 0])
+    mid = Ellipse(width=1.2, height=0.35, stroke_color=color, stroke_width=3, fill_opacity=0)
+    bot = Ellipse(width=1.2, height=0.35, stroke_color=color, stroke_width=5, fill_opacity=0)
+    bot.shift([0, -0.55, 0])
+    left = Line([-0.6, 0.55, 0], [-0.6, -0.55, 0], stroke_color=color, stroke_width=5)
+    right = Line([0.6, 0.55, 0], [0.6, -0.55, 0], stroke_color=color, stroke_width=5)
+    # fill level line
+    level = Ellipse(width=1.05, height=0.28, stroke_color=color, stroke_width=3, fill_opacity=0)
+    level.shift([0, -0.25, 0])
+    g = VGroup(top, mid, bot, left, right, level)
+    g.scale(scale)
+    return g
+
+
+def icon_redis(color: str = RED, scale: float = 1.0):
+    """Isometric-ish Redis cube with shapes on top."""
+    from manim import VGroup, Polygon, Circle, Triangle, RegularPolygon
+
+    # front face
+    front = Polygon(
+        [-0.7, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.7, 0.5, 0],
+        stroke_color=color, stroke_width=5, fill_opacity=0,
+    )
+    # top face
+    top = Polygon(
+        [-0.7, 0.5, 0], [-0.35, 0.85, 0], [0.85, 0.85, 0], [0.5, 0.5, 0],
+        stroke_color=color, stroke_width=5, fill_opacity=0,
+    )
+    # side face
+    side = Polygon(
+        [0.5, -0.5, 0], [0.85, -0.15, 0], [0.85, 0.85, 0], [0.5, 0.5, 0],
+        stroke_color=color, stroke_width=5, fill_opacity=0,
+    )
+    # shapes on top
+    circ = Circle(radius=0.1, stroke_color=WHITE, stroke_width=2, fill_opacity=0).move_to([-0.2, 0.7, 0])
+    tri = Triangle(stroke_color=WHITE, stroke_width=2, fill_opacity=0).scale(0.12).move_to([0.15, 0.7, 0])
+    star = RegularPolygon(5, stroke_color=WHITE, stroke_width=2, fill_opacity=0).scale(0.1).move_to([0.45, 0.72, 0])
+    g = VGroup(front, top, side, circ, tri, star)
+    g.scale(scale)
+    return g
+
+
+def icon_dns(color: str = ORANGE, scale: float = 1.0):
+    """Open-book DNS glyph."""
+    from manim import VGroup, Polygon, Line
+
+    left = Polygon(
+        [0, 0.5, 0], [-0.7, 0.35, 0], [-0.7, -0.45, 0], [0, -0.3, 0],
+        stroke_color=color, stroke_width=4, fill_opacity=0,
+    )
+    right = Polygon(
+        [0, 0.5, 0], [0.7, 0.35, 0], [0.7, -0.45, 0], [0, -0.3, 0],
+        stroke_color=color, stroke_width=4, fill_opacity=0,
+    )
+    spine = Line([0, 0.5, 0], [0, -0.3, 0], stroke_color=color, stroke_width=3)
+    # page lines
+    lines = VGroup(
+        Line([-0.5, 0.15, 0], [-0.15, 0.2, 0], stroke_color=color, stroke_width=1.5),
+        Line([-0.5, 0.0, 0], [-0.15, 0.05, 0], stroke_color=color, stroke_width=1.5),
+        Line([0.15, 0.2, 0], [0.5, 0.15, 0], stroke_color=color, stroke_width=1.5),
+        Line([0.15, 0.05, 0], [0.5, 0.0, 0], stroke_color=color, stroke_width=1.5),
+    )
+    g = VGroup(left, right, spine, lines)
+    g.scale(scale)
+    return g
+
+
+def icon_table_card(
+    title: str,
+    fields: list[str],
+    color: str = ORANGE,
+    width: float = 2.4,
+    icon: str | None = None,
+):
+    """DB schema card: header + fields (USERS / PHOTOS style)."""
+    from manim import VGroup, RoundedRectangle, Line, Text
+
+    lines = list(fields or [])[:6]
+    row_h = 0.32
+    header_h = 0.45
+    h = header_h + 0.15 + row_h * max(1, len(lines)) + 0.2
+    box = RoundedRectangle(
+        width=width, height=h, corner_radius=0.1,
+        stroke_color=color, stroke_width=4, fill_opacity=0,
+    )
+    divider = Line(
+        [-width / 2 + 0.1, h / 2 - header_h, 0],
+        [width / 2 - 0.1, h / 2 - header_h, 0],
+        stroke_color=color, stroke_width=3,
+    )
+    title_m = sketch_text(title.upper(), font_size=22, color=color)
+    title_m.move_to([0, h / 2 - header_h / 2, 0])
+
+    field_mobs = VGroup()
+    y = h / 2 - header_h - 0.25
+    for f in lines:
+        tm = sketch_text(f, font_size=16, color=WHITE, weight="NORMAL")
+        tm.move_to([-width / 2 + 0.2 + tm.width / 2, y, 0])
+        field_mobs.add(tm)
+        y -= row_h
+
+    g = VGroup(box, divider, title_m, field_mobs)
+    return g
+
+
+def build_icon(shape: str, color: str | None = None, scale: float = 1.0, **kwargs):
+    """Dispatch by shape name used in diagram JSON."""
+    shape = (shape or "box").lower().replace("-", "_")
+    if shape in ("phone", "mobile", "client_phone"):
+        return icon_phone(color=color or PINK, height=2.2 * scale, with_feed=kwargs.get("with_feed", True))
+    if shape in ("load_balancer", "lb", "balancer"):
+        return icon_load_balancer(color=color or TEAL, scale=scale)
+    if shape in ("server", "app", "app_server"):
+        return icon_server(color=color or TEAL, scale=scale, units=int(kwargs.get("units", 2)))
+    if shape in ("servers", "server_farm", "server_group"):
+        return icon_server_farm(color=color or TEAL, scale=scale, count=int(kwargs.get("count", 2)))
+    if shape in ("database", "db", "postgres", "sql"):
+        return icon_database(color=color or ORANGE, scale=scale)
+    if shape in ("redis", "cache", "cube"):
+        return icon_redis(color=color or RED, scale=scale)
+    if shape in ("dns", "book"):
+        return icon_dns(color=color or ORANGE, scale=scale)
+    if shape in ("table", "schema", "card"):
+        return icon_table_card(
+            title=kwargs.get("title") or kwargs.get("label") or "TABLE",
+            fields=kwargs.get("fields") or [],
+            color=color or ORANGE,
+            width=float(kwargs.get("card_width", 2.4)),
+        )
+    return None
