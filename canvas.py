@@ -18,20 +18,20 @@ WIDTH, HEIGHT = 1280, 720
 
 
 # ---------------------------------------------------------------------------
-# Theme colours (Catppuccin-inspired dark palette)
+# Theme colours (Deep dark palette)
 # ---------------------------------------------------------------------------
-BG = (17, 17, 26)
-PANEL = (30, 30, 46)
-SIDEBAR = (24, 24, 38)
-TEXT = (217, 224, 238)
-MUTED = (108, 112, 134)
-ACCENT = (137, 180, 250)
-GREEN = (166, 218, 149)
-YELLOW = (245, 194, 121)
-ORANGE = (250, 179, 135)
-RED = (243, 139, 168)
-TERM_BG = (12, 12, 20)
-ACTIVE_ROW = (40, 48, 72)
+BG = (10, 10, 18)
+PANEL = (18, 18, 30)
+SIDEBAR = (14, 14, 24)
+TEXT = (200, 208, 228)
+MUTED = (88, 92, 114)
+ACCENT = (127, 168, 240)
+GREEN = (146, 200, 130)
+YELLOW = (230, 180, 105)
+ORANGE = (238, 165, 120)
+RED = (230, 120, 150)
+TERM_BG = (6, 6, 12)
+ACTIVE_ROW = (28, 34, 56)
 
 
 def load_font(size, bold=False):

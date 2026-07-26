@@ -10,7 +10,6 @@ editor tabs, and a scripted terminal panel.
 
 | Action | What you see |
 |--------|----------------|
-| `slide` | Title + bullets + optional formula highlight |
 | `diagram` | **Manim** neon icon diagrams (phone, LB, servers, DB, …) |
 | `math` | LaTeX equation via matplotlib mathtext |
 | `whiteboard` | Step-by-step derivation (math lines) |

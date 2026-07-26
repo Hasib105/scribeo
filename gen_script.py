@@ -14,12 +14,6 @@ load_dotenv()
 # Pydantic models
 # ---------------------------------------------------------------------------
 
-class Slide(BaseModel):
-    title: str = ""
-    bullets: list[str] = Field(default_factory=list)
-    highlight: str = ""
-
-
 class DiagramNode(BaseModel):
     id: str = ""
     label: str = ""
@@ -65,7 +59,6 @@ class Step(BaseModel):
     add: str = ""
     cmd: str = ""
     output: str = ""
-    slide: Slide | None = None
     diagram: Diagram | None = None
     math: Math | None = None
     whiteboard: Whiteboard | None = None
@@ -138,39 +131,31 @@ def detect_domain(topic: str) -> str:
 DOMAIN_GUIDES = {
     "system_design": """DOMAIN = SYSTEM DESIGN:
 - Diagrams MUST use Manim icon nodes (NOT Mermaid, NOT Excalidraw boxes).
-- Shapes: phone, load_balancer, server, servers, database, redis, dns, table.
+- Shapes: phone, load_balancer, server, servers, database, redis, dns, table, cloud, globe, router, api, shield, lock, firewall, docker, kubernetes, pipeline, monitor, cpu, memory, disk, browser, smartphone, tablet.
 - Colors: cyan, pink, orange, teal, yellow, red (neon on black).
 - Always set x,y,w,h for layout. Labels under icons in ALL CAPS when shown.
-- Example:
-  {
-    "title": "STATELESS",
-    "nodes": [
-      {"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440},
-      {"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200},
-      {"id": "srv", "shape": "servers", "color": "cyan", "x": 820, "y": 200, "w": 320, "h": 220}
-    ],
-    "edges": [],
-    "annotations": []
-  }
-- Use slide for tradeoffs. Avoid fake code unless implementing.""",
+- Use diverse shapes: phone → LB → servers → database → redis.
+- Use whiteboard for tradeoffs. Avoid fake code unless implementing.""",
     "physics": """DOMAIN = PHYSICS:
-- Start with slide (intuition).
-- Use Manim diagram with icon/box nodes for process/force flow.
+- Start with whiteboard (intuition).
+- Use Manim diagram with arrow, triangle, circle, cylinder, process, decision for forces/processes.
 - Use math for key laws. Whiteboard for multi-step derivations.""",
     "math": """DOMAIN = MATHEMATICS:
 - Heavy use of math + whiteboard (derivations).
-- slide for intuition; Manim diagram only for concept maps.
+- Whiteboard for intuition; Manim diagram with hexagon, pentagon, star, sigma, pi, delta for concept maps.
 - formula must be valid matplotlib mathtext.""",
     "ml": """DOMAIN = ML / DEEP LEARNING:
-- slide → Manim diagram (architecture icons) → math → whiteboard → optional code.
+- Manim diagram (brain, neural_network, robot, gpu, chip, arrow, process icons) → math → whiteboard.
+- Use neural_network shape for architecture diagrams.
 - Math for loss / update rules.""",
     "programming": """DOMAIN = PROGRAMMING:
 - IDE actions (create/type/run) are primary.
-- Optional intro slide + Manim diagram for call flow.
+- Optional Manim diagram for call flow: use function, class_box, package, file, folder, binary_tree, linked_list, stack, queue.
 - Never put LaTeX into typed code.""",
     "general": """DOMAIN = GENERAL TUTORIAL:
-- Mix slide, Manim diagram, math, whiteboard as needed.
-- Architecture/flow = Manim icon nodes only.""",
+- Mix Manim diagram, math, whiteboard as needed.
+- Architecture/flow = Manim icon nodes only.
+- Pick shapes from the full list: programming, data structure, UML, networking, security, DevOps, AI, OS, web, documentation shapes.""",
 }
 
 
@@ -181,21 +166,19 @@ domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
 
 if intent == "theory":
     structure = """STRUCTURE (THEORY / EXPLAIN — NO CODE unless essential):
-1. slide — intuition
+1. whiteboard — intuition / summary
 2. diagram — Manim neon icon architecture / flow (REQUIRED for system design)
 3. math — key equation(s) when relevant
 4. whiteboard — derivation when relevant
-5. closing slide
 Do NOT use type/open/create/run. files may be {}.
-Actions only: slide | diagram | math | whiteboard."""
+Actions only: diagram | math | whiteboard."""
 elif intent == "mixed":
     structure = """STRUCTURE (EXPLAIN + CODE):
-1. slide + Manim diagram + math/whiteboard as needed
-2. Then create/type/run to implement
-3. Closing slide optional"""
+1. Manim diagram + math/whiteboard as needed
+2. Then create/type/run to implement"""
 else:
     structure = """STRUCTURE (CODE PRIMARY):
-1. Optional short slide + Manim diagram for structure
+1. Optional Manim diagram for structure
 2. create/type/run for implementation
 3. At least one run with output when applicable"""
 
@@ -215,19 +198,19 @@ Return ONLY a JSON object:
   "active_file": "main.py",
   "steps": [
     {{
-      "action": "type"|"open"|"create"|"run"|"slide"|"diagram"|"math"|"whiteboard",
+      "action": "type"|"open"|"create"|"run"|"diagram"|"math"|"whiteboard",
       "say": "natural English narration, 5–15 seconds. No markdown.",
       "reveal": "progressive"|"all",
       "file": "main.py",
       "add": "code lines ending in \\n",
       "cmd": "",
       "output": "",
-      "slide": {{"title":"", "bullets":[], "highlight":""}},
       "diagram": {{
         "title": "STATELESS",
         "nodes": [
           {{"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440}},
-          {{"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200}}
+          {{"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200}},
+          {{"id": "db", "label": "DATABASE", "shape": "database", "color": "orange", "x": 800, "y": 280, "w": 180, "h": 160}}
         ],
         "edges": [],
         "annotations": []
@@ -239,19 +222,173 @@ Return ONLY a JSON object:
 }}
 
 ACTION RULES:
-- "slide" → concepts / intuition. highlight = formula (unicode or mathtext).
 - "diagram" → Manim neon icons ONLY. Fill nodes[] + edges[] (+ annotations[]).
   NEVER use mermaid, Excalidraw, or plain text-only boxes for system design.
-  Shapes: phone|load_balancer|server|servers|database|redis|dns|table.
-  Colors: cyan|pink|orange|teal|yellow|red. Always set x,y,w,h.
+  Available shapes — Manim creates these automatically:
+  ICON SHAPES (neon system-design icons):
+    phone/mobile        — smartphone with social feed
+    load_balancer/lb    — diamond + branch squares
+    server/app          — single rack unit with LEDs
+    servers/server_farm — multiple server stacks
+    database/db         — cylinder glyph
+    redis/cache         — isometric cube with shapes
+    dns/book            — open-book DNS glyph
+    table/schema        — DB schema card with fields
+  GENERIC SHAPES (Manim built-in geometry):
+    box/rectangle       — rounded rectangle (default)
+    circle              — circle
+    diamond             — rotated square
+    hexagon             — 6-sided polygon
+    triangle            — 3-sided polygon
+    star                — 5-pointed star
+    pentagon            — 5-sided polygon
+    octagon             — 8-sided polygon
+    capsule/stadium     — rounded-end rectangle
+    parallelogram       — slanted rectangle
+    trapezoid           — tapered rectangle
+    cross               — plus sign
+    ring/donut          — circle with hole
+    cylinder            — 3D cylinder
+    arrow/arrow_right   — horizontal arrow
+    arrow_up/arrow_down — vertical arrows
+    process             — wide rounded box
+    decision            — diamond (flowchart)
+    data                — parallelogram (flowchart)
+    terminator          — capsule (start/end)
+    cloud               — cloud shape
+    blob                — organic random shape
+    wave                — sine wave line
+  PROGRAMMING SHAPES:
+    terminal            — dark rounded rect with title bar
+    code_brackets       — curly braces
+    function            — rounded function box
+    class_box           — UML-style class with divider
+    package             — package with tab
+    gear                — gear/cog icon
+  DATA STRUCTURE SHAPES:
+    binary_tree         — tree with 3 levels of nodes
+    linked_list         — connected boxes with arrows
+    stack               — stacked horizontal boxes
+    queue               — horizontal FIFO boxes with arrows
+    hash_table          — key-value row pairs
+    graph_network       — random network graph
+  UML SHAPES:
+    uml_class           — 3-section class box
+    use_case            — oval use case
+    component           — component with ports
+    sequence            — lifeline boxes with vertical lines
+  NETWORKING SHAPES:
+    globe               — world with meridian/equator
+    router              — device with antenna + arrows
+    api                 — rounded box with GET/POST/PUT/DEL
+    network_nodes       — 5-node connected network
+    cloud_server        — cloud outline
+    cdn                 — 3-node triangle network
+  SECURITY SHAPES:
+    shield              — shield polygon
+    lock                — padlock with shackle + keyhole
+    key                 — key with head + teeth
+    firewall            — brick wall pattern
+    fingerprint         — concentric arc fingerprint
+    eye                 — eye with iris + pupil
+  DEVOPS/CLOUD SHAPES:
+    docker              — whale container with boxes
+    kubernetes          — ship wheel with spokes
+    pipeline            — connected stage boxes
+    git_branch          — branching commit lines
+    rocket              — rocket with fins + flame
+    monitor             — screen with stand
+  AI/ML SHAPES:
+    brain               — brain with wrinkles
+    neural_network      — 4-layer connected nodes
+    robot               — robot head with antenna
+    gpu                 — GPU card with pins
+    chip                — IC chip with pins
+    atom                — nucleus with orbital rings
+  OS/HARDWARE SHAPES:
+    cpu                 — processor with pins
+    memory              — RAM stick with chips
+    disk                — HDD platter with tracks
+    process             — rounded process box
+    thread              — horizontal thread lines
+    file                — file with folded corner
+    folder              — folder with tab
+  WEB/MOBILE SHAPES:
+    browser             — browser with tabs + URL bar
+    smartphone          — phone with home button
+    tablet              — tablet with screen
+    wifi                — wifi arcs + dot
+    bluetooth           — bluetooth rune
+  DOCUMENTATION SHAPES:
+    book                — open book with pages
+    clipboard           — clipboard with lines
+    puzzle              — jigsaw piece
+    wrench              — wrench tool
+    lightbulb           — lightbulb idea icon
+    flag                — flag on pole
+  MATH/SCIENCE SHAPES:
+    sigma/π/infinity/Δ/Θ — Greek math symbols
+  MISC SHAPES:
+    flag_checkered      — racing flag
+    target              — bullseye target
+    compass             — compass with needle
+    map                 — folded map
+    clock               — clock face with hands
+  Colors: cyan|pink|orange|teal|yellow|red|white|gray.
+  Always set x,y,w,h. VARY shapes across diagrams — pick different shapes for each node.
+
+  SHAPE SELECTION RULES — USE THE RIGHT SHAPE FOR THE CONCEPT:
+  - Linked list → use "linked_list" (NOT box/circle/triangle)
+  - Binary tree → use "binary_tree"
+  - Stack → use "stack"
+  - Queue → use "queue"
+  - Hash table → use "hash_table"
+  - Graph/network → use "graph_network" or "network_nodes"
+  - Neural network → use "neural_network"
+  - UML class → use "class_box" or "uml_class"
+  - Flowchart decision → use "decision"
+  - Flowchart process → use "process"
+  - Flowchart start/end → use "terminator"
+  - API endpoint → use "api"
+  - Server → use "server" or "servers"
+  - Database → use "database"
+  - Cache/Redis → use "redis"
+  - Load balancer → use "load_balancer"
+  - Docker container → use "docker"
+  - Kubernetes → use "kubernetes"
+  - Security → use "shield", "lock", "firewall"
+  - Brain/AI → use "brain", "neural_network", "robot"
+  - CPU/processor → use "cpu", "chip"
+  - Memory/RAM → use "memory"
+  - Hard disk → use "disk"
+  - File → use "file"
+  - Folder → use "folder"
+  - Web browser → use "browser"
+  - Mobile → use "smartphone" or "tablet"
+  - WiFi → use "wifi"
+  - Pipeline/CI/CD → use "pipeline"
+  - Git branching → use "git_branch"
+  - Deployment → use "rocket"
+  - Monitoring → use "monitor"
+  - Documentation → use "book", "clipboard"
+  - Ideas → use "lightbulb"
+  - Puzzle/concepts → use "puzzle"
+  - Tools → use "wrench"
+  - Target/goal → use "target"
+  - Clock/time → use "clock"
+  - Math symbols → use "sigma", "pi", "infinity", "delta", "theta"
+
+  NEVER use random shapes (box/circle/triangle) when a specialized shape exists.
+  Each diagram should use 2-4 DIFFERENT specialized shapes for visual variety.
 - "math" → one equation. formula = matplotlib mathtext WITHOUT $...$.
 - "whiteboard" → ALWAYS {{"lines":[...]}} object. Each line mathtext or plain.
 - "type"/"run"/"open"/"create" → real code only, never LaTeX.
 
 QUALITY:
 - Narration teaches; do not just read bullets.
-- For system design: at least one Manim icon diagram (phone → LB → servers).
-- For physics/math: at least one math or whiteboard step with correct notation.
+- For system design: use diverse Manim icons (phone → LB → servers → DB → redis).
+- For physics/math: use hexagon, triangle, arrow, cylinder for forces/processes.
+- Each diagram should use 2-4 DIFFERENT shapes for visual variety.
 - NEVER put LaTeX into type/add.
 """
 
@@ -288,7 +425,7 @@ if data.get("active_file") and data["files"] and data["active_file"] not in data
 elif not data.get("active_file"):
     data["active_file"] = next(iter(data["files"]), "")
 
-VIEW_ACTIONS = {"slide", "diagram", "math", "whiteboard"}
+VIEW_ACTIONS = {"diagram", "math", "whiteboard"}
 CODE_ACTIONS = {"type", "open", "create", "run"}
 
 
@@ -326,12 +463,6 @@ def _coerce_view_fields(step: dict) -> None:
             if joined != target and joined_sp != target:
                 m["parts"] = []
 
-    slide = step.get("slide")
-    if isinstance(slide, str):
-        step["slide"] = {"title": slide, "bullets": [], "highlight": ""}
-    elif isinstance(slide, list):
-        step["slide"] = {"title": "Concept", "bullets": [str(x) for x in slide], "highlight": ""}
-
     diagram = step.get("diagram")
     if isinstance(diagram, str):
         step["diagram"] = {"title": "Architecture", "nodes": [], "edges": []}
@@ -352,11 +483,9 @@ for s in data.get("steps", []):
     _coerce_view_fields(s)
 
     if intent == "theory" and s["action"] in CODE_ACTIONS:
-        s["action"] = "slide"
-        s["slide"] = s.get("slide") or {
-            "title": data.get("title", "Concept"),
-            "bullets": [s.get("say", "")[:120]] if s.get("say") else [],
-            "highlight": "",
+        s["action"] = "whiteboard"
+        s["whiteboard"] = s.get("whiteboard") or {
+            "lines": [s.get("say", "")[:120]] if s.get("say") else [],
         }
         s["add"] = ""
         s["cmd"] = ""

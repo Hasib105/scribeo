@@ -42,7 +42,7 @@ SCENE_MATH = "math"
 SCENE_SPLIT = "split"
 
 # View-mode actions (new)
-VIEW_ACTIONS = {"slide", "diagram", "math", "whiteboard"}
+VIEW_ACTIONS = {"diagram", "math", "whiteboard"}
 WHITEBRD = (22, 24, 36)
 WHITEBRD_BOTTOM = (14, 16, 26)
 CARD_BG = (32, 36, 54)
@@ -124,7 +124,7 @@ def wrap_code(code, width=72):
 
 
 def coerce_view_fields(step):
-    """Fix common LLM schema drift for slide/diagram/math/whiteboard."""
+    """Fix common LLM schema drift for diagram/math/whiteboard."""
     wb = step.get("whiteboard")
     if isinstance(wb, list):
         step["whiteboard"] = {"lines": [str(x) for x in wb]}
@@ -147,16 +147,6 @@ def coerce_view_fields(step):
         m = step["math"]
         if m.get("parts") and m.get("formula") and not parts_rebuild_formula(m["parts"], m["formula"]):
             m["parts"] = []
-
-    slide = step.get("slide")
-    if isinstance(slide, str):
-        step["slide"] = {"title": slide, "bullets": [], "highlight": ""}
-    elif isinstance(slide, list):
-        step["slide"] = {
-            "title": "Concept",
-            "bullets": [str(x) for x in slide],
-            "highlight": "",
-        }
 
     diagram = step.get("diagram")
     if isinstance(diagram, str):
@@ -361,7 +351,7 @@ def render_math_image(bg_color=BG, equation_text="", highlight_terms=None,
 
 
 # ============================================================================
-# New view modes: slide / diagram / math / whiteboard
+# New view modes: diagram / math / whiteboard
 # ============================================================================
 
 def _gradient_bg(top=WHITEBRD, bottom=WHITEBRD_BOTTOM):
@@ -459,40 +449,7 @@ def _draw_equation_card(img, d, latex, fontsize=58, cy=None, card_pad=28):
     return card_h
 
 
-def render_slide_image(slide, visible_bullets, show_highlight):
-    img = _gradient_bg()
-    title = (slide or {}).get("title", "Concept")
-    d = _draw_theory_chrome(img, "Concept", title)
 
-    bullet_f = load_font(30)
-    y = HEADER_BAR_H + 48
-    for i, b in enumerate((slide or {}).get("bullets", [])):
-        if i >= visible_bullets:
-            break
-        # Accent bar instead of tiny dot
-        d.rounded_rectangle([(MARGIN, y + 6), (MARGIN + 8, y + 34)], radius=3, fill=ACCENT)
-        wrapped = textwrap.wrap(b, width=62) or [""]
-        for j, line in enumerate(wrapped):
-            d.text((MARGIN + 28, y + j * 40), line, fill=TEXT, font=bullet_f)
-        y += 40 * len(wrapped) + 22
-
-    if show_highlight and (slide or {}).get("highlight"):
-        hl = slide["highlight"]
-        latex = hl if looks_like_math(hl) else hl
-        # Convert plain unicode highlights to mathtext-friendly form
-        if looks_like_math(hl) or any(c in hl for c in "=+·σ"):
-            latex = _sanitize_mathtext(hl.replace("·", r" \cdot ").replace("σ", r"\sigma"))
-            _draw_equation_card(img, d, latex, fontsize=44, cy=HEIGHT - 130)
-        else:
-            d.rounded_rectangle(
-                [(MARGIN, HEIGHT - 150), (WIDTH - MARGIN, HEIGHT - 50)],
-                radius=14, fill=CARD_BG, outline=CARD_BORDER, width=2,
-            )
-            font = load_font(32)
-            bbox = d.textbbox((0, 0), hl, font=font)
-            tw = bbox[2] - bbox[0]
-            d.text(((WIDTH - tw) // 2, HEIGHT - 120), hl, fill=GREEN, font=font)
-    return img
 
 
 def _arrowhead(d, x1, y1, x2, y2, color, size=14):
@@ -813,34 +770,6 @@ def _reveal_count(progress, n, hold=0.18):
     return min(n, int((p / span) * n) + 1)
 
 
-def make_slide_clip(slide, audio_clip, reveal="progressive"):
-    dur = snap_duration(audio_clip.duration or 0.5)
-    if isinstance(slide, list):
-        slide = {"title": "Concept", "bullets": [str(x) for x in slide], "highlight": ""}
-    elif isinstance(slide, str):
-        slide = {"title": slide, "bullets": [], "highlight": ""}
-    elif not isinstance(slide, dict):
-        slide = {}
-    bullets = slide.get("bullets", [])
-    n = max(1, len(bullets))
-
-    def make_frame(t):
-        p = max(0.0, min(1.0, t / dur))
-        if reveal == "all":
-            vb, show_hl = n, True
-        else:
-            # Bullets in first ~65%, highlight near end, hold final ~18%
-            if p < 0.65:
-                vb = _reveal_count(p / 0.65, n, hold=0.0)
-                show_hl = False
-            else:
-                vb = n
-                show_hl = p >= 0.72
-        return np.array(render_slide_image(slide, vb, show_hl))
-
-    return VideoClip(make_frame, duration=dur).with_fps(FPS)
-
-
 def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"):
     """Render theory diagrams with Manim only (neon icon style)."""
     dur = snap_duration(audio_clip.duration or 0.5)
@@ -1066,7 +995,7 @@ def prefetch_all_diagrams(steps, durations=None, workers=None):
     if not jobs:
         return
 
-    workers = workers or min(2, max(1, len(jobs)))
+    workers = workers or min(1, max(1, len(jobs)))
 
     def warm(item):
         diagram, est_dur, _i = item
@@ -1454,16 +1383,12 @@ def main():
             """Attach this step's voice and lock duration so concat stays synced."""
             video_clips.append(sync_clip_to_audio(clip, audio))
 
-        # ---- New view-mode actions (slide / diagram / math / whiteboard) ----
+        # ---- New view-mode actions (diagram / math / whiteboard) ----
         if action in VIEW_ACTIONS:
             reveal = step.get("reveal", "progressive")
             view_title = None
-            if isinstance(step.get("slide"), dict):
-                view_title = step["slide"].get("title") or None
 
-            if action == "slide":
-                _add(make_slide_clip(step.get("slide") or {}, audio, reveal))
-            elif action == "diagram":
+            if action == "diagram":
                 diagram = step.get("diagram") or {}
                 dtitle = (
                     (diagram.get("title") if isinstance(diagram, dict) else None)

@@ -47,6 +47,41 @@ ICON_SHAPES = {
     "table", "schema", "card",
 }
 
+# Additional built-in shapes Manim can create on its own
+BUILTIN_SHAPES = {
+    # Basic geometry
+    "hexagon", "triangle", "star", "pentagon", "octagon", "heptagon", "decagon",
+    "cylinder", "arrow", "capsule", "stadium",
+    "parallelogram", "trapezoid", "cross", "heart",
+    "ring", "donut", "blob", "wave",
+    # Flowchart
+    "process", "decision", "data", "terminator",
+    # Programming
+    "terminal", "code_brackets", "function", "class_box", "package", "gear",
+    # Data structures
+    "binary_tree", "linked_list", "stack", "queue", "hash_table", "graph_network",
+    # UML
+    "uml_class", "use_case", "component", "sequence",
+    # Networking / Internet
+    "globe", "router", "api", "network_nodes", "cloud_server", "cdn",
+    # Security
+    "shield", "lock", "key", "firewall", "fingerprint", "eye",
+    # DevOps / Cloud
+    "docker", "kubernetes", "pipeline", "git_branch", "rocket", "monitor",
+    # AI / ML
+    "brain", "neural_network", "robot", "gpu", "chip", "atom",
+    # OS / Hardware
+    "cpu", "memory", "disk", "process", "thread", "file", "folder",
+    # Web / Mobile
+    "browser", "smartphone", "tablet", "wifi", "bluetooth",
+    # Documentation
+    "book", "clipboard", "puzzle", "wrench", "lightbulb", "flag",
+    # Math / Science
+    "sigma", "pi", "infinity", "delta", "theta",
+    # Misc
+    "flag_checkered", "target", "compass", "map", "clock",
+}
+
 
 def manim_available() -> bool:
     try:
@@ -118,25 +153,25 @@ def _autolayout(nodes: list, direction: str = "LR") -> list:
     n = len(laid)
     if n == 0:
         return laid
-    gap = 48
+    gap = 60
     if direction.upper() in ("TD", "TB"):
-        y = 110
+        y = 100
         for node in laid:
-            w = node.get("w", 160)
-            h = node.get("h", 80)
+            w = node.get("w", 180)
+            h = node.get("h", 100)
             node["x"] = 640 - w // 2
             node["y"] = y
             node["w"] = w
             node["h"] = h
             y += h + gap
     else:
-        total_w = sum(n.get("w", 160) for n in laid) + gap * max(0, n - 1)
+        total_w = sum(n.get("w", 180) for n in laid) + gap * max(0, n - 1)
         x = max(40, (1280 - total_w) // 2)
         for node in laid:
-            w = node.get("w", 160)
-            h = node.get("h", 80)
+            w = node.get("w", 180)
+            h = node.get("h", 100)
             node["x"] = x
-            node["y"] = 280 - h // 2
+            node["y"] = 300 - h // 2
             node["w"] = w
             node["h"] = h
             x += w + gap
@@ -150,8 +185,8 @@ def _needs_layout(nodes: list) -> bool:
         return True
     for i, a in enumerate(nodes):
         for b in nodes[i + 1:]:
-            aw, ah = a.get("w", 140), a.get("h", 70)
-            bw, bh = b.get("w", 140), b.get("h", 70)
+            aw, ah = a.get("w", 180), a.get("h", 100)
+            bw, bh = b.get("w", 180), b.get("h", 100)
             if a["x"] < b["x"] + bw and a["x"] + aw > b["x"] and a["y"] < b["y"] + bh and a["y"] + ah > b["y"]:
                 return True
     return False
@@ -175,6 +210,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
     from manim import (
         Scene, VGroup, RoundedRectangle, Rectangle, Circle, Polygon,
         Arrow, Dot, Line, Cross, Create, Write, FadeIn, GrowArrow,
+        Arc, Ellipse, Square, Star, Triangle, RegularPolygon, Cylinder, VMobject,
     )
 
     data = _layout_nodes(diagram)
@@ -232,17 +268,21 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         card_width=n.get("card_width", 2.4),
                     )
                     if icon is not None:
-                        icon.move_to(center)
-                        # Fit roughly into node box
-                        if icon.width > mw * 1.15:
-                            icon.scale_to_fit_width(mw * 1.05)
-                        if icon.height > mh * 1.15 and shape not in ("table", "schema", "card"):
-                            icon.scale_to_fit_height(mh * 1.05)
+                        # Scale icon to leave room for label at bottom
+                        label_room = 0.25 if label and shape not in ("table", "schema", "card") else 0.0
+                        icon_area_h = mh * (1.0 - label_room)
+                        icon.move_to([center[0], center[1] + mh * label_room / 2, 0])
+                        # Fit icon into reduced area
+                        if icon.width > mw * 1.1:
+                            icon.scale_to_fit_width(mw * 1.0)
+                        if icon.height > icon_area_h * 1.1 and shape not in ("table", "schema", "card"):
+                            icon.scale_to_fit_height(icon_area_h * 0.95)
                         steps.append(("create", icon, 22.0))
                         group = VGroup(icon)
                         if label and shape not in ("table", "schema", "card"):
-                            lab = _text(label.upper(), font_size=22, color=label_color)
-                            lab.next_to(icon, direction=np.array([0, -1, 0]), buff=0.18)
+                            lab = _text(label.upper(), font_size=18, color=label_color)
+                            # Place label in the reserved bottom area of the node box
+                            lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
                             steps.append(("write", lab, 12.0))
                             group.add(lab)
                         node_mobs[nid] = group
@@ -309,7 +349,6 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         stroke_color=stroke, stroke_width=4, fill_opacity=0,
                     )
                 elif shape == "cloud":
-                    # Approximate cloud as overlapping ellipses via circles
                     mob = VGroup(
                         Circle(radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0)
                         .shift([-mw * 0.15, -mh * 0.05, 0]),
@@ -318,6 +357,1059 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         Circle(radius=mw * 0.2, stroke_color=stroke, stroke_width=3, fill_opacity=0)
                         .shift([0, mh * 0.12, 0]),
                     )
+                elif shape == "hexagon":
+                    from manim import RegularPolygon
+                    mob = RegularPolygon(6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob.scale_to_fit_width(mw * 0.9)
+                    mob.scale_to_fit_height(mh * 0.9)
+                elif shape == "triangle":
+                    from manim import Triangle
+                    mob = Triangle(stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob.scale_to_fit_width(mw * 0.85)
+                    mob.scale_to_fit_height(mh * 0.85)
+                elif shape == "star":
+                    from manim import Star
+                    mob = Star(5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob.scale_to_fit_width(mw * 0.9)
+                    mob.scale_to_fit_height(mh * 0.9)
+                elif shape == "pentagon":
+                    from manim import RegularPolygon
+                    mob = RegularPolygon(5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob.scale_to_fit_width(mw * 0.9)
+                    mob.scale_to_fit_height(mh * 0.9)
+                elif shape == "octagon":
+                    from manim import RegularPolygon
+                    mob = RegularPolygon(8, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob.scale_to_fit_width(mw * 0.9)
+                    mob.scale_to_fit_height(mh * 0.9)
+                elif shape == "cylinder":
+                    from manim import Cylinder
+                    mob = Cylinder(radius=mw * 0.4, height=mh * 0.8, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                elif shape in ("arrow", "arrow_right"):
+                    from manim import Arrow as MArrow
+                    mob = MArrow(
+                        [-mw * 0.4, 0, 0], [mw * 0.4, 0, 0],
+                        stroke_color=stroke, stroke_width=6, buff=0,
+                    )
+                elif shape == "arrow_up":
+                    from manim import Arrow as MArrow
+                    mob = MArrow(
+                        [0, -mh * 0.35, 0], [0, mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=6, buff=0,
+                    )
+                elif shape == "arrow_down":
+                    from manim import Arrow as MArrow
+                    mob = MArrow(
+                        [0, mh * 0.35, 0], [0, -mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=6, buff=0,
+                    )
+                elif shape in ("capsule", "stadium"):
+                    mob = RoundedRectangle(
+                        width=mw, height=mh, corner_radius=min(mw, mh) * 0.4,
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "parallelogram":
+                    offset = mw * 0.15
+                    mob = Polygon(
+                        [-mw / 2 + offset, -mh / 2, 0],
+                        [mw / 2 + offset, -mh / 2, 0],
+                        [mw / 2 - offset, mh / 2, 0],
+                        [-mw / 2 - offset, mh / 2, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "trapezoid":
+                    top_w = mw * 0.6
+                    mob = Polygon(
+                        [-mw / 2, -mh / 2, 0],
+                        [mw / 2, -mh / 2, 0],
+                        [top_w / 2, mh / 2, 0],
+                        [-top_w / 2, mh / 2, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "cross":
+                    arm_w = mw * 0.25
+                    arm_h = mh * 0.8
+                    bar_w = mw * 0.8
+                    bar_h = mh * 0.25
+                    v = Rectangle(width=arm_w, height=arm_h, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    h = Rectangle(width=bar_w, height=bar_h, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob = VGroup(v, h)
+                elif shape == "ring":
+                    outer = Circle(radius=min(mw, mh) / 2, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    inner = Circle(radius=min(mw, mh) / 3.5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob = VGroup(outer, inner)
+                elif shape == "process":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh * 0.7, corner_radius=0.04,
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "decision":
+                    mob = Polygon(
+                        [0, mh / 2, 0], [mw / 2, 0, 0], [0, -mh / 2, 0], [-mw / 2, 0, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "data":
+                    offset = mw * 0.12
+                    mob = Polygon(
+                        [-mw / 2 + offset, -mh / 2, 0],
+                        [mw / 2, -mh / 2, 0],
+                        [mw / 2 - offset, mh / 2, 0],
+                        [-mw / 2, mh / 2, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "terminator":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh * 0.6, corner_radius=min(mw, mh) * 0.3,
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "blob":
+                    import random
+                    rng = random.Random(abs(hash(nid)) % 10000)
+                    pts = []
+                    n_pts = 8
+                    for i in range(n_pts):
+                        angle = 2 * 3.14159 * i / n_pts
+                        r = 0.35 + rng.random() * 0.15
+                        pts.append([r * mw * 0.5 * 1.7 * np.cos(angle), r * mh * 0.5 * 1.7 * np.sin(angle), 0])
+                    mob = Polygon(*pts, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                elif shape == "wave":
+                    from manim import VMobject
+                    mob = VMobject(stroke_color=stroke, stroke_width=4)
+                    pts = []
+                    for i in range(20):
+                        x = -mw * 0.45 + i * mw * 0.05
+                        y = mh * 0.15 * np.sin(i * 0.8)
+                        pts.append([x, y, 0])
+                    mob.set_points_smoothly([np.array(p) for p in pts])
+                # ── Programming shapes ──
+                elif shape == "terminal":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh, corner_radius=0.08,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    bar = Rectangle(width=mw, height=mh * 0.15, stroke_width=0,
+                                    fill_color="#333355", fill_opacity=1)
+                    bar.move_to([center[0], center[1] + mh * 0.42, 0])
+                    steps.append(("create", bar, 6.0))
+                elif shape == "code_brackets":
+                    lb = _text("{", font_size=int(min(mw, mh) * 1.2), color=stroke)
+                    rb = _text("}", font_size=int(min(mw, mh) * 1.2), color=stroke)
+                    lb.move_to([center[0] - mw * 0.3, center[1], 0])
+                    rb.move_to([center[0] + mw * 0.3, center[1], 0])
+                    mob = VGroup(lb, rb)
+                    steps.append(("write", mob, 12.0))
+                    if label:
+                        lab = _text(label, font_size=18, color=label_color)
+                        lab.move_to(center)
+                        steps.append(("write", lab, 10.0))
+                        mob = VGroup(mob, lab)
+                    node_mobs[nid] = mob
+                    by_id[nid] = n
+                    continue
+                elif shape == "function":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh * 0.7, corner_radius=0.12,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                elif shape == "class_box":
+                    top_line = Line(
+                        [center[0] - mw / 2, center[1] + mh * 0.15, 0],
+                        [center[0] + mw / 2, center[1] + mh * 0.15, 0],
+                        stroke_color=stroke, stroke_width=3,
+                    )
+                    mob = RoundedRectangle(
+                        width=mw, height=mh, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    steps.append(("create", top_line, 6.0))
+                elif shape == "package":
+                    box = RoundedRectangle(
+                        width=mw, height=mh * 0.7, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    tab = Rectangle(width=mw * 0.35, height=mh * 0.2, stroke_width=3, stroke_color=stroke,
+                                    fill_color="#1a1a2e", fill_opacity=0.9)
+                    tab.move_to([center[0], center[1] + mh * 0.45, 0])
+                    mob = VGroup(box, tab)
+                elif shape == "gear":
+                    from manim import RegularPolygon
+                    outer = RegularPolygon(12, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer.scale_to_fit_width(mw * 0.9)
+                    inner = Circle(radius=mw * 0.18, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    mob = VGroup(outer, inner)
+                # ── Data structure shapes ──
+                elif shape == "binary_tree":
+                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    group = VGroup()
+                    level_y = mh * 0.35
+                    nodes_at_level = [(center[0], center[1] + level_y)]
+                    drawn_dots = []
+                    for level in range(3):
+                        new_nodes = []
+                        for nx, ny in nodes_at_level:
+                            d = Dot([nx, ny, 0], radius=0.08, color=stroke)
+                            group.add(d)
+                            drawn_dots.append(d)
+                            if level < 2:
+                                child_x_off = mw * 0.2 / (level + 1)
+                                child_y = ny - mh * 0.3
+                                left = (nx - child_x_off, child_y)
+                                right = (nx + child_x_off, child_y)
+                                group.add(Line([nx, ny, 0], [left[0], left[1], 0], stroke_width=2, color=stroke))
+                                group.add(Line([nx, ny, 0], [right[0], right[1], 0], stroke_width=2, color=stroke))
+                                new_nodes.extend([left, right])
+                        nodes_at_level = new_nodes
+                    mob = group
+                elif shape == "linked_list":
+                    group = VGroup()
+                    n_nodes = 4
+                    node_w = mw / (n_nodes * 1.8)
+                    gap = (mw - n_nodes * node_w) / (n_nodes + 1)
+                    for i in range(n_nodes):
+                        x = center[0] - mw / 2 + gap + i * (node_w + gap) + node_w / 2
+                        box = RoundedRectangle(width=node_w, height=mh * 0.5, corner_radius=0.06,
+                                                stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        box.move_to([x, center[1], 0])
+                        group.add(box)
+                        if i < n_nodes - 1:
+                            arr = Arrow(
+                                [x + node_w / 2, center[1], 0],
+                                [x + node_w + gap * 0.6, center[1], 0],
+                                stroke_width=3, color=stroke, buff=0,
+                            )
+                            group.add(arr)
+                    mob = group
+                elif shape == "stack":
+                    group = VGroup()
+                    n_items = 4
+                    item_h = mh / (n_items * 1.4)
+                    for i in range(n_items):
+                        y = center[1] - mh / 2 + item_h * 0.5 + i * (item_h + item_h * 0.4)
+                        box = Rectangle(width=mw * 0.6, height=item_h, stroke_color=stroke,
+                                        stroke_width=3, fill_opacity=0)
+                        box.move_to([center[0], y, 0])
+                        group.add(box)
+                    mob = group
+                elif shape == "queue":
+                    group = VGroup()
+                    n_items = 4
+                    item_w = mw / (n_items * 1.6)
+                    for i in range(n_items):
+                        x = center[0] - mw / 2 + item_w * 0.5 + i * (item_w + item_w * 0.5)
+                        box = Rectangle(width=item_w, height=mh * 0.5, stroke_color=stroke,
+                                        stroke_width=3, fill_opacity=0)
+                        box.move_to([x, center[1], 0])
+                        group.add(box)
+                        if i < n_items - 1:
+                            arr = Arrow(
+                                [x + item_w / 2, center[1], 0],
+                                [x + item_w + item_w * 0.25, center[1], 0],
+                                stroke_width=3, color=stroke, buff=0,
+                            )
+                            group.add(arr)
+                    mob = group
+                elif shape == "hash_table":
+                    group = VGroup()
+                    n_rows = 4
+                    row_h = mh / (n_rows * 1.4)
+                    for i in range(n_rows):
+                        y = center[1] - mh / 2 + row_h * 0.5 + i * (row_h + row_h * 0.4)
+                        key_box = Rectangle(width=mw * 0.3, height=row_h, stroke_color=stroke,
+                                            stroke_width=3, fill_opacity=0)
+                        val_box = Rectangle(width=mw * 0.5, height=row_h, stroke_color=stroke,
+                                            stroke_width=3, fill_opacity=0)
+                        key_box.move_to([center[0] - mw * 0.15, y, 0])
+                        val_box.move_to([center[0] + mw * 0.2, y, 0])
+                        arr = Arrow(
+                            [center[0] - mw * 0.0, y, 0],
+                            [center[0] + mw * 0.05, y, 0],
+                            stroke_width=2, color=stroke, buff=0,
+                        )
+                        group.add(key_box, val_box, arr)
+                    mob = group
+                elif shape == "graph_network":
+                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    group = VGroup()
+                    n = 6
+                    angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
+                    pts = []
+                    for a in angles:
+                        r = min(mw, mh) * 0.38
+                        px = center[0] + r * np.cos(a)
+                        py = center[1] + r * np.sin(a)
+                        pts.append((px, py))
+                        group.add(Dot([px, py, 0], radius=0.08, color=stroke))
+                    for i in range(n):
+                        for j in range(i + 1, n):
+                            if rng.random() < 0.4:
+                                group.add(Line(
+                                    [pts[i][0], pts[i][1], 0],
+                                    [pts[j][0], pts[j][1], 0],
+                                    stroke_width=2, color=stroke,
+                                ))
+                    mob = group
+                # ── UML shapes ──
+                elif shape == "uml_class":
+                    group = VGroup()
+                    sections = [mh * 0.25, mh * 0.35, mh * 0.35]
+                    y_start = center[1] + mh / 2
+                    for i, sec_h in enumerate(sections):
+                        y = y_start - sec_h / 2
+                        box = Rectangle(width=mw, height=sec_h, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        box.move_to([center[0], y, 0])
+                        group.add(box)
+                        y_start -= sec_h
+                    mob = group
+                elif shape == "use_case":
+                    mob = Ellipse(
+                        width=mw * 0.9, height=mh * 0.55,
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "component":
+                    group = VGroup()
+                    main = Rectangle(width=mw * 0.75, height=mh * 0.8, stroke_color=stroke,
+                                     stroke_width=4, fill_opacity=0)
+                    main.move_to([center[0] + mw * 0.08, center[1], 0])
+                    tab1 = Rectangle(width=mw * 0.2, height=mh * 0.15, stroke_width=3, stroke_color=stroke,
+                                     fill_opacity=0)
+                    tab1.move_to([center[0] - mw * 0.15, center[1] + mh * 0.25, 0])
+                    tab2 = Rectangle(width=mw * 0.2, height=mh * 0.15, stroke_width=3, stroke_color=stroke,
+                                     fill_opacity=0)
+                    tab2.move_to([center[0] - mw * 0.15, center[1] - mh * 0.25, 0])
+                    group.add(main, tab1, tab2)
+                    mob = group
+                elif shape == "sequence":
+                    group = VGroup()
+                    n_actors = 3
+                    actor_w = mw * 0.2
+                    gap_x = (mw - n_actors * actor_w) / (n_actors + 1)
+                    for i in range(n_actors):
+                        x = center[0] - mw / 2 + gap_x + i * (actor_w + gap_x) + actor_w / 2
+                        box = Rectangle(width=actor_w, height=mh * 0.2, stroke_color=stroke,
+                                        stroke_width=3, fill_opacity=0)
+                        box.move_to([x, center[1] + mh * 0.35, 0])
+                        group.add(box)
+                        group.add(Line([x, center[1] + mh * 0.25, 0], [x, center[1] - mh * 0.4, 0],
+                                       stroke_width=2, color=stroke, stroke_opacity=0.5))
+                    mob = group
+                # ── Networking shapes ──
+                elif shape == "globe":
+                    g = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    eq = Ellipse(width=mw * 0.8, height=mh * 0.25, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    meridian = Ellipse(width=mw * 0.35, height=mh * 0.8, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    mob = VGroup(g, eq, meridian)
+                elif shape == "router":
+                    group = VGroup()
+                    box = RoundedRectangle(width=mw * 0.6, height=mh * 0.35, corner_radius=0.06,
+                                           stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    box.move_to(center)
+                    group.add(box)
+                    for i in range(3):
+                        x = center[0] - mw * 0.2 + i * mw * 0.2
+                        arr = Arrow([x, center[1] - mh * 0.17, 0], [x, center[1] - mh * 0.4, 0],
+                                    stroke_width=3, color=stroke, buff=0)
+                        group.add(arr)
+                    dot = Dot([center[0], center[1] + mh * 0.17, 0], radius=0.06, color=stroke)
+                    group.add(dot)
+                    mob = group
+                elif shape == "api":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh * 0.65, corner_radius=0.1,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    endpoints = VGroup(
+                        _text("GET", font_size=14, color="#4CAF50"),
+                        _text("POST", font_size=14, color="#2196F3"),
+                        _text("PUT", font_size=14, color="#FF9800"),
+                        _text("DEL", font_size=14, color="#F44336"),
+                    )
+                    endpoints.arrange(buff=0.15)
+                    endpoints.move_to([center[0], center[1] - mh * 0.15, 0])
+                    steps.append(("write", endpoints, 10.0))
+                    node_mobs[nid] = VGroup(mob, endpoints)
+                    by_id[nid] = n
+                    continue
+                elif shape == "network_nodes":
+                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    group = VGroup()
+                    pts = []
+                    for i in range(5):
+                        angle = 2 * np.pi * i / 5 - np.pi / 2
+                        r = min(mw, mh) * 0.35
+                        px = center[0] + r * np.cos(angle)
+                        py = center[1] + r * np.sin(angle)
+                        pts.append((px, py))
+                        group.add(Dot([px, py, 0], radius=0.1, color=stroke))
+                    for i in range(len(pts)):
+                        for j in range(i + 1, len(pts)):
+                            if rng.random() < 0.5:
+                                group.add(Line(
+                                    [pts[i][0], pts[i][1], 0],
+                                    [pts[j][0], pts[j][1], 0],
+                                    stroke_width=2, color=stroke,
+                                ))
+                    mob = group
+                elif shape == "cloud_server":
+                    cloud = VGroup(
+                        Circle(radius=mw * 0.18, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([-mw * 0.12, 0, 0]),
+                        Circle(radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([mw * 0.08, 0, 0]),
+                        Circle(radius=mw * 0.16, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([0, mh * 0.1, 0]),
+                    )
+                    mob = cloud
+                elif shape == "cdn":
+                    group = VGroup()
+                    for i in range(3):
+                        angle = 2 * np.pi * i / 3
+                        r = min(mw, mh) * 0.3
+                        px = center[0] + r * np.cos(angle)
+                        py = center[1] + r * np.sin(angle)
+                        c = Circle(radius=0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        c.move_to([px, py, 0])
+                        group.add(c)
+                    for i in range(3):
+                        j = (i + 1) % 3
+                        a = 2 * np.pi * i / 3
+                        b = 2 * np.pi * j / 3
+                        r = min(mw, mh) * 0.3
+                        group.add(Line(
+                            [center[0] + r * np.cos(a), center[1] + r * np.sin(a), 0],
+                            [center[0] + r * np.cos(b), center[1] + r * np.sin(b), 0],
+                            stroke_width=2, color=stroke,
+                        ))
+                    mob = group
+                # ── Security shapes ──
+                elif shape == "shield":
+                    pts = [
+                        [0, mh * 0.45, 0],
+                        [mw * 0.4, mh * 0.2, 0],
+                        [mw * 0.35, -mh * 0.15, 0],
+                        [0, -mh * 0.45, 0],
+                        [-mw * 0.35, -mh * 0.15, 0],
+                        [-mw * 0.4, mh * 0.2, 0],
+                    ]
+                    mob = Polygon(*pts, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                elif shape == "lock":
+                    group = VGroup()
+                    shackle = Arc(
+                        radius=mw * 0.15, start_angle=np.pi, angle=-np.pi,
+                        stroke_color=stroke, stroke_width=5,
+                    )
+                    shackle.move_to([center[0], center[1] + mh * 0.12, 0])
+                    body = RoundedRectangle(
+                        width=mw * 0.5, height=mh * 0.45, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    body.move_to([center[0], center[1] - mh * 0.1, 0])
+                    keyhole = Circle(radius=mw * 0.04, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    keyhole.move_to([center[0], center[1] - mh * 0.05, 0])
+                    group.add(shackle, body, keyhole)
+                    mob = group
+                elif shape == "key":
+                    group = VGroup()
+                    head = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    head.move_to([center[0] - mw * 0.2, center[1], 0])
+                    shaft = Line(
+                        [center[0] - mw * 0.05, center[1], 0],
+                        [center[0] + mw * 0.35, center[1], 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    tooth1 = Line(
+                        [center[0] + mw * 0.2, center[1], 0],
+                        [center[0] + mw * 0.2, center[1] - mh * 0.15, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    tooth2 = Line(
+                        [center[0] + mw * 0.3, center[1], 0],
+                        [center[0] + mw * 0.3, center[1] - mh * 0.12, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    group.add(head, shaft, tooth1, tooth2)
+                    mob = group
+                elif shape == "firewall":
+                    group = VGroup()
+                    n_bricks = 4
+                    brick_w = mw / (n_bricks * 1.3)
+                    brick_h = mh * 0.15
+                    for row in range(3):
+                        for col in range(n_bricks):
+                            offset = brick_w * 0.4 if row % 2 == 1 else 0
+                            x = center[0] - mw / 2 + brick_w * 0.5 + col * (brick_w + brick_w * 0.3) + offset
+                            y = center[1] - mh * 0.25 + row * (brick_h + brick_h * 0.3)
+                            brick = Rectangle(width=brick_w, height=brick_h, stroke_color=stroke,
+                                              stroke_width=3, fill_opacity=0)
+                            brick.move_to([x, y, 0])
+                            group.add(brick)
+                    mob = group
+                elif shape == "fingerprint":
+                    group = VGroup()
+                    for i in range(5):
+                        r = min(mw, mh) * (0.1 + i * 0.07)
+                        arc = Arc(radius=r, start_angle=np.pi * 0.3, angle=np.pi * 1.4,
+                                 stroke_color=stroke, stroke_width=2)
+                        arc.move_to(center)
+                        group.add(arc)
+                    mob = group
+                elif shape == "eye":
+                    group = VGroup()
+                    outer = Ellipse(width=mw * 0.85, height=mh * 0.5, stroke_color=stroke,
+                                    stroke_width=4, fill_opacity=0)
+                    iris = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                    pupil = Circle(radius=mw * 0.06, stroke_color=stroke, stroke_width=0,
+                                   fill_color=stroke, fill_opacity=1)
+                    iris.move_to(center)
+                    pupil.move_to(center)
+                    group.add(outer, iris, pupil)
+                    mob = group
+                # ── DevOps / Cloud shapes ──
+                elif shape == "docker":
+                    group = VGroup()
+                    body = RoundedRectangle(
+                        width=mw * 0.7, height=mh * 0.45, corner_radius=0.08,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    body.move_to([center[0], center[1] - mh * 0.05, 0])
+                    for i in range(3):
+                        c = Rectangle(width=mw * 0.15, height=mh * 0.12, stroke_color=stroke,
+                                      stroke_width=2, fill_opacity=0)
+                        c.move_to([center[0] - mw * 0.15 + i * mw * 0.15, center[1] + mh * 0.25, 0])
+                        group.add(c)
+                    group.add(body)
+                    mob = group
+                elif shape == "kubernetes":
+                    group = VGroup()
+                    hub = Circle(radius=min(mw, mh) * 0.2, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    hub.move_to(center)
+                    group.add(hub)
+                    for i in range(7):
+                        angle = 2 * np.pi * i / 7 - np.pi / 2
+                        r = min(mw, mh) * 0.38
+                        px = center[0] + r * np.cos(angle)
+                        py = center[1] + r * np.sin(angle)
+                        spoke = Line(
+                            [center[0] + min(mw, mh) * 0.2 * np.cos(angle),
+                             center[1] + min(mw, mh) * 0.2 * np.sin(angle), 0],
+                            [px, py, 0],
+                            stroke_color=stroke, stroke_width=3,
+                        )
+                        dot = Dot([px, py, 0], radius=0.07, color=stroke)
+                        group.add(spoke, dot)
+                    mob = group
+                elif shape == "pipeline":
+                    group = VGroup()
+                    n_stages = 4
+                    stage_w = mw / (n_stages * 1.6)
+                    for i in range(n_stages):
+                        x = center[0] - mw / 2 + stage_w * 0.5 + i * (stage_w + stage_w * 0.6)
+                        box = RoundedRectangle(width=stage_w, height=mh * 0.4, corner_radius=0.06,
+                                               stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        box.move_to([x, center[1], 0])
+                        group.add(box)
+                        if i < n_stages - 1:
+                            arr = Arrow(
+                                [x + stage_w / 2, center[1], 0],
+                                [x + stage_w + stage_w * 0.3, center[1], 0],
+                                stroke_width=3, color=stroke, buff=0,
+                            )
+                            group.add(arr)
+                    mob = group
+                elif shape == "git_branch":
+                    group = VGroup()
+                    main_y = center[1] + mh * 0.1
+                    feat_y = center[1] - mh * 0.2
+                    main_line = Line(
+                        [center[0] - mw * 0.4, main_y, 0],
+                        [center[0] + mw * 0.4, main_y, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    feat_line = Line(
+                        [center[0] - mw * 0.1, main_y, 0],
+                        [center[0] + mw * 0.25, feat_y, 0],
+                        stroke_color=stroke, stroke_width=3, stroke_opacity=0.7,
+                    )
+                    feat_cont = Line(
+                        [center[0] + mw * 0.25, feat_y, 0],
+                        [center[0] + mw * 0.3, main_y, 0],
+                        stroke_color=stroke, stroke_width=3, stroke_opacity=0.7,
+                    )
+                    for x in [center[0] - mw * 0.3, center[0], center[0] + mw * 0.15, center[0] + mw * 0.35]:
+                        group.add(Dot([x, main_y, 0], radius=0.07, color=stroke))
+                    for x in [center[0] - mw * 0.05, center[0] + mw * 0.1, center[0] + mw * 0.22]:
+                        group.add(Dot([x, feat_y, 0], radius=0.06, color=stroke, stroke_opacity=0.7))
+                    group.add(main_line, feat_line, feat_cont)
+                    mob = group
+                elif shape == "rocket":
+                    group = VGroup()
+                    body = Polygon(
+                        [0, mh * 0.45, 0],
+                        [mw * 0.12, mh * 0.1, 0],
+                        [mw * 0.12, -mh * 0.25, 0],
+                        [-mw * 0.12, -mh * 0.25, 0],
+                        [-mw * 0.12, mh * 0.1, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                    fin_l = Polygon(
+                        [-mw * 0.12, -mh * 0.05, 0],
+                        [-mw * 0.25, -mh * 0.2, 0],
+                        [-mw * 0.12, -mh * 0.25, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    fin_r = Polygon(
+                        [mw * 0.12, -mh * 0.05, 0],
+                        [mw * 0.25, -mh * 0.2, 0],
+                        [mw * 0.12, -mh * 0.25, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    flame = Polygon(
+                        [-mw * 0.06, -mh * 0.25, 0],
+                        [mw * 0.06, -mh * 0.25, 0],
+                        [0, -mh * 0.42, 0],
+                        stroke_color="#FBBF24", stroke_width=3, fill_opacity=0,
+                    )
+                    group.add(body, fin_l, fin_r, flame)
+                    mob = group
+                elif shape == "monitor":
+                    group = VGroup()
+                    screen = Rectangle(width=mw * 0.7, height=mh * 0.55, stroke_color=stroke,
+                                       stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    screen.move_to([center[0], center[1] + mh * 0.08, 0])
+                    stand = Line(
+                        [center[0], center[1] - mh * 0.2, 0],
+                        [center[0], center[1] - mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    base = Line(
+                        [center[0] - mw * 0.15, center[1] - mh * 0.35, 0],
+                        [center[0] + mw * 0.15, center[1] - mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    group.add(screen, stand, base)
+                    mob = group
+                # ── AI / ML shapes ──
+                elif shape == "brain":
+                    group = VGroup()
+                    left = Arc(radius=min(mw, mh) * 0.35, start_angle=np.pi * 0.2, angle=np.pi * 0.8,
+                               stroke_color=stroke, stroke_width=4)
+                    right = Arc(radius=min(mw, mh) * 0.35, start_angle=-np.pi * 0.2, angle=-np.pi * 0.8,
+                                stroke_color=stroke, stroke_width=4)
+                    left.move_to([center[0] - mw * 0.05, center[1], 0])
+                    right.move_to([center[0] + mw * 0.05, center[1], 0])
+                    for i in range(3):
+                        y = center[1] - mh * 0.15 + i * mh * 0.15
+                        wrinkle = Arc(radius=mw * 0.12, start_angle=0.5, angle=1.2,
+                                      stroke_color=stroke, stroke_width=2)
+                        wrinkle.move_to([center[0], y, 0])
+                        group.add(wrinkle)
+                    group.add(left, right)
+                    mob = group
+                elif shape == "neural_network":
+                    group = VGroup()
+                    layers = [3, 4, 4, 2]
+                    layer_x = []
+                    for li, count in enumerate(layers):
+                        x = center[0] - mw * 0.35 + li * (mw * 0.7 / max(1, len(layers) - 1))
+                        layer_x.append(x)
+                        for ni in range(count):
+                            y = center[1] + mh * 0.3 - ni * (mh * 0.6 / max(1, count - 1))
+                            group.add(Dot([x, y, 0], radius=0.06, color=stroke))
+                    for li in range(len(layers) - 1):
+                        for ni in range(layers[li]):
+                            for nj in range(layers[li + 1]):
+                                y1 = center[1] + mh * 0.3 - ni * (mh * 0.6 / max(1, layers[li] - 1))
+                                y2 = center[1] + mh * 0.3 - nj * (mh * 0.6 / max(1, layers[li + 1] - 1))
+                                group.add(Line(
+                                    [layer_x[li], y1, 0], [layer_x[li + 1], y2, 0],
+                                    stroke_width=1, color=stroke, stroke_opacity=0.3,
+                                ))
+                    mob = group
+                elif shape == "robot":
+                    group = VGroup()
+                    head = RoundedRectangle(width=mw * 0.5, height=mh * 0.4, corner_radius=0.08,
+                                            stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    head.move_to([center[0], center[1] + mh * 0.1, 0])
+                    eye_l = Circle(radius=mw * 0.05, stroke_color=stroke, stroke_width=2,
+                                   fill_color=stroke, fill_opacity=0.8)
+                    eye_r = Circle(radius=mw * 0.05, stroke_color=stroke, stroke_width=2,
+                                   fill_color=stroke, fill_opacity=0.8)
+                    eye_l.move_to([center[0] - mw * 0.1, center[1] + mh * 0.15, 0])
+                    eye_r.move_to([center[0] + mw * 0.1, center[1] + mh * 0.15, 0])
+                    antenna = Line(
+                        [center[0], center[1] + mh * 0.3, 0],
+                        [center[0], center[1] + mh * 0.42, 0],
+                        stroke_color=stroke, stroke_width=3,
+                    )
+                    ant_dot = Dot([center[0], center[1] + mh * 0.42, 0], radius=0.05, color=stroke)
+                    group.add(head, eye_l, eye_r, antenna, ant_dot)
+                    mob = group
+                elif shape == "gpu":
+                    mob = RoundedRectangle(
+                        width=mw * 0.75, height=mh * 0.55, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    for i in range(3):
+                        x = center[0] - mw * 0.2 + i * mw * 0.2
+                        pin = Rectangle(width=mw * 0.06, height=mh * 0.12, stroke_width=2,
+                                        stroke_color=stroke, fill_opacity=0)
+                        pin.move_to([x, center[1] - mh * 0.35, 0])
+                        steps.append(("create", pin, 4.0))
+                elif shape == "chip":
+                    group = VGroup()
+                    body = Square(side_length=min(mw, mh) * 0.6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    body.move_to(center)
+                    inner = Square(side_length=min(mw, mh) * 0.3, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    inner.move_to(center)
+                    group.add(body, inner)
+                    for i in range(4):
+                        for j in range(4):
+                            x = center[0] - mw * 0.3 + i * mw * 0.2
+                            y = center[1] + mh * 0.3 - j * mh * 0.2
+                            pin_h = Line(
+                                [x, y, 0],
+                                [x + (0 if abs(x - center[0]) < mw * 0.15 else (mw * 0.08 if x < center[0] else -mw * 0.08)), y, 0],
+                                stroke_color=stroke, stroke_width=2,
+                            )
+                            group.add(pin_h)
+                    mob = group
+                elif shape == "atom":
+                    group = VGroup()
+                    nucleus = Dot(center, radius=0.08, color=stroke)
+                    group.add(nucleus)
+                    for i in range(3):
+                        angle = i * np.pi / 3
+                        rx = mw * 0.35
+                        ry = mh * 0.15
+                        orbit = Ellipse(width=rx * 2, height=ry * 2, stroke_color=stroke,
+                                        stroke_width=2, fill_opacity=0)
+                        orbit.rotate(angle)
+                        orbit.move_to(center)
+                        group.add(orbit)
+                    mob = group
+                # ── OS / Hardware shapes ──
+                elif shape == "cpu":
+                    group = VGroup()
+                    body = Square(side_length=min(mw, mh) * 0.55, stroke_color=stroke,
+                                  stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body.move_to(center)
+                    group.add(body)
+                    for i in range(4):
+                        for j in range(4):
+                            x = center[0] - mw * 0.22 + i * mw * 0.15
+                            y = center[1] + mh * 0.22 - j * mh * 0.15
+                            pin = Line(
+                                [x, y, 0],
+                                [x + (mw * 0.06 if x < center[0] else -mw * 0.06), y, 0],
+                                stroke_color=stroke, stroke_width=2,
+                            )
+                            group.add(pin)
+                    mob = group
+                elif shape == "memory":
+                    mob = RoundedRectangle(
+                        width=mw * 0.65, height=mh * 0.35, corner_radius=0.04,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    for i in range(6):
+                        x = center[0] - mw * 0.2 + i * mw * 0.08
+                        chip = Rectangle(width=mw * 0.05, height=mh * 0.15, stroke_width=2,
+                                         stroke_color=stroke, fill_opacity=0)
+                        chip.move_to([x, center[1], 0])
+                        steps.append(("create", chip, 3.0))
+                elif shape == "disk":
+                    group = VGroup()
+                    outer = Circle(radius=min(mw, mh) * 0.38, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    inner = Circle(radius=min(mw, mh) * 0.12, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                    outer.move_to(center)
+                    inner.move_to(center)
+                    group.add(outer, inner)
+                    for i in range(3):
+                        r = min(mw, mh) * (0.18 + i * 0.06)
+                        arc = Arc(radius=r, start_angle=np.pi * 0.3, angle=np.pi * 1.2,
+                                 stroke_color=stroke, stroke_width=1, stroke_opacity=0.4)
+                        arc.move_to(center)
+                        group.add(arc)
+                    mob = group
+                elif shape == "process":
+                    mob = RoundedRectangle(
+                        width=mw, height=mh * 0.7, corner_radius=0.04,
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                elif shape == "thread":
+                    group = VGroup()
+                    for i in range(3):
+                        y = center[1] - mh * 0.25 + i * mh * 0.25
+                        line = Line(
+                            [center[0] - mw * 0.35, y, 0],
+                            [center[0] + mw * 0.35, y, 0],
+                            stroke_color=stroke, stroke_width=3,
+                        )
+                        group.add(line)
+                        for x in [center[0] - mw * 0.2, center[0], center[0] + mw * 0.2]:
+                            dot = Dot([x, y, 0], radius=0.04, color=stroke)
+                            group.add(dot)
+                    mob = group
+                elif shape == "file":
+                    pts = [
+                        [-mw * 0.25, mh * 0.35, 0],
+                        [mw * 0.1, mh * 0.35, 0],
+                        [mw * 0.25, mh * 0.2, 0],
+                        [mw * 0.25, -mh * 0.35, 0],
+                        [-mw * 0.25, -mh * 0.35, 0],
+                    ]
+                    fold = [
+                        [mw * 0.1, mh * 0.35, 0],
+                        [mw * 0.1, mh * 0.2, 0],
+                        [mw * 0.25, mh * 0.2, 0],
+                    ]
+                    mob = VGroup(
+                        Polygon(*pts, stroke_color=stroke, stroke_width=4, fill_opacity=0),
+                        Polygon(*fold, stroke_color=stroke, stroke_width=3, fill_opacity=0),
+                    )
+                elif shape == "folder":
+                    group = VGroup()
+                    tab = Polygon(
+                        [-mw * 0.3, mh * 0.1, 0],
+                        [-mw * 0.15, mh * 0.35, 0],
+                        [-mw * 0.05, mh * 0.35, 0],
+                        [-mw * 0.05, mh * 0.1, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    body = RoundedRectangle(width=mw * 0.65, height=mh * 0.5, corner_radius=0.04,
+                                            stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    body.move_to([center[0] + mw * 0.02, center[1] - mh * 0.05, 0])
+                    group.add(tab, body)
+                    mob = group
+                # ── Web / Mobile shapes ──
+                elif shape == "browser":
+                    group = VGroup()
+                    frame = Rectangle(width=mw * 0.8, height=mh * 0.7, stroke_color=stroke,
+                                      stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    frame.move_to(center)
+                    bar = Rectangle(width=mw * 0.8, height=mh * 0.1, stroke_width=0,
+                                    fill_color="#333355", fill_opacity=1)
+                    bar.move_to([center[0], center[1] + mh * 0.3, 0])
+                    url = Rectangle(width=mw * 0.5, height=mh * 0.05, stroke_width=0,
+                                    fill_color="#222244", fill_opacity=1)
+                    url.move_to([center[0] + mw * 0.05, center[1] + mh * 0.3, 0])
+                    for i in range(3):
+                        c = Circle(radius=mh * 0.02, stroke_width=0,
+                                   fill_color="#F44336" if i == 0 else "#FF9800" if i == 1 else "#4CAF50",
+                                   fill_opacity=1)
+                        c.move_to([center[0] - mw * 0.33 + i * mh * 0.06, center[1] + mh * 0.3, 0])
+                        group.add(c)
+                    group.add(frame, bar, url)
+                    mob = group
+                elif shape == "smartphone":
+                    group = VGroup()
+                    body = RoundedRectangle(width=mw * 0.35, height=mh * 0.7, corner_radius=0.1,
+                                            stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body.move_to(center)
+                    screen = Rectangle(width=mw * 0.28, height=mh * 0.55, stroke_width=0,
+                                       fill_color="#111122", fill_opacity=1)
+                    screen.move_to([center[0], center[1] + mh * 0.02, 0])
+                    home = Circle(radius=mh * 0.025, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    home.move_to([center[0], center[1] - mh * 0.28, 0])
+                    group.add(body, screen, home)
+                    mob = group
+                elif shape == "tablet":
+                    group = VGroup()
+                    body = RoundedRectangle(width=mw * 0.55, height=mh * 0.65, corner_radius=0.08,
+                                            stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body.move_to(center)
+                    screen = Rectangle(width=mw * 0.48, height=mh * 0.55, stroke_width=0,
+                                       fill_color="#111122", fill_opacity=1)
+                    screen.move_to(center)
+                    group.add(body, screen)
+                    mob = group
+                elif shape == "wifi":
+                    group = VGroup()
+                    for i in range(3):
+                        r = min(mw, mh) * (0.12 + i * 0.1)
+                        arc = Arc(radius=r, start_angle=np.pi * 0.2, angle=np.pi * 0.6,
+                                 stroke_color=stroke, stroke_width=3)
+                        arc.move_to([center[0], center[1] - mh * 0.1, 0])
+                        group.add(arc)
+                    dot = Dot([center[0], center[1] - mh * 0.1, 0], radius=0.06, color=stroke)
+                    group.add(dot)
+                    mob = group
+                elif shape == "bluetooth":
+                    group = VGroup()
+                    rune = VGroup(
+                        Line([0, mh * 0.35, 0], [0, -mh * 0.35, 0], stroke_color=stroke, stroke_width=4),
+                        Line([0, mh * 0.35, 0], [mw * 0.2, mh * 0.05, 0], stroke_color=stroke, stroke_width=4),
+                        Line([0, -mh * 0.35, 0], [mw * 0.2, -mh * 0.05, 0], stroke_color=stroke, stroke_width=4),
+                    )
+                    rune.move_to(center)
+                    group.add(rune)
+                    mob = group
+                # ── Documentation shapes ──
+                elif shape == "book":
+                    group = VGroup()
+                    left = Polygon(
+                        [-mw * 0.35, mh * 0.35, 0],
+                        [0, mh * 0.3, 0],
+                        [0, -mh * 0.35, 0],
+                        [-mw * 0.35, -mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    right = Polygon(
+                        [0, mh * 0.3, 0],
+                        [mw * 0.35, mh * 0.35, 0],
+                        [mw * 0.35, -mh * 0.35, 0],
+                        [0, -mh * 0.35, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    group.add(left, right)
+                    mob = group
+                elif shape == "clipboard":
+                    group = VGroup()
+                    clip = Rectangle(width=mw * 0.15, height=mh * 0.1, stroke_color=stroke,
+                                     stroke_width=3, fill_opacity=0)
+                    clip.move_to([center[0], center[1] + mh * 0.35, 0])
+                    body = Rectangle(width=mw * 0.55, height=mh * 0.65, stroke_color=stroke,
+                                     stroke_width=4, fill_opacity=0)
+                    body.move_to([center[0], center[1] - mh * 0.02, 0])
+                    group.add(clip, body)
+                    for i in range(3):
+                        y = center[1] + mh * 0.1 - i * mh * 0.15
+                        line = Line(
+                            [center[0] - mw * 0.15, y, 0],
+                            [center[0] + mw * 0.15, y, 0],
+                            stroke_color=stroke, stroke_width=2, stroke_opacity=0.5,
+                        )
+                        group.add(line)
+                    mob = group
+                elif shape == "puzzle":
+                    group = VGroup()
+                    piece = Polygon(
+                        [-mw * 0.2, -mh * 0.2, 0],
+                        [mw * 0.1, -mh * 0.2, 0],
+                        [mw * 0.1, mh * 0.05, 0],
+                        [mw * 0.2, mh * 0.05, 0],
+                        [mw * 0.2, mh * 0.2, 0],
+                        [-mw * 0.05, mh * 0.2, 0],
+                        [-mw * 0.05, mh * 0.05, 0],
+                        [-mw * 0.2, mh * 0.05, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                    piece.move_to(center)
+                    group.add(piece)
+                    mob = group
+                elif shape == "wrench":
+                    group = VGroup()
+                    handle = Line(
+                        [center[0] - mw * 0.3, center[1] - mh * 0.2, 0],
+                        [center[0] + mw * 0.1, center[1] + mh * 0.15, 0],
+                        stroke_color=stroke, stroke_width=5,
+                    )
+                    head = Arc(radius=mw * 0.12, start_angle=np.pi * 0.3, angle=np.pi * 1.2,
+                               stroke_color=stroke, stroke_width=5)
+                    head.move_to([center[0] + mw * 0.15, center[1] + mh * 0.2, 0])
+                    group.add(handle, head)
+                    mob = group
+                elif shape == "lightbulb":
+                    group = VGroup()
+                    bulb = Circle(radius=min(mw, mh) * 0.25, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    bulb.move_to([center[0], center[1] + mh * 0.05, 0])
+                    base = Polygon(
+                        [-mw * 0.08, -mh * 0.15, 0],
+                        [mw * 0.08, -mh * 0.15, 0],
+                        [mw * 0.06, -mh * 0.3, 0],
+                        [-mw * 0.06, -mh * 0.3, 0],
+                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                    )
+                    base.move_to([center[0], center[1] - mh * 0.18, 0])
+                    group.add(bulb, base)
+                    mob = group
+                elif shape == "flag":
+                    group = VGroup()
+                    pole = Line(
+                        [center[0] - mw * 0.3, center[1] - mh * 0.35, 0],
+                        [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    cloth = Polygon(
+                        [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
+                        [center[0] + mw * 0.2, center[1] + mh * 0.25, 0],
+                        [center[0] - mw * 0.3, center[1] + mh * 0.1, 0],
+                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                    )
+                    group.add(pole, cloth)
+                    mob = group
+                # ── Math / Science shapes ──
+                elif shape == "sigma":
+                    mob = _text("Σ", font_size=int(min(mw, mh) * 1.5), color=stroke)
+                elif shape == "pi":
+                    mob = _text("π", font_size=int(min(mw, mh) * 1.5), color=stroke)
+                elif shape == "infinity":
+                    mob = _text("∞", font_size=int(min(mw, mh) * 1.5), color=stroke)
+                elif shape == "delta":
+                    mob = _text("Δ", font_size=int(min(mw, mh) * 1.5), color=stroke)
+                elif shape == "theta":
+                    mob = _text("Θ", font_size=int(min(mw, mh) * 1.5), color=stroke)
+                # ── Misc shapes ──
+                elif shape == "flag_checkered":
+                    group = VGroup()
+                    pole = Line(
+                        [center[0] - mw * 0.3, center[1] - mh * 0.35, 0],
+                        [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
+                        stroke_color=stroke, stroke_width=4,
+                    )
+                    group.add(pole)
+                    for row in range(3):
+                        for col in range(3):
+                            if (row + col) % 2 == 0:
+                                x = center[0] - mw * 0.25 + col * mw * 0.17
+                                y = center[1] + mh * 0.25 - row * mh * 0.17
+                                sq = Rectangle(width=mw * 0.17, height=mh * 0.17, stroke_width=0,
+                                               fill_color=stroke, fill_opacity=0.6)
+                                sq.move_to([x, y, 0])
+                                group.add(sq)
+                    mob = group
+                elif shape == "target":
+                    group = VGroup()
+                    for r in [0.38, 0.25, 0.12]:
+                        c = Circle(radius=min(mw, mh) * r, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        c.move_to(center)
+                        group.add(c)
+                    dot = Dot(center, radius=0.06, color=stroke)
+                    group.add(dot)
+                    mob = group
+                elif shape == "compass":
+                    group = VGroup()
+                    outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer.move_to(center)
+                    group.add(outer)
+                    needle = Line(
+                        [center[0], center[1] - mh * 0.25, 0],
+                        [center[0], center[1] + mh * 0.25, 0],
+                        stroke_color=stroke, stroke_width=3,
+                    )
+                    group.add(needle)
+                    dot = Dot(center, radius=0.05, color=stroke)
+                    group.add(dot)
+                    mob = group
+                elif shape == "map":
+                    mob = RoundedRectangle(
+                        width=mw * 0.8, height=mh * 0.65, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    )
+                    fold1 = Line(
+                        [center[0] - mw * 0.1, center[1] - mh * 0.32, 0],
+                        [center[0] - mw * 0.1, center[1] + mh * 0.32, 0],
+                        stroke_color=stroke, stroke_width=2, stroke_opacity=0.4,
+                    )
+                    steps.append(("create", fold1, 5.0))
+                elif shape == "clock":
+                    group = VGroup()
+                    outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer.move_to(center)
+                    group.add(outer)
+                    hour = Line(center, [center[0] + mw * 0.15, center[1] + mh * 0.15, 0],
+                               stroke_color=stroke, stroke_width=3)
+                    minute = Line(center, [center[0], center[1] + mh * 0.28, 0],
+                                  stroke_color=stroke, stroke_width=2)
+                    group.add(hour, minute)
+                    dot = Dot(center, radius=0.04, color=stroke)
+                    group.add(dot)
+                    mob = group
                 else:
                     mob = RoundedRectangle(
                         width=mw, height=mh, corner_radius=0.08,
@@ -349,9 +1441,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
                     node_mobs[nid] = VGroup(mob, content)
                 elif label:
-                    lab = _text(label, font_size=26, color=label_color)
-                    if lab.width > mw * 0.9:
-                        lab.scale_to_fit_width(mw * 0.88)
+                    lab = _text(label, font_size=24, color=label_color)
+                    # Scale down if label is too wide for the node box
+                    if lab.width > mw * 0.88:
+                        lab.scale_to_fit_width(mw * 0.85)
+                    if lab.height > mh * 0.7:
+                        lab.scale_to_fit_height(mh * 0.65)
                     lab.move_to(center)
                     steps.append(("write", lab, 12.0))
                     node_mobs[nid] = VGroup(mob, lab)
