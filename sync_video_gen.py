@@ -1,5 +1,6 @@
 import asyncio
 import json
+import math
 import os
 import textwrap
 from functools import lru_cache
@@ -638,8 +639,12 @@ def prefetch_all_views(steps, durations=None):
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip):
     duration = snap_duration(audio_clip.duration or 0.5)
-    base = files[active_file]
+    # Snapshot file + terminal state at clip creation — make_frame runs later
+    # during concat, after later type/run steps mutate the live dicts/lists.
+    files_snapshot = dict(files)
+    base = files_snapshot[active_file]
     new_len = len(add_code)
+    term_snapshot = list(terminal_lines)
 
     def make_frame(t):
         progress = max(0.0, min(1.0, t / duration))
@@ -652,16 +657,17 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
 
         partial = add_code[:chars]
         cursor = "_" if int(t * 2) % 2 == 0 and chars < new_len else ""
-        snap = dict(files)
+        snap = dict(files_snapshot)
         snap[active_file] = base + partial
-        return frame_from_state(title, snap, active_file, terminal_lines, cursor)
+        return frame_from_state(title, snap, active_file, term_snapshot, cursor)
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
 def make_hold_clip(title, files, active_file, terminal_lines, audio_clip):
     duration = snap_duration(audio_clip.duration or 0.5)
-    frame = frame_from_state(title, files, active_file, terminal_lines)
+    # Render once now so later mutations to files/terminal cannot leak in.
+    frame = frame_from_state(title, dict(files), active_file, list(terminal_lines))
 
     def make_frame(_t):
         return frame
@@ -675,13 +681,18 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
     out_lines = [ln for ln in (output or "").splitlines() if ln is not None]
     if output == "" and cmd:
         out_lines = []
+    # Snapshot file + terminal — without this, later type steps append to the
+    # live files dict and the run clip shows future code dimmed in the editor.
+    files_snapshot = dict(files)
+    term_snapshot = list(terminal_before)
 
     type_end = 0.40
-    reveal_end = 0.80
+    # Leave the last 15% holding full output so a one-line print is readable.
+    reveal_end = 0.85
 
     def make_frame(t):
         progress = max(0.0, min(1.0, t / duration))
-        lines = list(terminal_before)
+        lines = list(term_snapshot)
 
         if progress < type_end:
             frac = progress / type_end
@@ -692,14 +703,17 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
             lines = lines + [partial]
         else:
             lines = lines + [cmd_text]
-            if out_lines and progress < reveal_end:
-                frac = (progress - type_end) / (reveal_end - type_end)
-                n = max(1, int(frac * len(out_lines)))
+            if out_lines:
+                if progress >= reveal_end:
+                    n = len(out_lines)
+                else:
+                    reveal_frac = (progress - type_end) / (reveal_end - type_end)
+                    # ceil so a single output line appears as soon as typing
+                    # ends (int(frac*1) stayed 0 until the final frame).
+                    n = min(len(out_lines), math.ceil(reveal_frac * len(out_lines)))
                 lines = lines + out_lines[:n]
-            elif out_lines:
-                lines = lines + out_lines
 
-        return frame_from_state(title, files, active_file, lines, focus=focus)
+        return frame_from_state(title, files_snapshot, active_file, lines, focus=focus)
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 

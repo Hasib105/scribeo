@@ -24,7 +24,7 @@ from manim_engine import (
 )
 
 TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
-RENDERER_VERSION = 1
+RENDERER_VERSION = 2
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -211,14 +211,19 @@ def build_listing_scene(payload: dict, title: str, duration: float):
                     continue
                 idx += 1
                 content = _typeset_line(raw, font_size=26, color_hex=PALETTE["ink"])
-                marker = _text(f"{idx}" if numbered else "▸", font_size=20, color=_color("orange" if numbered else "cyan"))
                 if numbered:
+                    marker = _text(f"{idx}", font_size=20, color=BG)
                     badge = Circle(radius=0.22, color=_color("orange"), fill_opacity=1)
                     marker.move_to(badge.get_center())
-                    marker.set_color(BG)
                     group_marker = VGroup(badge, marker)
                 else:
-                    group_marker = marker
+                    # Handwritten fonts (Segoe Print, Ink Free, …) lack ▸/▶
+                    # glyphs and render them as hex boxes — draw the chevron.
+                    from manim import RegularPolygon
+                    import math
+                    group_marker = RegularPolygon(
+                        n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
+                    ).scale(0.10).rotate(-math.pi / 2)
                 group_marker.move_to([body_top[0] + 0.28, y, 0])
                 content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
                 content.align_to(group_marker, direction=__import__("numpy").array([0, 1, 0]))
