@@ -15,6 +15,18 @@ from pathlib import Path
 import numpy as np
 
 
+def _stable_seed(*parts) -> int:
+    """Deterministic replacement for abs(hash(x)) — Python's str hash is
+
+    salted per-process, so identical diagram JSON rendered the same way
+    would still shuffle its random shapes (network/blob/binary_tree/…)
+    on every run while the on-disk cache key stayed unchanged.
+    """
+    payload = "|".join(str(p) for p in parts).encode("utf-8")
+    digest = hashlib.sha1(payload).digest()
+    return int.from_bytes(digest[:4], "big")
+
+
 ASSETS_MANIM_DIR = os.path.join("assets", "manim")
 PIXEL_W, PIXEL_H = 1280, 720
 FRAME_W, FRAME_H = 14.222, 8.0  # 16:9
@@ -47,40 +59,12 @@ ICON_SHAPES = {
     "table", "schema", "card",
 }
 
-# Additional built-in shapes Manim can create on its own
-BUILTIN_SHAPES = {
-    # Basic geometry
-    "hexagon", "triangle", "star", "pentagon", "octagon", "heptagon", "decagon",
-    "cylinder", "arrow", "capsule", "stadium",
-    "parallelogram", "trapezoid", "cross", "heart",
-    "ring", "donut", "blob", "wave",
-    # Flowchart
-    "process", "decision", "data", "terminator",
-    # Programming
-    "terminal", "code_brackets", "function", "class_box", "package", "gear",
-    # Data structures
-    "binary_tree", "linked_list", "stack", "queue", "hash_table", "graph_network",
-    # UML
-    "uml_class", "use_case", "component", "sequence",
-    # Networking / Internet
-    "globe", "router", "api", "network_nodes", "cloud_server", "cdn",
-    # Security
-    "shield", "lock", "key", "firewall", "fingerprint", "eye",
-    # DevOps / Cloud
-    "docker", "kubernetes", "pipeline", "git_branch", "rocket", "monitor",
-    # AI / ML
-    "brain", "neural_network", "robot", "gpu", "chip", "atom",
-    # OS / Hardware
-    "cpu", "memory", "disk", "process", "thread", "file", "folder",
-    # Web / Mobile
-    "browser", "smartphone", "tablet", "wifi", "bluetooth",
-    # Documentation
-    "book", "clipboard", "puzzle", "wrench", "lightbulb", "flag",
-    # Math / Science
-    "sigma", "pi", "infinity", "delta", "theta",
-    # Misc
-    "flag_checkered", "target", "compass", "map", "clock",
-}
+# NOTE: there used to be a BUILTIN_SHAPES constant here documenting the
+# geometry/glyph shapes below. It was dead — referenced nowhere, dispatch
+# never consulted it — and it was wrong (heptagon/decagon/heart/donut were
+# listed but never implemented, silently falling back to a plain box).
+# catalog.py is now the single source of truth for shape names; it is
+# checked against this file's actual dispatch by tests/test_catalog_sync.py.
 
 
 def manim_available() -> bool:
@@ -121,16 +105,22 @@ def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str |
     from manim_icons import sketch_text
     weight = kwargs.pop("weight", "BOLD")
     try:
-        return sketch_text(content, font_size=font_size, color=color, weight=weight)
+        return sketch_text(content, font_size=font_size, color=color, weight=weight, font=font, **kwargs)
     except Exception:
         from manim import Text
         content = (content or "").replace("\\n", "\n")
         return Text(content, font_size=font_size, color=color)
 
 
+# Bump whenever a change affects rendered pixels for unchanged input (e.g. the
+# _stable_seed determinism fix) so stale assets/manim/*.mp4 caches don't get
+# reused with the wrong content.
+RENDERER_VERSION = 2
+
+
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
-        {"d": diagram, "t": round(duration, 2), "title": title, "fps": fps},
+        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title, "fps": fps},
         sort_keys=True,
         ensure_ascii=False,
     )
@@ -210,8 +200,10 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
     from manim import (
         Scene, VGroup, RoundedRectangle, Rectangle, Circle, Polygon,
         Arrow, Dot, Line, Cross, Create, Write, FadeIn, GrowArrow,
-        Arc, Ellipse, Square, Star, Triangle, RegularPolygon, Cylinder, VMobject,
+        Arc, Ellipse, Square, Star, Triangle, RegularPolygon, VMobject,
     )
+    # Cylinder is a 3D Surface mobject imported lazily inside the "cylinder"
+    # shape branch only — a Manim build without it must not break every diagram.
 
     data = _layout_nodes(diagram)
     nodes = list(data.get("nodes") or [])
@@ -314,7 +306,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                           for j in range(rows)]
                     lines = VGroup()
                     dots = VGroup()
-                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    rng = np.random.default_rng(_stable_seed(nid) % (2**32))
                     for i in range(cols - 1):
                         for a in range(rows):
                             for b in range(rows):
@@ -464,7 +456,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                 elif shape == "blob":
                     import random
-                    rng = random.Random(abs(hash(nid)) % 10000)
+                    rng = random.Random(_stable_seed(nid) % 10000)
                     pts = []
                     n_pts = 8
                     for i in range(n_pts):
@@ -539,7 +531,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mob = VGroup(outer, inner)
                 # ── Data structure shapes ──
                 elif shape == "binary_tree":
-                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    rng = np.random.default_rng(_stable_seed(nid) % (2**32))
                     group = VGroup()
                     level_y = mh * 0.35
                     nodes_at_level = [(center[0], center[1] + level_y)]
@@ -628,7 +620,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         group.add(key_box, val_box, arr)
                     mob = group
                 elif shape == "graph_network":
-                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    rng = np.random.default_rng(_stable_seed(nid) % (2**32))
                     group = VGroup()
                     n = 6
                     angles = np.linspace(0, 2 * np.pi, n, endpoint=False)
@@ -730,7 +722,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     by_id[nid] = n
                     continue
                 elif shape == "network_nodes":
-                    rng = np.random.default_rng(abs(hash(nid)) % (2**32))
+                    rng = np.random.default_rng(_stable_seed(nid) % (2**32))
                     group = VGroup()
                     pts = []
                     for i in range(5):
@@ -1551,23 +1543,21 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
     return SketchDiagramScene
 
 
-def render_manim_diagram(
-    diagram: dict | None,
-    duration: float,
-    out_mp4: str,
-    title: str = "",
-    fps: int = 15,
-) -> bool:
-    """Render diagram to MP4 with Manim. Returns True on success."""
+def render_scene_to_mp4(scene_cls, kind: str, key: str, out_mp4: str, fps: int = 15) -> bool:
+    """Shared Manim render harness: renders `scene_cls` to a cached mp4 keyed by
+    (kind, key), then copies it to `out_mp4`. Returns True on success.
+
+    Factored out of the old render_manim_diagram so listing/math/slide views
+    (manim_views.py) reuse the exact same tempconfig/cache/cleanup logic
+    instead of a second copy that could drift.
+    """
     if not manim_available():
         return False
-    diagram = diagram or {}
-    duration = max(0.8, float(duration))
     _ensure_dir(ASSETS_MANIM_DIR)
     _ensure_dir(os.path.dirname(out_mp4) or ".")
 
-    key = _cache_key(diagram, duration, title, fps)
-    cache_mp4 = os.path.join(ASSETS_MANIM_DIR, f"diagram_{key}.mp4")
+    stem = f"{kind}_{key}"
+    cache_mp4 = os.path.join(ASSETS_MANIM_DIR, f"{stem}.mp4")
     if os.path.exists(cache_mp4) and os.path.getsize(cache_mp4) > 0:
         if os.path.abspath(cache_mp4) != os.path.abspath(out_mp4):
             shutil.copy2(cache_mp4, out_mp4)
@@ -1575,8 +1565,7 @@ def render_manim_diagram(
 
     from manim import tempconfig
 
-    scene_cls = _build_scene_class(diagram, title, duration)
-    media_dir = os.path.join(ASSETS_MANIM_DIR, f"run_{key}")
+    media_dir = os.path.join(ASSETS_MANIM_DIR, f"run_{stem}")
     _ensure_dir(media_dir)
 
     try:
@@ -1592,7 +1581,7 @@ def render_manim_diagram(
             "images_dir": os.path.join(media_dir, "images"),
             "text_dir": os.path.join(media_dir, "texts"),
             "partial_movie_dir": os.path.join(media_dir, "partial"),
-            "output_file": f"diagram_{key}",
+            "output_file": stem,
             "format": "mp4",
             "write_to_movie": True,
             "disable_caching": True,
@@ -1603,7 +1592,11 @@ def render_manim_diagram(
             scene = scene_cls()
             scene.render()
     except Exception as exc:
-        print(f"[manim] render failed: {exc}")
+        print(f"[manim] render failed ({kind}): {exc}")
+        try:
+            shutil.rmtree(media_dir, ignore_errors=True)
+        except OSError:
+            pass
         return False
 
     # Find final mp4 (not partial movie segments)
@@ -1617,12 +1610,16 @@ def render_manim_diagram(
             candidates.append(p)
     if candidates:
         # Prefer the named output file; else largest
-        named = [p for p in candidates if f"diagram_{key}" in p.name or p.name.startswith("diagram_")]
+        named = [p for p in candidates if stem in p.name or p.name.startswith(stem)]
         pool = named or candidates
         found = str(max(pool, key=lambda p: p.stat().st_size))
 
     if not found:
-        print("[manim] no mp4 produced")
+        print(f"[manim] no mp4 produced ({kind})")
+        try:
+            shutil.rmtree(media_dir, ignore_errors=True)
+        except OSError:
+            pass
         return False
 
     shutil.copy2(found, cache_mp4)
@@ -1635,6 +1632,23 @@ def render_manim_diagram(
     except OSError:
         pass
     return os.path.exists(out_mp4)
+
+
+def render_manim_diagram(
+    diagram: dict | None,
+    duration: float,
+    out_mp4: str,
+    title: str = "",
+    fps: int = 15,
+) -> bool:
+    """Render diagram to MP4 with Manim. Returns True on success."""
+    if not manim_available():
+        return False
+    diagram = diagram or {}
+    duration = max(0.8, float(duration))
+    key = _cache_key(diagram, duration, title, fps)
+    scene_cls = _build_scene_class(diagram, title, duration)
+    return render_scene_to_mp4(scene_cls, "diagram", key, out_mp4, fps=fps)
 
 
 def prefetch_manim(diagram: dict | None, duration: float = 8.0, title: str = "") -> None:

@@ -34,14 +34,17 @@ def _hand_font() -> str | None:
     return None
 
 
-def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "BOLD"):
+def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "BOLD",
+                 font: str | None = None, **kwargs):
+    """Render text. Pass font="Consolas" (etc.) to override the handwritten default —
+    used by code listings, which must stay monospace rather than fall back silently."""
     from manim import Text
     content = (content or "").replace("\\n", "\n")
-    font = _hand_font()
-    kw = {"font_size": font_size, "color": color, "weight": weight}
-    if font:
+    chosen_font = font or _hand_font()
+    kw = {"font_size": font_size, "color": color, "weight": weight, **kwargs}
+    if chosen_font:
         try:
-            return Text(content, font=font, **kw)
+            return Text(content, font=chosen_font, **kw)
         except Exception:
             pass
     try:

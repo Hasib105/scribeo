@@ -1,5 +1,7 @@
 .env
 assets/
+media/
+tmp/
 output_sync.mp4
 temp-audio.m4a
 script_sync.json

@@ -1,0 +1,450 @@
+"""Hard validator for tutorial script JSON.
+
+Directly targets the two reported quality complaints:
+  - "terminal shows answers for code that isn't implemented yet"  -> E-OUTPUT-UNGROUNDED
+  - "narrating one thing while coding another"                    -> E-SAY-WRONG-STEP / W-SAY-CODE-MISMATCH
+
+Previously `gen_script.py` parsed the script into Pydantic models and then
+DISCARDED the result on failure (just printed a warning), so nothing was ever
+actually enforced. This module is meant to be a hard gate: run it, fix every
+ERROR, and only then build the video.
+
+CLI:
+    python validate_script.py script_sync.json
+    python validate_script.py script_sync.json --json
+    python validate_script.py script_sync.json --warnings-as-errors
+
+Importable:
+    from validate_script import validate_script
+    report = validate_script(data)
+    report.raise_if_errors()
+"""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from dataclasses import asdict, dataclass, field
+
+import catalog
+import code_runner
+import script_model as sm
+
+_STOPWORDS = {
+    "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in",
+    "on", "for", "and", "or", "so", "we", "it", "this", "that", "then", "now",
+    "our", "here", "output", "result", "prints", "print", "value", "values",
+    "true", "false", "none", "error", "exception", "line", "file", "module",
+    "traceback", "call", "last", "most", "recent",
+}
+
+
+@dataclass(frozen=True)
+class Issue:
+    level: str  # "error" | "warning"
+    code: str
+    step: int | None
+    field: str
+    message: str
+    hint: str = ""
+
+    def format(self) -> str:
+        loc = f"step {self.step}" if self.step is not None else "script"
+        head = f"[{self.level.upper()}] {loc} {self.field} — {self.code}"
+        body = f"  {self.message}"
+        return f"{head}\n{body}" + (f"\n  hint: {self.hint}" if self.hint else "")
+
+
+@dataclass
+class Report:
+    issues: list[Issue] = field(default_factory=list)
+
+    @property
+    def errors(self) -> list[Issue]:
+        return [i for i in self.issues if i.level == "error"]
+
+    @property
+    def warnings(self) -> list[Issue]:
+        return [i for i in self.issues if i.level == "warning"]
+
+    def format(self) -> str:
+        if not self.issues:
+            return "OK: no issues."
+        lines = [i.format() for i in self.issues]
+        lines.append(f"\n{len(self.errors)} error(s), {len(self.warnings)} warning(s).")
+        return "\n\n".join(lines)
+
+    def as_json(self) -> dict:
+        return {"issues": [asdict(i) for i in self.issues],
+                "error_count": len(self.errors), "warning_count": len(self.warnings)}
+
+    def raise_if_errors(self) -> None:
+        if self.errors:
+            raise ScriptInvalid(self)
+
+
+class ScriptInvalid(Exception):
+    def __init__(self, report: Report):
+        self.report = report
+        super().__init__(f"{len(report.errors)} validation error(s):\n\n{report.format()}")
+
+
+# ---------------------------------------------------------------------------
+# Identifier / literal extraction — the grounding vocabulary for a file
+# ---------------------------------------------------------------------------
+
+def _extract_vocabulary(source: str) -> set[str]:
+    """Every identifier and string-literal token a file's code could legitimately
+    produce as printed output."""
+    vocab: set[str] = set()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        # Code isn't finished yet (typed incrementally) — fall back to a
+        # lightweight regex pass so grounding checks degrade, not crash.
+        vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", source))
+        for m in re.findall(r"""(['"])((?:(?!\1).)*)\1""", source):
+            vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|-?\d+(?:\.\d+)?", m[1]))
+        return vocab
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            vocab.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            vocab.add(node.attr)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            vocab.add(node.name)
+        elif isinstance(node, ast.arg):
+            vocab.add(node.arg)
+        elif isinstance(node, ast.alias):
+            vocab.add(node.asname or node.name)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            vocab.add(node.name)
+        elif isinstance(node, ast.Constant):
+            if isinstance(node.value, str):
+                vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", node.value))
+            elif isinstance(node.value, (int, float)):
+                vocab.add(str(node.value))
+                vocab.add(repr(node.value))
+        elif isinstance(node, ast.JoinedStr):
+            for v in node.values:
+                if isinstance(v, ast.Constant) and isinstance(v.value, str):
+                    vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", v.value))
+    return vocab
+
+
+def _has_computation(source: str) -> bool:
+    """True if the file does anything beyond literal prints — i.e. numeric
+    output could legitimately be something other than a literal in the source."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return True  # can't prove otherwise; don't false-positive
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.BinOp, ast.Compare, ast.For, ast.While,
+                              ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
+                              ast.Call)):
+            return True
+    return False
+
+
+def _print_call_count(source: str) -> int:
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return source.count("print(")
+    return sum(
+        1 for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
+    )
+
+
+def _identifier_origin(states: list) -> dict[str, int]:
+    """First step index that introduces each identifier via `add`."""
+    origin: dict[str, int] = {}
+    for st in states:
+        add = (st.step.get("add") or "") if st.action in sm.CODE_ACTIONS else ""
+        if not add:
+            continue
+        try:
+            tree = ast.parse(add)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            name = None
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                name = node.name
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+                name = node.id
+            if name and name not in origin:
+                origin[name] = st.index
+    return origin
+
+
+def _narration_forms(identifier: str) -> set[str]:
+    forms = {identifier.lower()}
+    forms.add(identifier.replace("_", " ").lower())
+    # de-camel: isEven -> is even
+    spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", identifier).lower()
+    forms.add(spaced)
+    return forms
+
+
+# ---------------------------------------------------------------------------
+# Main validation
+# ---------------------------------------------------------------------------
+
+def validate_script(data: dict, *, warnings_as_errors: bool = False,
+                     execute: bool = False,
+                     runner_cfg: code_runner.RunnerConfig | None = None) -> Report:
+    issues: list[Issue] = []
+
+    def err(code, step, field_, message, hint=""):
+        issues.append(Issue("error", code, step, field_, message, hint))
+
+    def warn(code, step, field_, message, hint=""):
+        level = "error" if warnings_as_errors else "warning"
+        issues.append(Issue(level, code, step, field_, message, hint))
+
+    data = sm.normalize(dict(data))
+
+    try:
+        sm.Script(**data)
+    except Exception as exc:
+        err("E-SCHEMA", None, "steps", f"schema validation failed: {exc}")
+        return Report(issues)  # can't safely simulate a malformed script
+
+    steps = data.get("steps") or []
+    for i, step in enumerate(steps):
+        action = step.get("action", "type")
+        if action not in sm.KNOWN_ACTIONS:
+            err("E-ACTION", i, "action", f"unknown action {action!r}.",
+                f"known actions: {sorted(sm.KNOWN_ACTIONS)}")
+        elif action not in sm.RENDERED_ACTIONS:
+            warn("W-ACTION-UNHANDLED", i, "action",
+                 f"action {action!r} is schema-valid but the renderer doesn't build a "
+                 f"clip for it yet — this step will render incorrectly until that lands.")
+
+        if action == "diagram":
+            diagram = step.get("diagram") or {}
+            nodes = diagram.get("nodes") or []
+            if not nodes:
+                err("E-DIAGRAM-EMPTY", i, "diagram.nodes", "diagram has no nodes.")
+            seen_ids = set()
+            for node in nodes:
+                shape = node.get("shape", "box")
+                canonical = catalog.resolve_shape(shape)
+                if canonical is None:
+                    if shape in catalog.DEAD_SHAPES:
+                        err("E-SHAPE-DEAD", i, "diagram.nodes[].shape",
+                            f"shape {shape!r} has no implementation — it silently renders a plain box.",
+                            f"use {catalog.DEAD_SHAPES[shape]!r} instead")
+                    else:
+                        err("E-SHAPE", i, "diagram.nodes[].shape",
+                            f"unknown shape {shape!r}.",
+                            f"did you mean: {catalog.suggest(shape)}")
+                nid = node.get("id")
+                if not nid:
+                    err("E-NODE-ID", i, "diagram.nodes[].id", "node missing 'id'.")
+                elif nid in seen_ids:
+                    err("E-NODE-ID", i, "diagram.nodes[].id", f"duplicate node id {nid!r}.")
+                seen_ids.add(nid)
+            for edge in diagram.get("edges") or []:
+                frm, to = edge.get("from") or edge.get("from_"), edge.get("to")
+                if frm not in seen_ids or to not in seen_ids:
+                    err("E-NODE-ID", i, "diagram.edges[]",
+                        f"edge references unknown node id(s): from={frm!r} to={to!r} — "
+                        f"it will silently vanish instead of drawing.")
+
+        if action == "math":
+            math = step.get("math") or {}
+            if not (math.get("formula") or math.get("parts")):
+                err("E-PAYLOAD-MISSING", i, "math", "math step has no formula/parts.")
+        if action == "whiteboard":
+            wb = step.get("whiteboard") or {}
+            if not wb.get("lines"):
+                err("E-PAYLOAD-MISSING", i, "whiteboard.lines", "whiteboard step has no lines.")
+        if action == "slide":
+            sl = step.get("slide") or {}
+            if not sl.get("title") and not sl.get("bullets"):
+                err("E-PAYLOAD-MISSING", i, "slide", "slide step has no title or bullets.")
+            for b in sl.get("bullets") or []:
+                if len(b) > 70:
+                    warn("W-SAY-LENGTH", i, "slide.bullets[]", f"bullet is {len(b)} chars — keep under ~70 to fit on screen.")
+
+        if action in ("type", "create"):
+            add = step.get("add") or ""
+            if not add.strip():
+                err("E-NO-PAYLOAD", i, "add", f"{action!r} step has empty add.")
+            if re.search(r"\\[a-zA-Z]{2,}|\\frac|\\sum|\\sigma|\$[^$]+\$", add):
+                err("E-LATEX-IN-CODE", i, "add",
+                    "typed code looks like it contains LaTeX — put math in a 'math' step instead.")
+            for line in add.splitlines():
+                if len(line) > 72:
+                    warn("W-CODE-WIDTH", i, "add", f"source line is {len(line)} chars (>72) — it will wrap and the gutter numbering will desync.")
+
+        say = step.get("say") or ""
+        if action in sm.CODE_ACTIONS and say:
+            wc = len(say.split())
+            if wc < 4:
+                warn("W-SAY-LENGTH", i, "say", f"narration is only {wc} words — clip may feel too short.")
+            elif wc > 70:
+                warn("W-SAY-LENGTH", i, "say", f"narration is {wc} words — clip may run long with dead air after typing finishes.")
+
+    # Simulation-dependent checks
+    try:
+        states = sm.simulate(data)
+    except Exception as exc:
+        err("E-SIMULATE", None, "steps", f"could not replay step state: {exc}")
+        return Report(issues)
+
+    origin = _identifier_origin(states)
+
+    for st in states:
+        step = st.step
+        i = st.index
+        action = st.action
+
+        if action in ("open", "type") and st.target and st.target not in st.files_before and st.target not in (data.get("files") or {}):
+            # 'type'/'open' on 'create's target is fine (create makes it); this
+            # only flags a genuinely unknown file.
+            if action == "open":
+                err("E-FILE-UNKNOWN", i, "file", f"'open' references file {st.target!r} which doesn't exist yet.")
+
+        if action == "run":
+            cmd = (step.get("cmd") or "").strip()
+            output = step.get("output") or ""
+            source = st.files_after.get(st.target, "")
+
+            if cmd:
+                m = re.match(r"(?:python3?|py)\s+(\S+)", cmd)
+                if m and m.group(1) not in st.files_after:
+                    err("E-CMD-FILE", i, "cmd", f"run command references {m.group(1)!r} which isn't a known file at this point.")
+
+            # Real execution is authoritative — if it confirms the scripted
+            # output verbatim, skip the static heuristics below entirely.
+            # They exist to catch fabrication when we DON'T have ground
+            # truth; they can false-positive on legitimately computed
+            # strings (e.g. "Ada" * 2 -> "AdaAda" never appears literally in
+            # the source), which real execution already disproves as a
+            # problem.
+            confirmed_by_execution = False
+            if execute and cmd:
+                cfg = runner_cfg or code_runner.RunnerConfig()
+                result = code_runner.execute(st.files_after, cmd, cfg)
+                if result.source == "refused":
+                    warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
+                elif result.executed or result.source == "cached":
+                    real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
+                    if real.rstrip("\n") != output.rstrip("\n"):
+                        err("E-OUTPUT-MISMATCH", i, "output",
+                            "scripted output does not match the code's real output.",
+                            f"real output was:\n{real.strip()[:500]}")
+                    else:
+                        confirmed_by_execution = True
+
+            if output and not confirmed_by_execution:
+                vocab = _extract_vocabulary(source)
+                word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
+                num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
+                ungrounded_words = {
+                    t for t in word_tokens
+                    if t.lower() not in _STOPWORDS and t not in vocab and t.lower() not in vocab
+                }
+                for tok in ungrounded_words:
+                    later = origin.get(tok)
+                    if later is not None and later > i:
+                        err("E-OUTPUT-UNGROUNDED", i, "output",
+                            f"output mentions {tok!r} but that isn't typed until step {later}.",
+                            f"move this run after step {later}, or fix the output.")
+                    else:
+                        err("E-OUTPUT-UNGROUNDED", i, "output",
+                            f"output mentions {tok!r} which doesn't appear anywhere in the code typed so far.")
+
+                if not _has_computation(source):
+                    ungrounded_nums = {t for t in num_tokens if t not in vocab}
+                    for tok in ungrounded_nums:
+                        warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
+                             f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
+
+                n_prints = _print_call_count(source)
+                n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
+                if not _has_computation(source) and n_prints and n_out_lines > n_prints:
+                    err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
+                        f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
+                        f"and no loop/comprehension to produce more.")
+            elif cmd and not output:
+                warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
+
+        # Narration/code grounding
+        if action in ("type", "create") and st.added_range:
+            add = step.get("add") or ""
+            try:
+                new_names = {
+                    n.id if isinstance(n, ast.Name) else n.name
+                    for n in ast.walk(ast.parse(add))
+                    if (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
+                    or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                }
+            except SyntaxError:
+                new_names = set()
+            new_names = {n for n in new_names if len(n) > 2}
+            say_lower = (step.get("say") or "").lower()
+
+            if new_names:
+                mentioned = any(
+                    any(form in say_lower for form in _narration_forms(name))
+                    for name in new_names
+                )
+                if not mentioned:
+                    warn("W-SAY-CODE-MISMATCH", i, "say",
+                         f"this step introduces {sorted(new_names)} but narration doesn't mention any of them.")
+
+            for tok in set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", step.get("say") or "")):
+                if tok.lower() in _STOPWORDS:
+                    continue
+                first = origin.get(tok)
+                if first is not None and first > i and tok not in st.files_after.get(st.target, ""):
+                    err("E-SAY-WRONG-STEP", i, "say",
+                        f"narration mentions {tok!r}, but that identifier isn't typed until step {first}.",
+                        "narrate what's on screen in THIS step, not a later one.")
+
+    return Report(issues)
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Validate a tutorial script JSON.")
+    parser.add_argument("path")
+    parser.add_argument("--json", action="store_true", help="machine-readable output")
+    parser.add_argument("--warnings-as-errors", action="store_true")
+    parser.add_argument("--execute", action="store_true",
+                         help="actually run each 'run' step's code and check scripted output for real")
+    parser.add_argument("--no-run-cache", action="store_true")
+    parser.add_argument("--allow-unsafe-exec", action="store_true",
+                         help="skip the AST safety gate (only for scripts you trust completely)")
+    args = parser.parse_args(argv)
+
+    with open(args.path, encoding="utf-8") as f:
+        data = json.load(f)
+
+    runner_cfg = code_runner.RunnerConfig(
+        use_cache=not args.no_run_cache, allow_unsafe=args.allow_unsafe_exec,
+    )
+    report = validate_script(
+        data, warnings_as_errors=args.warnings_as_errors,
+        execute=args.execute, runner_cfg=runner_cfg,
+    )
+
+    if args.json:
+        print(json.dumps(report.as_json(), indent=2))
+    else:
+        print(report.format())
+
+    return 1 if report.errors else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
