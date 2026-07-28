@@ -24,7 +24,11 @@ from manim_engine import (
 )
 
 TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
-RENDERER_VERSION = 2
+# v3: manim_engine PIXEL_W/PIXEL_H 1280x720 -> 1920x1080 changes final pixels
+# for unchanged scene content, so old cache entries must not be reused.
+# v4: slide view drops the "Notes" kicker label and the highlight footer
+# pill — same payload, different pixels.
+RENDERER_VERSION = 4
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -184,19 +188,25 @@ def _typeset_line(line: str, *, font_size: int, color_hex: str):
 # listing / whiteboard — numbered or bulleted progressive reveal
 # ---------------------------------------------------------------------------
 
-def build_listing_scene(payload: dict, title: str, duration: float):
+def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None):
     """Numbered or bulleted progressive reveal. `payload["footer"]` (used by
-    the slide builder) adds a highlighted pill after the last line."""
+    the slide builder) adds a highlighted pill after the last line.
+
+    mode_label: overrides the default "Derivation"/"Notes" kicker above the
+    title — pass "" to show just the title (the slide builder does this;
+    a slide is the title card itself, not annotated notes)."""
     from manim import Scene, VGroup, Group, Circle, RoundedRectangle
 
     lines = [str(x) for x in (payload.get("lines") or [])]
     numbered = payload.get("style", "numbered") != "bullet"
     footer = payload.get("footer") or ""
+    if mode_label is None:
+        mode_label = "Derivation" if numbered else "Notes"
 
     class ListingScene(Scene):
         def construct(self):
             steps = []
-            _add_chrome(steps, "Derivation" if numbered else "Notes", title)
+            _add_chrome(steps, mode_label, title)
 
             body_top = _to_manim(MARGIN_PX, HEADER_BAR_H_PX + 50)
             y = body_top[1]
@@ -305,16 +315,16 @@ def build_math_scene(payload: dict, title: str, duration: float):
 
 
 # ---------------------------------------------------------------------------
-# slide — title + bullets + optional highlight footer (restores the action
-# deleted in commit 1971102)
+# slide — just title + bullets (restores the action deleted in commit
+# 1971102); no "Notes" kicker and no highlight footer pill, so it reads as a
+# clean title card rather than an annotated notes page.
 # ---------------------------------------------------------------------------
 
 def build_slide_scene(payload: dict, title: str, duration: float):
     slide_title = payload.get("title") or title or ""
     bullets = [str(x) for x in (payload.get("bullets") or [])]
-    highlight = payload.get("highlight") or ""
-    listing_payload = {"lines": bullets, "style": "bullet", "footer": highlight}
-    return build_listing_scene(listing_payload, slide_title, duration)
+    listing_payload = {"lines": bullets, "style": "bullet"}
+    return build_listing_scene(listing_payload, slide_title, duration, mode_label="")
 
 
 # ---------------------------------------------------------------------------

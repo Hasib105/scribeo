@@ -84,7 +84,10 @@ def test_run_clip_shows_single_line_output_before_end():
     )
 
 
-def test_run_clip_reveals_output_progressively():
+def test_run_clip_reveals_all_output_lines_together():
+    """A real interpreter flushes all of a program's output at once, so every
+    output line must appear together as soon as the command finishes typing —
+    not trickle in one line at a time."""
     files = {"demo.py": 'print("a")\nprint("b")\n'}
     terminal_before = ["$ python demo.py"]
     output = "a\nb"
@@ -95,19 +98,23 @@ def test_run_clip_reveals_output_progressively():
     terminal_before.append("b")
     terminal_before.append("leaked")
 
-    early = clip.get_frame(0.5)   # mid command typing
-    late = clip.get_frame(2.9)    # hold phase — full output
+    early = clip.get_frame(0.5)          # mid command typing — no output yet
+    just_after_typing = clip.get_frame(1.3)  # just past type_end (40% of 3s)
+    late = clip.get_frame(2.9)           # hold phase — full output
 
-    late_full_out = svg.frame_from_state(
+    full_out = svg.frame_from_state(
         "Test", files, "demo.py", ["$ python demo.py", "$ python demo.py", "a", "b"],
     )
-    assert (early != late_full_out).sum() > 0, "output should not all appear mid-clip"
-    assert (late == late_full_out).sum() > early.shape[0] * early.shape[1] * 0.9
+    assert (early != full_out).sum() > 0, "output should not appear while command is still typing"
+    assert (just_after_typing == full_out).sum() > early.shape[0] * early.shape[1] * 0.9, (
+        "all output lines should appear together right after typing ends, not progressively"
+    )
+    assert (late == full_out).sum() > early.shape[0] * early.shape[1] * 0.9
 
 
 if __name__ == "__main__":
     test_type_clip_ignores_later_terminal_mutations()
     test_run_clip_ignores_later_file_mutations()
     test_run_clip_shows_single_line_output_before_end()
-    test_run_clip_reveals_output_progressively()
+    test_run_clip_reveals_all_output_lines_together()
     print("ok")

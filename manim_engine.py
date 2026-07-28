@@ -28,8 +28,8 @@ def _stable_seed(*parts) -> int:
 
 
 ASSETS_MANIM_DIR = os.path.join("assets", "manim")
-PIXEL_W, PIXEL_H = 1280, 720
-FRAME_W, FRAME_H = 14.222, 8.0  # 16:9
+PIXEL_W, PIXEL_H = 1920, 1080
+FRAME_W, FRAME_H = 14.222, 8.0  # 16:9 — unchanged: pixel density only, same frame
 
 # Neon icon palette (system-design tutorial frames)
 BG = "#000000"
@@ -114,8 +114,10 @@ def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str |
 
 # Bump whenever a change affects rendered pixels for unchanged input (e.g. the
 # _stable_seed determinism fix) so stale assets/manim/*.mp4 caches don't get
-# reused with the wrong content.
-RENDERER_VERSION = 2
+# reused with the wrong content. v3: PIXEL_W/PIXEL_H 1280x720 -> 1920x1080 —
+# same FRAME_W/FRAME_H (16:9), higher pixel density, so old 720p cache files
+# would otherwise be served unchanged.
+RENDERER_VERSION = 3
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:

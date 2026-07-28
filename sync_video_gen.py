@@ -1,7 +1,7 @@
 import asyncio
 import json
-import math
 import os
+import re
 import textwrap
 from functools import lru_cache
 
@@ -18,6 +18,7 @@ from pygments.token import Token
 from pygments.util import ClassNotFound
 
 import code_runner
+import script_model as sm
 from canvas import (
     WIDTH, HEIGHT, load_font, load_mono_font,
     BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
@@ -49,30 +50,25 @@ def _show_execute_banner():
         "output instead."
     )
 
-# IDE layout constants
-SIDEBAR_W = 220
-HEADER_H = 48
-TAB_H = 36
-TERMINAL_H = 180
-EDITOR_TOP = HEADER_H + TAB_H
-EDITOR_BOTTOM = HEIGHT - TERMINAL_H
+# IDE layout constants. Sized to spend the 1080p canvas's extra height on
+# CODE LINES, not proportionally-scaled chrome — chrome (header/tabs/
+# breadcrumb) stays close to its old absolute pixel size while the editor's
+# share of the frame grows from ~15 visible rows to ~24-35 (font-tier
+# dependent; see _code_font_size), plus more when the terminal collapses.
+SIDEBAR_W = 300      # room for tree indentation + longer nested paths
+HEADER_H = 52
+TAB_H = 40           # multi-tab strip
+BREADCRUMB_H = 30
+TERMINAL_HEADER_H = 30   # collapsed-terminal height (no output yet)
+TERMINAL_H = 210         # expanded-terminal height (once there's output)
+MINIMAP_W = 18
+EDITOR_TOP = HEADER_H + TAB_H + BREADCRUMB_H
+EDITOR_BOTTOM = HEIGHT - TERMINAL_H  # expanded case; collapsed case computed per-frame
 
 # View-mode actions — all render through Manim (manim_engine for diagram,
 # manim_views for the rest) so every explanation shot shares one visual
 # language. "slide" restores the action deleted in commit 1971102.
 VIEW_ACTIONS = {"diagram", "math", "whiteboard", "listing", "slide"}
-
-
-def wrap_code(code, width=72):
-    code = code.expandtabs(4)
-    lines = []
-    for raw_line in code.splitlines():
-        if raw_line.strip() == "":
-            lines.append("")
-            continue
-        wrapped = textwrap.wrap(raw_line, width=width, drop_whitespace=False)
-        lines.extend(wrapped if wrapped else [""])
-    return lines
 
 
 def wrap_code_rows(code, width=72):
@@ -171,6 +167,129 @@ def highlight_source(code, filename="file.py", lang=""):
     return lines
 
 
+# ---------------------------------------------------------------------------
+# Adaptive font tiering + dynamic wrap width — a framework file opened (not
+# typed) can be hundreds of lines with long real-world import/type-hint
+# lines; the old fixed 20px font / 72-char wrap was sized for hand-typed
+# snippets only. Both are pure functions of state already in the cache key
+# (file line count, geometry constants), so frame_from_state's JSON cache key
+# needs no new fields.
+# ---------------------------------------------------------------------------
+
+def _code_font_size(line_count):
+    if line_count <= 40:
+        return 22
+    if line_count <= 90:
+        return 18
+    return 15
+
+
+def _editor_text_x0(code_font):
+    gutter_w = code_font.getlength("0000") + 12
+    return SIDEBAR_W + 16 + int(gutter_w) + 8
+
+
+def _editor_wrap_chars(code_font):
+    text_x0 = _editor_text_x0(code_font)
+    text_x1 = WIDTH - MINIMAP_W - 16
+    col = code_font.getlength("0") if hasattr(code_font, "getlength") else 11.0
+    return max(20, int((text_x1 - text_x0) / col))
+
+
+def _terminal_wrap_cols(term_font):
+    avail = WIDTH - SIDEBAR_W - 32
+    col = term_font.getlength("0") if hasattr(term_font, "getlength") else 11.0
+    return max(20, int(avail / col))
+
+
+# ---------------------------------------------------------------------------
+# Folder tree sidebar — `files` is a plain dict, and dict insertion order is
+# preserved, so it already encodes "the order these files were introduced in
+# the tutorial." The tree keeps that order rather than alphabetizing, so a
+# nested path renders as a real tree (folder rows + indentation) instead of
+# a literal "app/models.py" string in a flat list.
+# ---------------------------------------------------------------------------
+
+_EXT_COLORS = {
+    ".py": ACCENT,
+    ".js": YELLOW, ".jsx": YELLOW, ".ts": YELLOW, ".tsx": YELLOW,
+    ".json": ORANGE,
+    ".md": MUTED,
+    ".html": ORANGE,
+    ".css": PURPLE,
+    ".txt": MUTED,
+    ".yml": ORANGE, ".yaml": ORANGE,
+}
+
+
+def _ext_color(path):
+    _, ext = os.path.splitext(path)
+    return _EXT_COLORS.get(ext.lower(), GREEN)
+
+
+def _build_file_tree(files):
+    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row
+    the first time a directory is seen, one 'file' row per leaf."""
+    rows = []
+    seen_dirs = set()
+    for path in files:
+        parts = path.split("/")
+        for depth, part in enumerate(parts[:-1]):
+            dir_path = "/".join(parts[:depth + 1])
+            if dir_path not in seen_dirs:
+                seen_dirs.add(dir_path)
+                rows.append((depth, "dir", part, dir_path))
+        rows.append((len(parts) - 1, "file", parts[-1], path))
+    return rows
+
+
+def _draw_folder_glyph(draw, x, y, color):
+    draw.rectangle([(x, y + 3), (x + 12, y + 11)], outline=color, width=1)
+    draw.rectangle([(x, y), (x + 6, y + 4)], outline=color, width=1)
+
+
+def _draw_file_dot(draw, x, y, color):
+    draw.ellipse([(x, y + 4), (x + 6, y + 10)], fill=color)
+
+
+def _centered_window(n_items, active_idx, max_visible):
+    """Slice bounds covering up to `max_visible` items centered on
+    `active_idx`, clamped to [0, n_items] — shared by the sidebar tree and
+    the editor's line-window scrolling so the two don't reimplement the
+    same centering math twice."""
+    if n_items <= max_visible:
+        return 0, n_items
+    active_idx = max(0, min(active_idx, n_items - 1))
+    first = max(0, min(active_idx - max_visible // 2, n_items - max_visible))
+    return first, first + max_visible
+
+
+# ---------------------------------------------------------------------------
+# Scope chain (enclosing class/def) — a lightweight indentation scan, not a
+# real parser (typed-so-far code may not even parse). Feeds both the
+# breadcrumb bar and the fold markers so there's one implementation of
+# "what scope is this line inside" instead of two.
+# ---------------------------------------------------------------------------
+
+_SCOPE_RE = re.compile(r"^(\s*)(class|def)\s+([A-Za-z_]\w*)")
+
+
+@lru_cache(maxsize=256)
+def _scope_chain(source, lineno):
+    """Enclosing class/def headers above `lineno` (1-based), innermost last."""
+    lines = source.splitlines()
+    stack = []  # (indent, label)
+    for i in range(min(lineno, len(lines))):
+        m = _SCOPE_RE.match(lines[i])
+        if not m:
+            continue
+        indent = len(m.group(1))
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        stack.append((indent, f"{m.group(2)} {m.group(3)}"))
+    return tuple(label for _, label in stack)
+
+
 def coerce_view_fields(step):
     """Fix common LLM schema drift for diagram/math/whiteboard/slide/listing.
 
@@ -180,8 +299,7 @@ def coerce_view_fields(step):
     valid step data (they used to: this function and gen_script.py's copy had
     already drifted apart before this refactor).
     """
-    import script_model as _sm
-    _sm.coerce_view_fields(step)
+    sm.coerce_view_fields(step)
     if isinstance(step.get("math"), dict):
         m = step["math"]
         if m.get("parts") and m.get("formula") and not parts_rebuild_formula(m["parts"], m["formula"]):
@@ -237,7 +355,7 @@ def normalize_script(data):
 
 
 # ============================================================================
-# IDE Renderer (existing, unchanged logic)
+# IDE Renderer
 # ============================================================================
 
 def _line_count(text):
@@ -251,7 +369,102 @@ def _dim(color, t=0.45):
     return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG))
 
 
-TERM_COLS = 93           # Consolas@20 fit for the terminal panel width
+def _truncate_left(text, font, max_px, ellipsis="..."):
+    """Truncate from the left (keep the tail) so a long breadcrumb reads as
+    '...class Order > save' instead of losing the innermost, most relevant
+    scope to a right-side cutoff."""
+    if font.getlength(text) <= max_px:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if font.getlength(ellipsis + text[len(text) - mid:]) <= max_px:
+            hi = mid
+        else:
+            lo = mid + 1
+    return ellipsis + text[len(text) - lo:] if lo > 0 else ellipsis
+
+
+def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
+    """Render every open file (`files` dict insertion order) as a tab pill,
+    windowing around the active tab (by summed pixel width, not a fixed
+    count — tab labels vary a lot in length) when they don't all fit."""
+    if not open_files:
+        return
+    pad = 18
+    widths = [int(font.getlength(f)) + pad * 2 for f in open_files]
+    active_i = open_files.index(active_file) if active_file in open_files else 0
+
+    first, last = 0, len(open_files)
+    if sum(widths) > width_avail and len(open_files) > 1:
+        first = last = active_i
+        used = widths[active_i]
+        last += 1
+        grew = True
+        while grew:
+            grew = False
+            if last < len(open_files) and used + widths[last] <= width_avail - 70:
+                used += widths[last]
+                last += 1
+                grew = True
+            if first > 0 and used + widths[first - 1] <= width_avail - 70:
+                first -= 1
+                used += widths[first]
+                grew = True
+
+    x = x0
+    if first > 0:
+        label = f"+{first}"
+        draw.text((x + pad, y0 + h // 2 - 9), label, fill=muted, font=font)
+        x += int(font.getlength(label)) + pad * 2
+
+    for i in range(first, last):
+        name = open_files[i]
+        w = widths[i]
+        is_active = i == active_i
+        if is_active:
+            draw.rectangle([(x, y0), (x + w, y0 + h)], fill=active_row)
+            draw.rectangle([(x, y0), (x + w, y0 + 3)], fill=accent)
+        draw.text((x + pad, y0 + h // 2 - 9), name, fill=(accent if is_active else muted), font=font)
+        draw.line([(x + w, y0 + 6), (x + w, y0 + h - 6)], fill=panel, width=1)
+        x += w
+
+    if last < len(open_files):
+        label = f"+{len(open_files) - last}"
+        draw.text((x + pad, y0 + h // 2 - 9), label, fill=muted, font=font)
+
+
+def _run_button_width(font):
+    """Shared by the tab strip (to reserve space) and the button itself
+    (to draw in that reserved space) so the two can never drift apart."""
+    pad_x = 16
+    tri_w = 11
+    return pad_x * 2 + tri_w + 8 + int(font.getlength("Run"))
+
+
+def _draw_run_button(draw, x1, y0, h, font, green, pressed):
+    """Persistent VS-Code-style |> Run button, top-right of the tab strip.
+    Always visible so there's something to "click"; `pressed` is the brief
+    filled-in flash while a run step's click animation fires — see
+    make_run_clip, which triggers execution from this instead of the
+    terminal simulating the command being typed in by hand."""
+    pad_x = 16
+    tri_w, tri_h = 11, 14
+    btn_w = _run_button_width(font)
+    x0 = x1 - btn_w
+    cy = y0 + h // 2
+    fg = green
+    if pressed:
+        draw.rectangle([(x0 + 4, y0 + 6), (x1 - 4, y0 + h - 6)], fill=green)
+        fg = (10, 10, 18)
+    cx = x0 + pad_x
+    draw.polygon([(cx, cy - tri_h // 2), (cx, cy + tri_h // 2), (cx + tri_w, cy)], fill=fg)
+    draw.text((cx + tri_w + 8, cy - 9), "Run", fill=fg, font=font)
+
+
+TERM_COLS = 93           # fallback default; render_ide_image computes the
+                         # real width from the terminal panel's actual pixel
+                         # span and font via _terminal_wrap_cols
 TERM_ROWS_DEFAULT = 5
 
 
@@ -278,12 +491,15 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
     return out
 
 
-def render_ide_image(title, files, active_file, terminal_lines, cursor="", focus=None):
+def render_ide_image(title, files, active_file, terminal_lines, cursor="", focus=None, run_pressed=False):
     """focus: optional (start_line, end_line) 1-based inclusive SOURCE line
     numbers. When given, the editor window centers on those lines and dims
     everything else instead of always showing the file's tail — this is what
-    keeps a `run` step pointed at the code it's actually narrating instead of
-    "showing all the code on the page"."""
+    lets any IDE step (open/type/create/run) point at the code it's actually
+    narrating instead of "showing all the code on the page".
+
+    run_pressed: True for the brief flash while a run step's Run button
+    click animation fires (see make_run_clip)."""
     bg = BG
     panel = PANEL
     sidebar = SIDEBAR
@@ -297,107 +513,184 @@ def render_ide_image(title, files, active_file, terminal_lines, cursor="", focus
     img = Image.new("RGB", (WIDTH, HEIGHT), bg)
     draw = ImageDraw.Draw(img)
 
-    title_font = load_font(22)
-    code_font = load_mono_font(20)
-    small_font = load_font(16)
+    title_font = load_font(24)
+    small_font = load_font(18)
+    tiny_font = load_font(14)
+
+    source = files.get(active_file, "")
+    code_font_size = _code_font_size(_line_count(source))
+    code_font = load_mono_font(code_font_size)
+    line_h = int(code_font_size * 1.4)
+
+    # A clip's terminal snapshot is frozen at clip-creation time (see
+    # make_type_clip/make_hold_clip/make_run_clip), so "empty" is constant
+    # for every frame of a given clip — collapsing here never resizes the
+    # panel mid-clip, it's a per-clip decision like everything else here.
+    terminal_collapsed = not terminal_lines
+    term_h = TERMINAL_HEADER_H if terminal_collapsed else TERMINAL_H
+    editor_bottom = HEIGHT - term_h
 
     # Header
     draw.rectangle([(0, 0), (WIDTH, HEADER_H)], fill=panel)
-    draw.text((16, 12), "● ● ●", fill=accent, font=title_font)
-    draw.text((90, 12), title, fill=muted, font=title_font)
+    draw.text((16, 14), "● ● ●", fill=accent, font=title_font)
+    draw.text((110, 14), title, fill=muted, font=title_font)
 
-    # Sidebar / file tree
+    # Sidebar / file tree — nested `files` keys ("app/models.py") render as a
+    # real indented tree with folder rows, not a flat list of literal paths.
     draw.rectangle([(0, HEADER_H), (SIDEBAR_W, HEIGHT)], fill=sidebar)
-    draw.text((16, HEADER_H + 14), "EXPLORER", fill=muted, font=small_font)
-    y = HEADER_H + 44
-    for name in files:
-        if name == active_file:
-            draw.rectangle([(8, y - 4), (SIDEBAR_W - 8, y + 24)], fill=active_row)
-            color = accent
-        else:
-            color = text_color
-        draw.text((20, y), name, fill=color, font=small_font)
-        y += 30
-
-    # Tab bar
-    draw.rectangle([(SIDEBAR_W, HEADER_H), (WIDTH, EDITOR_TOP)], fill=panel)
-    draw.rectangle(
-        [(SIDEBAR_W + 8, HEADER_H + 4), (SIDEBAR_W + 8 + max(120, len(active_file) * 11), EDITOR_TOP - 2)],
-        fill=active_row,
+    draw.text((18, HEADER_H + 14), "EXPLORER", fill=muted, font=small_font)
+    tree_rows = _build_file_tree(files)
+    active_tree_idx = next(
+        (i for i, r in enumerate(tree_rows) if r[1] == "file" and r[3] == active_file), 0,
     )
-    draw.text((SIDEBAR_W + 20, HEADER_H + 8), active_file, fill=text_color, font=small_font)
+    tree_top = HEADER_H + 46
+    tree_row_h = 28
+    tree_budget = max(1, (HEIGHT - tree_top - 14) // tree_row_h)
+    t_first, t_last = _centered_window(len(tree_rows), active_tree_idx, tree_budget)
+    y = tree_top
+    if t_first > 0:
+        draw.text((18, y), f"... {t_first} more", fill=muted, font=tiny_font)
+        y += tree_row_h
+    for depth, kind, label, path in tree_rows[t_first:t_last]:
+        x0 = 16 + depth * 16
+        if kind == "dir":
+            _draw_folder_glyph(draw, x0, y + 4, muted)
+            draw.text((x0 + 18, y), label, fill=muted, font=small_font)
+        else:
+            is_active = path == active_file
+            if is_active:
+                draw.rectangle([(6, y - 4), (SIDEBAR_W - 6, y + tree_row_h - 6)], fill=active_row)
+            _draw_file_dot(draw, x0, y + 4, _ext_color(path))
+            draw.text((x0 + 16, y), label, fill=(accent if is_active else text_color), font=small_font)
+        y += tree_row_h
+    if t_last < len(tree_rows):
+        draw.text((18, y), f"... {len(tree_rows) - t_last} more", fill=muted, font=tiny_font)
+
+    # Tab strip — `files` is insertion-ordered, so its keys already ARE
+    # "files in the order they were opened," no separate tracking needed.
+    tab_y0 = HEADER_H
+    draw.rectangle([(SIDEBAR_W, tab_y0), (WIDTH, tab_y0 + TAB_H)], fill=panel)
+    run_btn_w = _run_button_width(small_font)
+    _draw_tab_strip(
+        draw, list(files.keys()), active_file, small_font,
+        x0=SIDEBAR_W, y0=tab_y0, h=TAB_H, width_avail=WIDTH - SIDEBAR_W - run_btn_w,
+        panel=panel, muted=muted, accent=accent, active_row=active_row,
+    )
+    _draw_run_button(draw, WIDTH, tab_y0, TAB_H, small_font, green, pressed=run_pressed)
 
     # Editor body
-    source = files.get(active_file, "")
-    rows = wrap_code_rows(source + cursor) or [(1, "", False)]
-    max_lines = max(1, (EDITOR_BOTTOM - EDITOR_TOP - 20) // 28)
+    rows = wrap_code_rows(source + cursor, width=_editor_wrap_chars(code_font)) or [(1, "", False)]
+    max_lines = max(1, (editor_bottom - EDITOR_TOP - 16) // line_h)
 
     if focus:
         f_start, f_end = focus
         idxs = [i for i, (lineno, _t, _c) in enumerate(rows) if f_start <= lineno <= f_end]
-        if idxs:
-            center = (idxs[0] + idxs[-1]) // 2
-            first = max(0, min(center - max_lines // 2, len(rows) - max_lines))
-        else:
-            first = max(0, len(rows) - max_lines)
+        center = (idxs[0] + idxs[-1]) // 2 if idxs else len(rows) - 1
     else:
-        first = max(0, len(rows) - max_lines)
-    last = min(len(rows), first + max_lines)
+        center = len(rows) - 1  # tail-follow default (typing)
+
+    first, last = _centered_window(len(rows), center, max_lines)
+    has_above, has_below = first > 0, last < len(rows)
+    reserved = (1 if has_above else 0) + (1 if has_below else 0)
+    if reserved and max_lines > reserved:
+        first, last = _centered_window(len(rows), center, max_lines - reserved)
+        has_above, has_below = first > 0, last < len(rows)
     visible = rows[first:last]
-    has_above = first > 0
-    has_below = last < len(rows)
 
-    # Highlight the committed source only — skip while mid-type (cursor
-    # present) so a half-typed identifier doesn't flicker between token
-    # colors frame to frame.
-    spans_by_line = {} if cursor else highlight_source(source, active_file)
+    # Breadcrumb — anchored on the vertical middle of what's actually
+    # visible, so it always describes the code on screen right now.
+    crumb_y0 = tab_y0 + TAB_H
+    draw.rectangle([(SIDEBAR_W, crumb_y0), (WIDTH, crumb_y0 + BREADCRUMB_H)], fill=bg)
+    anchor_lineno = rows[min((first + last) // 2, len(rows) - 1)][0] if rows else 1
+    chain = _scope_chain(source, anchor_lineno)
+    crumb = " › ".join(([active_file] if active_file else []) + list(chain))
+    crumb = _truncate_left(crumb, small_font, WIDTH - SIDEBAR_W - 32)
+    draw.text((SIDEBAR_W + 16, crumb_y0 + 6), crumb, fill=muted, font=small_font)
+
+    # Highlight the committed source only — the still-in-progress line (the
+    # tail after the last completed newline) stays plain so it doesn't
+    # flicker between token colors keystroke to keystroke. Earlier
+    # committed lines — including ones already typed THIS step — keep their
+    # syntax color instead of the whole file going flat gray while typing.
+    if cursor:
+        split_idx = source.rfind("\n") + 1
+        spans_by_line = highlight_source(source[:split_idx], active_file)
+    else:
+        spans_by_line = highlight_source(source, active_file)
     col_advance = code_font.getlength("0") if hasattr(code_font, "getlength") else 11.0
+    text_x0 = _editor_text_x0(code_font)
 
-    y = EDITOR_TOP + 12
+    y = EDITOR_TOP + 10
+    if has_above:
+        above_chain = _scope_chain(source, rows[first][0]) if visible else ()
+        inside = f" (inside {above_chain[-1]})" if above_chain else ""
+        draw.text((text_x0, y), f"... {first} line(s){inside} ...", fill=muted, font=code_font)
+        y += line_h
     for lineno, text, is_cont in visible:
         in_focus = focus is None or (focus[0] <= lineno <= focus[1])
         gutter_color = accent if (focus and in_focus) else muted
-        draw.text((SIDEBAR_W + 16, y), f"{lineno:02d}" if not is_cont else "..", fill=gutter_color, font=code_font)
+        gutter_text = f"{lineno:>4}" if not is_cont else " ...."
+        draw.text((SIDEBAR_W + 16, y), gutter_text, fill=gutter_color, font=code_font)
 
         # Only the row carrying the actual (non-continuation) text of a
         # highlighted line gets spans; wrapped continuations render flat.
-        if not is_cont and lineno in spans_by_line and not cursor:
-            x = SIDEBAR_W + 60
+        if not is_cont and lineno in spans_by_line:
+            x = text_x0
             for frag, color in spans_by_line[lineno]:
                 draw_color = color if in_focus else _dim(color)
                 draw.text((x, y), frag, fill=draw_color, font=code_font)
                 x += code_font.getlength(frag) if hasattr(code_font, "getlength") else len(frag) * col_advance
         else:
             color = text_color if in_focus else _dim(text_color)
-            draw.text((SIDEBAR_W + 60, y), text if text else " ", fill=color, font=code_font)
-        y += 28
-
-    if has_above:
-        draw.text((SIDEBAR_W + 16, EDITOR_TOP - 6), f"^ {first} more line(s) above", fill=muted, font=small_font)
+            draw.text((text_x0, y), text if text else " ", fill=color, font=code_font)
+        y += line_h
     if has_below:
-        draw.text((SIDEBAR_W + 16, y + 2), f"v {len(rows) - last} more line(s) below", fill=muted, font=small_font)
+        below_chain = _scope_chain(source, rows[last - 1][0]) if visible else ()
+        inside = f" (inside {below_chain[-1]})" if below_chain else ""
+        draw.text((text_x0, y), f"... {len(rows) - last} line(s){inside} ...", fill=muted, font=code_font)
+
+    # Minimap — schematic viewport/focus indicator (no text) so a big file
+    # still reads as "partway through a long document," not just a window
+    # with no sense of scale.
+    mm_x0 = WIDTH - MINIMAP_W
+    draw.rectangle([(mm_x0, EDITOR_TOP), (WIDTH, editor_bottom)], fill=sidebar)
+    total_rows = max(1, len(rows))
+    mm_h = editor_bottom - EDITOR_TOP
+    vp_y0 = EDITOR_TOP + int(first / total_rows * mm_h)
+    vp_y1 = EDITOR_TOP + int(last / total_rows * mm_h)
+    # active_row (not panel) — panel is nearly indistinguishable from sidebar
+    # at this theme's dark-on-dark palette and the viewport rect would be
+    # invisible against its own background.
+    draw.rectangle([(mm_x0 + 2, vp_y0), (WIDTH - 2, max(vp_y0 + 3, vp_y1))], fill=active_row)
+    if focus:
+        f_y0 = EDITOR_TOP + int((focus[0] - 1) / total_rows * mm_h)
+        f_y1 = EDITOR_TOP + int(focus[1] / total_rows * mm_h)
+        draw.rectangle([(mm_x0 + 2, f_y0), (WIDTH - 2, max(f_y0 + 2, f_y1))], fill=accent)
 
     # Terminal
-    draw.rectangle([(SIDEBAR_W, EDITOR_BOTTOM), (WIDTH, HEIGHT)], fill=term_bg)
-    draw.rectangle([(SIDEBAR_W, EDITOR_BOTTOM), (WIDTH, EDITOR_BOTTOM + 28)], fill=panel)
-    draw.text((SIDEBAR_W + 16, EDITOR_BOTTOM + 5), "TERMINAL", fill=muted, font=small_font)
+    draw.rectangle([(SIDEBAR_W, editor_bottom), (WIDTH, HEIGHT)], fill=term_bg)
+    draw.rectangle([(SIDEBAR_W, editor_bottom), (WIDTH, editor_bottom + 28)], fill=panel)
+    draw.text((SIDEBAR_W + 16, editor_bottom + 5), "TERMINAL", fill=muted, font=small_font)
 
-    term_y = EDITOR_BOTTOM + 36
-    for text, is_cmd in wrap_terminal_lines(terminal_lines):
-        color = green if is_cmd else text_color
-        draw.text((SIDEBAR_W + 16, term_y), text, fill=color, font=code_font)
-        term_y += 26
+    if not terminal_collapsed:
+        term_font = load_mono_font(20)
+        term_y = editor_bottom + 36
+        for text, is_cmd in wrap_terminal_lines(terminal_lines, width=_terminal_wrap_cols(term_font)):
+            color = green if is_cmd else text_color
+            draw.text((SIDEBAR_W + 16, term_y), text, fill=color, font=term_font)
+            term_y += 26
 
     return img
 
 
-def frame_from_state(title, files, active_file, terminal_lines, cursor="", focus=None):
+def frame_from_state(title, files, active_file, terminal_lines, cursor="", focus=None, run_pressed=False):
     """Single JSON cache key covering every parameter — a partial key (the
     old version keyed on 5 positional args) silently returns the WRONG
     cached frame the moment a new parameter is added without extending it."""
     key = json.dumps(
         {"title": title, "files": files, "active_file": active_file,
-         "terminal_lines": terminal_lines, "cursor": cursor, "focus": focus},
+         "terminal_lines": terminal_lines, "cursor": cursor, "focus": focus,
+         "run_pressed": run_pressed},
         sort_keys=True, ensure_ascii=False,
     )
     return _render_ide_cached(key)
@@ -411,6 +704,7 @@ def _render_ide_cached(state_key):
         state["title"], state["files"], state["active_file"],
         state["terminal_lines"], state["cursor"],
         focus=tuple(focus) if focus else None,
+        run_pressed=state.get("run_pressed", False),
     ))
 
 def snap_duration(seconds, fps=FPS):
@@ -637,7 +931,7 @@ def prefetch_all_views(steps, durations=None):
 # IDE Action Clip Factories (existing)
 # ============================================================================
 
-def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip):
+def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip, focus=None):
     duration = snap_duration(audio_clip.duration or 0.5)
     # Snapshot file + terminal state at clip creation — make_frame runs later
     # during concat, after later type/run steps mutate the live dicts/lists.
@@ -656,18 +950,26 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
             chars = new_len
 
         partial = add_code[:chars]
-        cursor = "_" if int(t * 2) % 2 == 0 and chars < new_len else ""
+        # Blink by swapping "_" for a same-width " " (monospace: equal
+        # advance width), never by adding/removing a character. Toggling
+        # presence would change source+cursor's length every blink, which
+        # reflows wrap_code_rows (visible shake) and flips the `if cursor`
+        # highlighting branch below (color flash) twice a second.
+        if chars < new_len:
+            cursor = "_" if int(t * 2) % 2 == 0 else " "
+        else:
+            cursor = ""
         snap = dict(files_snapshot)
         snap[active_file] = base + partial
-        return frame_from_state(title, snap, active_file, term_snapshot, cursor)
+        return frame_from_state(title, snap, active_file, term_snapshot, cursor, focus=focus)
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
-def make_hold_clip(title, files, active_file, terminal_lines, audio_clip):
+def make_hold_clip(title, files, active_file, terminal_lines, audio_clip, focus=None):
     duration = snap_duration(audio_clip.duration or 0.5)
     # Render once now so later mutations to files/terminal cannot leak in.
-    frame = frame_from_state(title, dict(files), active_file, list(terminal_lines))
+    frame = frame_from_state(title, dict(files), active_file, list(terminal_lines), focus=focus)
 
     def make_frame(_t):
         return frame
@@ -686,34 +988,24 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
     files_snapshot = dict(files)
     term_snapshot = list(terminal_before)
 
-    type_end = 0.40
-    # Leave the last 15% holding full output so a one-line print is readable.
-    reveal_end = 0.85
+    # Execution is triggered by clicking the editor's Run button, not by
+    # typing the command into the terminal by hand: the button flashes
+    # "pressed" for a beat, then the command and its full output (a real
+    # interpreter flushes it all at once) appear together immediately.
+    click_start = 0.10
+    click_end = 0.25
 
     def make_frame(t):
         progress = max(0.0, min(1.0, t / duration))
-        lines = list(term_snapshot)
-
-        if progress < type_end:
-            frac = progress / type_end
-            chars = int(frac * len(cmd_text))
-            partial = cmd_text[:chars]
-            if int(t * 2) % 2 == 0 and chars < len(cmd_text):
-                partial += "_"
-            lines = lines + [partial]
+        pressed = bool(click_start <= progress < click_end)
+        if progress < click_end:
+            lines = list(term_snapshot)
         else:
-            lines = lines + [cmd_text]
-            if out_lines:
-                if progress >= reveal_end:
-                    n = len(out_lines)
-                else:
-                    reveal_frac = (progress - type_end) / (reveal_end - type_end)
-                    # ceil so a single output line appears as soon as typing
-                    # ends (int(frac*1) stayed 0 until the final frame).
-                    n = min(len(out_lines), math.ceil(reveal_frac * len(out_lines)))
-                lines = lines + out_lines[:n]
+            lines = term_snapshot + [cmd_text] + out_lines
 
-        return frame_from_state(title, files_snapshot, active_file, lines, focus=focus)
+        return frame_from_state(
+            title, files_snapshot, active_file, lines, focus=focus, run_pressed=pressed,
+        )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
@@ -731,15 +1023,20 @@ def main():
     files = dict(data["files"])
     active_file = data["active_file"]
     terminal_lines = []
-    # Lines added to each file since its last `run` — the default focus
-    # window for that run, so it points at what was just narrated instead of
-    # whatever happens to be at the tail of the file. See resolve_focus().
-    pending_focus_by_file = {}
     voice = data.get("voice", DEFAULT_VOICE)
     steps = data.get("steps", [])
 
     if not steps:
         raise SystemExit("script_sync.json has no steps.")
+
+    # Per-step focus resolution (explicit `step["focus"]` > lines added since
+    # the last `run` on that file > this step's own additions > None, i.e.
+    # show the tail) — computed once via the SAME simulation validate_script.py
+    # checks against, instead of hand-rolling a second `pending_focus_by_file`
+    # tracker here that could silently drift from it. Applies to every IDE
+    # action (open/type/create/run), not just `run`, so an `open` step with
+    # an explicit focus can jump straight into a large pre-existing file.
+    states = sm.simulate(data)
 
     # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
     print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
@@ -805,27 +1102,23 @@ def main():
         cmd = step.get("cmd", "").strip()
         output = step.get("output", "")
 
+        focus = sm.resolve_focus(states[i]) if i < len(states) else None
+
         if action == "open":
             if target not in files:
                 files[target] = ""
             active_file = target
-            _add(make_hold_clip(title, files, active_file, terminal_lines, audio))
+            _add(make_hold_clip(title, files, active_file, terminal_lines, audio, focus=focus))
 
         elif action == "create":
             if target not in files:
                 files[target] = ""
             active_file = target
             if add_code:
-                _add(make_type_clip(title, files, active_file, terminal_lines, add_code, audio))
-                before = _line_count(files[active_file])
+                _add(make_type_clip(title, files, active_file, terminal_lines, add_code, audio, focus=focus))
                 files[active_file] += add_code
-                after = _line_count(files[active_file])
-                prev = pending_focus_by_file.get(target)
-                pending_focus_by_file[target] = (
-                    (min(prev[0], before + 1), max(prev[1], after)) if prev else (before + 1, after)
-                )
             else:
-                _add(make_hold_clip(title, files, active_file, terminal_lines, audio))
+                _add(make_hold_clip(title, files, active_file, terminal_lines, audio, focus=focus))
 
         elif action == "run":
             real_output = output
@@ -840,11 +1133,6 @@ def main():
                         real_output = result.stderr
                 elif result.source == "refused":
                     print(f"[run] step {i}: execution refused ({result.reason}); using scripted output")
-            explicit_focus = step.get("focus")
-            if isinstance(explicit_focus, (list, tuple)) and len(explicit_focus) == 2:
-                focus = (int(explicit_focus[0]), int(explicit_focus[1]))
-            else:
-                focus = pending_focus_by_file.pop(target, None)
             _add(make_run_clip(title, files, active_file, terminal_lines, cmd, real_output, audio, focus=focus))
             if cmd:
                 terminal_lines.append(f"$ {cmd}")
@@ -856,15 +1144,8 @@ def main():
             if target not in files:
                 files[target] = ""
             active_file = target
-            _add(make_type_clip(title, files, active_file, terminal_lines, add_code, audio))
-            before = _line_count(files[active_file])
+            _add(make_type_clip(title, files, active_file, terminal_lines, add_code, audio, focus=focus))
             files[active_file] += add_code
-            after = _line_count(files[active_file])
-            if add_code:
-                prev = pending_focus_by_file.get(target)
-                pending_focus_by_file[target] = (
-                    (min(prev[0], before + 1), max(prev[1], after)) if prev else (before + 1, after)
-                )
 
     if not video_clips:
         raise SystemExit("No video clips were generated.")

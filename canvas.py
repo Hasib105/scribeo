@@ -12,7 +12,7 @@ from functools import lru_cache
 from PIL import Image, ImageFont
 
 
-WIDTH, HEIGHT = 1280, 720
+WIDTH, HEIGHT = 1920, 1080
 
 
 # ---------------------------------------------------------------------------
