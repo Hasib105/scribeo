@@ -1,7 +1,9 @@
 import asyncio
 import json
+import mimetypes
 import os
 import re
+import struct
 import textwrap
 from functools import lru_cache
 
@@ -821,9 +823,92 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
 # TTS
 # ============================================================================
 
+def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
+    """Generate TTS using Deepgram API. Returns file path."""
+    from deepgram import DeepgramClient
+
+    api_key = os.environ.get("DEEPGRAM_API_KEY")
+    if not api_key:
+        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
+
+    deepgram = DeepgramClient(api_key=api_key)
+    with open(out_path, "wb") as f:
+        for chunk in deepgram.speak.v1.audio.generate(text=text, model=model):
+            f.write(chunk)
+    return out_path
+
+
 async def generate_voice(text, voice, out_path):
-    communicate = edge_tts.Communicate(text, voice)
-    await communicate.save(out_path)
+    """Gemini for Bangla, Deepgram for English, edge_tts as fallback."""
+    if voice == "bangla":
+        try:
+            return generate_voice_gemini(text, out_path, voice="Charon")
+        except Exception as e:
+            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
+            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural")
+            await communicate.save(out_path)
+            return out_path
+    try:
+        return generate_voice_deepgram(text, out_path)
+    except Exception as e:
+        print(f"Deepgram TTS failed ({e}), falling back to edge_tts")
+        communicate = edge_tts.Communicate(text, voice)
+        await communicate.save(out_path)
+        return out_path
+
+
+def generate_voice_gemini(text, out_path, voice="Charon"):
+    """Generate TTS using Gemini API. Returns wav file path."""
+    from google import genai
+    from google.genai import types
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set in environment")
+
+    client = genai.Client(api_key=api_key)
+    model = "gemini-3.1-flash-tts-preview"
+
+    contents = [
+        types.Content(
+            role="user",
+            parts=[types.Part.from_text(text=text)],
+        ),
+    ]
+    config = types.GenerateContentConfig(
+        temperature=1,
+        response_modalities=["audio"],
+        speech_config=types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
+            )
+        ),
+    )
+
+    all_audio = b''
+    for chunk in client.models.generate_content_stream(model=model, contents=contents, config=config):
+        if chunk.parts and chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
+            all_audio += chunk.parts[0].inline_data.data
+
+    if not all_audio:
+        raise RuntimeError("Gemini TTS returned no audio data")
+
+    sample_rate = 24000
+    bits_per_sample = 16
+    num_channels = 1
+    data_size = len(all_audio)
+    byte_rate = sample_rate * num_channels * bits_per_sample // 8
+    block_align = num_channels * bits_per_sample // 8
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + data_size, b"WAVE", b"fmt ", 16, 1,
+        num_channels, sample_rate, byte_rate, block_align, bits_per_sample,
+        b"data", data_size,
+    )
+
+    with open(out_path, "wb") as f:
+        f.write(header + all_audio)
+    return out_path
 
 
 async def prefetch_all_voices(steps, voice, assets_dir="assets"):
