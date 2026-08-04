@@ -104,7 +104,7 @@ Every shape name below is real and checked against the renderer by `tests/test_c
 | `database` | db, postgres, sql | Cylinder glyph — a relational database. | system_design |
 | `redis` | cache, cube | Isometric cube — an in-memory cache / Redis. | system_design |
 | `dns` | book | Open-book glyph — DNS resolution. NOTE: 'book' is an alias of this icon (not a literal drawn book) because the icon dispatch runs first. | system_design, docs |
-| `table` | schema, card | A DB schema card with a header and field rows. | system_design, cs_datastructures |
+| `table` | schema, card | A DB schema card with a header and field rows. Set title/label for the header; fields is a list of row strings (pipe '|' for columns). | system_design, cs_datastructures |
 
 ## math
 
@@ -144,7 +144,7 @@ Every shape name below is real and checked against the renderer by `tests/test_c
 | `terminal` | — | Dark rounded rect with a title bar — a terminal window. | python |
 | `code_brackets` | — | Curly braces — 'this is a code block' marker. | python |
 | `function` | — | Rounded function box. | python |
-| `class_box` | — | A box with a divider line — a class definition. | python |
+| `class_box` | — | Two-pane class box (name header + body). Set label for the class name; optional fields/methods lists (or multi-line label). | python |
 | `package` | — | A package/module icon (box with a tab). | python |
 | `gear` | — | Gear/cog — configuration or a running process. | python, cs_os |
 | `code` | — | Not a shape — set node.code to render a monospace code block inside ANY node (e.g. box, function, terminal). This is the only way to put multi-line code in a diagram. | python |
@@ -164,7 +164,7 @@ Every shape name below is real and checked against the renderer by `tests/test_c
 
 | name | aliases | use for | topics |
 |---|---|---|---|
-| `uml_class` | — | 3-section class box (name/attributes/methods). | python |
+| `uml_class` | — | 3-section class box (name/attributes/methods). Set label, fields (or attributes), and methods — each section renders its own text. | python |
 | `use_case` | — | Oval — a UML use case. | — |
 | `component` | — | Component box with two connector tabs. | system_design |
 | `sequence` | — | Lifeline boxes with vertical lines — a sequence diagram actor. | system_design |

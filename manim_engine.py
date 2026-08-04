@@ -112,12 +112,99 @@ def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str |
         return Text(content, font_size=font_size, color=color)
 
 
+def _label_lines(text) -> list[str]:
+    """Split a node/edge label into non-empty visual lines."""
+    raw = str(text or "").replace("\\n", "\n")
+    return [ln.strip() for ln in raw.split("\n") if ln.strip()]
+
+
+def _fit_mobject(mob, max_w: float, max_h: float, pad: float = 0.88):
+    """Scale a mobject down to fit inside max_w x max_h (no upscale)."""
+    if mob is None:
+        return mob
+    try:
+        if max_w > 1e-6 and mob.width > max_w * pad:
+            mob.scale_to_fit_width(max_w * pad)
+        if max_h > 1e-6 and mob.height > max_h * pad:
+            mob.scale_to_fit_height(max_h * pad)
+    except Exception:
+        pass
+    return mob
+
+
+def _stacked_text(lines: list[str], font_size: int, color: str, *, weight: str = "BOLD",
+                  font: str | None = None, buff: float = 0.08):
+    """Multi-line label as a vertical VGroup (single line returns plain Text)."""
+    from manim import VGroup
+    cleaned = [ln for ln in lines if ln]
+    if not cleaned:
+        return _text(" ", font_size=font_size, color=color, weight=weight, font=font)
+    if len(cleaned) == 1:
+        return _text(cleaned[0], font_size=font_size, color=color, weight=weight, font=font)
+    parts = [
+        _text(ln, font_size=font_size, color=color, weight=weight, font=font)
+        for ln in cleaned
+    ]
+    g = VGroup(*parts)
+    g.arrange(direction=np.array([0, -1, 0]), buff=buff, center=True)
+    return g
+
+
+def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray):
+    """Readable edge label: sit off the arrow (prefer above), on a solid pill.
+
+    Midpoint-on-arrow placement collides with short edges and fat table cards
+    (classic SELF JOIN failure). Perpendicular offset + dark fill keeps the
+    join condition legible like a real tutorial callout.
+    """
+    from manim import RoundedRectangle, VGroup
+
+    lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
+    vec = end - start
+    length = float(np.linalg.norm(vec[:2]))
+    if length < 1e-6:
+        unit = np.array([1.0, 0.0, 0.0])
+        mid = start.copy()
+    else:
+        unit = vec / length
+        mid = (start + end) / 2.0
+    # Rotate 90°; pick the more "upward" perpendicular so labels read above.
+    perp = np.array([-unit[1], unit[0], 0.0])
+    if perp[1] < 0:
+        perp = -perp
+    # Short edges need more lift so text clears both node borders.
+    lift = max(0.55, min(1.1, 0.45 + 0.65 * (1.5 / max(length, 0.35))))
+    # Also cap label width to the free gap so it never spans into both boxes.
+    free_w = max(0.9, length * 0.7)
+    _fit_mobject(lab, free_w, 0.7, pad=0.95)
+    pad_x, pad_y = 0.14, 0.08
+    bg = RoundedRectangle(
+        width=float(lab.width) + pad_x * 2,
+        height=float(lab.height) + pad_y * 2,
+        corner_radius=0.08,
+        stroke_width=1.5,
+        stroke_color=color,
+        fill_color=BG,
+        fill_opacity=0.94,
+    )
+    badge = VGroup(bg, lab)
+    # Keep badge on-frame if arrow is at the edge.
+    pos = mid + perp * lift
+    max_x = FRAME_W / 2 - badge.width / 2 - 0.15
+    max_y = FRAME_H / 2 - badge.height / 2 - 0.15
+    pos[0] = float(np.clip(pos[0], -max_x, max_x))
+    pos[1] = float(np.clip(pos[1], -max_y, max_y))
+    badge.move_to(pos)
+    return badge
+
+
 # Bump whenever a change affects rendered pixels for unchanged input (e.g. the
 # _stable_seed determinism fix) so stale assets/manim/*.mp4 caches don't get
 # reused with the wrong content. v3: PIXEL_W/PIXEL_H 1280x720 -> 1920x1080 —
 # same FRAME_W/FRAME_H (16:9), higher pixel density, so old 720p cache files
 # would otherwise be served unchanged.
-RENDERER_VERSION = 3
+# v4: label fitting, edge badge labels, class/uml section text, table sizing.
+RENDERER_VERSION = 4
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
@@ -145,25 +232,25 @@ def _autolayout(nodes: list, direction: str = "LR") -> list:
     n = len(laid)
     if n == 0:
         return laid
-    gap = 60
+    gap = 80
     if direction.upper() in ("TD", "TB"):
-        y = 100
+        y = 120
         for node in laid:
             w = node.get("w", 180)
             h = node.get("h", 100)
-            node["x"] = 640 - w // 2
+            node["x"] = PIXEL_W // 2 - w // 2
             node["y"] = y
             node["w"] = w
             node["h"] = h
             y += h + gap
     else:
         total_w = sum(n.get("w", 180) for n in laid) + gap * max(0, n - 1)
-        x = max(40, (1280 - total_w) // 2)
+        x = max(60, (PIXEL_W - total_w) // 2)
         for node in laid:
             w = node.get("w", 180)
             h = node.get("h", 100)
             node["x"] = x
-            node["y"] = 300 - h // 2
+            node["y"] = PIXEL_H // 2 - h // 2
             node["w"] = w
             node["h"] = h
             x += w + gap
@@ -262,20 +349,38 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         card_width=n.get("card_width", 2.4),
                     )
                     if icon is not None:
+                        is_table = shape in ("table", "schema", "card")
+                        if is_table:
+                            # Fit schema card into the node box without crushing
+                            # field text into invisibility (tutorial-readable floor).
+                            if icon.width > 1e-6 and icon.height > 1e-6:
+                                sx = mw / icon.width if mw > 0 else 1.0
+                                sy = mh / icon.height if mh > 0 else 1.0
+                                s = min(sx, sy, 1.2)
+                                if s < 0.6:
+                                    s = 0.6
+                                icon.scale(s)
+                            icon.move_to(center)
+                            steps.append(("create", icon, 22.0))
+                            node_mobs[nid] = icon
+                            by_id[nid] = n
+                            continue
                         # Scale icon to leave room for label at bottom
-                        label_room = 0.25 if label and shape not in ("table", "schema", "card") else 0.0
+                        label_room = 0.25 if label else 0.0
                         icon_area_h = mh * (1.0 - label_room)
                         icon.move_to([center[0], center[1] + mh * label_room / 2, 0])
-                        # Fit icon into reduced area
                         if icon.width > mw * 1.1:
                             icon.scale_to_fit_width(mw * 1.0)
-                        if icon.height > icon_area_h * 1.1 and shape not in ("table", "schema", "card"):
+                        if icon.height > icon_area_h * 1.1:
                             icon.scale_to_fit_height(icon_area_h * 0.95)
                         steps.append(("create", icon, 22.0))
                         group = VGroup(icon)
-                        if label and shape not in ("table", "schema", "card"):
-                            lab = _text(label.upper(), font_size=18, color=label_color)
-                            # Place label in the reserved bottom area of the node box
+                        if label:
+                            lab = _stacked_text(
+                                _label_lines(label.upper()),
+                                font_size=18, color=label_color,
+                            )
+                            _fit_mobject(lab, mw * 0.95, mh * max(label_room, 0.2) * 0.9)
                             lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
                             steps.append(("write", lab, 12.0))
                             group.add(lab)
@@ -506,16 +611,51 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
                 elif shape == "class_box":
-                    top_line = Line(
-                        [center[0] - mw / 2, center[1] + mh * 0.15, 0],
-                        [center[0] + mw / 2, center[1] + mh * 0.15, 0],
+                    # Two-pane class: name in header, optional fields/methods below.
+                    header_h = mh * 0.32
+                    body_h = mh - header_h
+                    outer = RoundedRectangle(
+                        width=mw, height=mh, corner_radius=0.06,
+                        stroke_color=stroke, stroke_width=4,
+                        fill_color="#1a1a2e", fill_opacity=0.92,
+                    )
+                    outer.move_to(center)
+                    divider = Line(
+                        [center[0] - mw / 2 + 0.04, center[1] + mh / 2 - header_h, 0],
+                        [center[0] + mw / 2 - 0.04, center[1] + mh / 2 - header_h, 0],
                         stroke_color=stroke, stroke_width=3,
                     )
-                    mob = RoundedRectangle(
-                        width=mw, height=mh, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                    name_txt = (label or n.get("title") or "Class")
+                    name_mob = _stacked_text(
+                        _label_lines(name_txt)[:1] or ["Class"],
+                        font_size=22, color=label_color,
                     )
-                    steps.append(("create", top_line, 6.0))
+                    _fit_mobject(name_mob, mw * 0.9, header_h * 0.8)
+                    name_mob.move_to([center[0], center[1] + mh / 2 - header_h / 2, 0])
+                    body_lines = list(n.get("fields") or []) + list(n.get("methods") or [])
+                    if not body_lines:
+                        # Multiline label: line 0 = name, rest = body
+                        extra = _label_lines(name_txt)[1:]
+                        body_lines = extra
+                    body_mob = None
+                    if body_lines:
+                        body_mob = _stacked_text(
+                            [str(x) for x in body_lines[:6]],
+                            font_size=16, color=_color("ink"),
+                            weight="NORMAL", font="Consolas", buff=0.06,
+                        )
+                        _fit_mobject(body_mob, mw * 0.9, body_h * 0.85)
+                        body_mob.move_to([center[0], center[1] - header_h / 2 + 0.02, 0])
+                    steps.append(("create", outer, 14.0))
+                    steps.append(("create", divider, 6.0))
+                    steps.append(("write", name_mob, 10.0))
+                    group = VGroup(outer, divider, name_mob)
+                    if body_mob is not None:
+                        steps.append(("write", body_mob, 12.0))
+                        group.add(body_mob)
+                    node_mobs[nid] = group
+                    by_id[nid] = n
+                    continue
                 elif shape == "package":
                     box = RoundedRectangle(
                         width=mw, height=mh * 0.7, corner_radius=0.06,
@@ -644,16 +784,66 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mob = group
                 # ── UML shapes ──
                 elif shape == "uml_class":
+                    # 3-section UML box: name / attributes / methods — text
+                    # placed inside each pane (never a single centered blob).
+                    sections_h = [mh * 0.28, mh * 0.36, mh * 0.36]
+                    name_src = label or n.get("title") or "Class"
+                    name_lines = _label_lines(name_src)
+                    attrs = [str(x) for x in (n.get("fields") or n.get("attributes") or [])]
+                    methods = [str(x) for x in (n.get("methods") or [])]
+                    if not attrs and not methods and len(name_lines) > 1:
+                        # label: "Name\nattr\nmethod()" convention
+                        name_lines, rest = name_lines[:1], name_lines[1:]
+                        # Heuristic: lines ending with () go to methods
+                        for ln in rest:
+                            if ln.endswith("()") or ln.startswith("+") and "(" in ln:
+                                methods.append(ln)
+                            else:
+                                attrs.append(ln)
+                    name = name_lines[0] if name_lines else "Class"
                     group = VGroup()
-                    sections = [mh * 0.25, mh * 0.35, mh * 0.35]
-                    y_start = center[1] + mh / 2
-                    for i, sec_h in enumerate(sections):
-                        y = y_start - sec_h / 2
-                        box = Rectangle(width=mw, height=sec_h, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                    y_top = center[1] + mh / 2
+                    panes = []
+                    for sec_h in sections_h:
+                        y = y_top - sec_h / 2
+                        box = Rectangle(
+                            width=mw, height=sec_h, stroke_color=stroke,
+                            stroke_width=3, fill_color="#1a1a2e", fill_opacity=0.92,
+                        )
                         box.move_to([center[0], y, 0])
                         group.add(box)
-                        y_start -= sec_h
-                    mob = group
+                        panes.append((y, sec_h))
+                        y_top -= sec_h
+                    # Section text
+                    name_mob = _stacked_text([name], font_size=20, color=label_color)
+                    _fit_mobject(name_mob, mw * 0.9, panes[0][1] * 0.75)
+                    name_mob.move_to([center[0], panes[0][0], 0])
+                    group.add(name_mob)
+                    steps.append(("create", group[0], 8.0))  # first pane frame
+                    for i in range(1, 3):
+                        steps.append(("create", group[i], 6.0))
+                    steps.append(("write", name_mob, 10.0))
+                    if attrs:
+                        attr_mob = _stacked_text(
+                            attrs[:5], font_size=15, color=_color("ink"),
+                            weight="NORMAL", font="Consolas", buff=0.05,
+                        )
+                        _fit_mobject(attr_mob, mw * 0.9, panes[1][1] * 0.8)
+                        attr_mob.move_to([center[0], panes[1][0], 0])
+                        steps.append(("write", attr_mob, 10.0))
+                        group.add(attr_mob)
+                    if methods:
+                        meth_mob = _stacked_text(
+                            methods[:5], font_size=15, color=_color("ink"),
+                            weight="NORMAL", font="Consolas", buff=0.05,
+                        )
+                        _fit_mobject(meth_mob, mw * 0.9, panes[2][1] * 0.8)
+                        meth_mob.move_to([center[0], panes[2][0], 0])
+                        steps.append(("write", meth_mob, 10.0))
+                        group.add(meth_mob)
+                    node_mobs[nid] = group
+                    by_id[nid] = n
+                    continue
                 elif shape == "use_case":
                     mob = Ellipse(
                         width=mw * 0.9, height=mh * 0.55,
@@ -1416,7 +1606,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 content = VGroup()
                 if shape == "code" or code:
                     if label:
-                        lab = _text(label, font_size=22, color=label_color)
+                        lab = _stacked_text(
+                            _label_lines(label), font_size=20, color=label_color,
+                        )
                         content.add(lab)
                     code_txt = _text(
                         code or "",
@@ -1428,19 +1620,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     content.add(code_txt)
                     content.arrange(direction=np.array([0, -1, 0]), buff=0.12, aligned_edge=np.array([-1, 0, 0]))
                     content.move_to(center)
-                    if content.width > mw * 0.9:
-                        content.scale_to_fit_width(mw * 0.88)
-                    if content.height > mh * 0.85:
-                        content.scale_to_fit_height(mh * 0.82)
+                    _fit_mobject(content, mw, mh, pad=0.88)
                     steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
                     node_mobs[nid] = VGroup(mob, content)
                 elif label:
-                    lab = _text(label, font_size=24, color=label_color)
-                    # Scale down if label is too wide for the node box
-                    if lab.width > mw * 0.88:
-                        lab.scale_to_fit_width(mw * 0.85)
-                    if lab.height > mh * 0.7:
-                        lab.scale_to_fit_height(mh * 0.65)
+                    lab = _stacked_text(
+                        _label_lines(label), font_size=22, color=label_color,
+                    )
+                    _fit_mobject(lab, mw, mh, pad=0.85)
                     lab.move_to(center)
                     steps.append(("write", lab, 12.0))
                     node_mobs[nid] = VGroup(mob, lab)
@@ -1492,14 +1679,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 steps.append(("grow", arrow, 16.0))
 
                 if e.get("label"):
-                    mid = (start + end) / 2 + np.array([0, 0.25, 0])
-                    lab = _text(
+                    badge = _edge_label_badge(
                         str(e["label"]),
-                        font_size=22,
-                        color=_color(e.get("label_color") or e.get("color"), "red"),
+                        _color(e.get("label_color") or e.get("color"), "orange"),
+                        start,
+                        end,
                     )
-                    lab.move_to(mid)
-                    steps.append(("write", lab, 10.0))
+                    steps.append(("fade", badge, 12.0))
 
                 if e.get("icon") == "cloud":
                     mid = (start + end) / 2 + np.array([0, 0.55, 0])
@@ -1519,11 +1705,15 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 text = ann.get("text") or ann.get("label") or ""
                 if not text:
                     continue
-                lab = _text(
-                    text,
+                lab = _stacked_text(
+                    _label_lines(text),
                     font_size=int(ann.get("size") or 22),
                     color=_color(ann.get("color"), "red"),
                 )
+                # Annotations use left-edge placement historically — keep that,
+                # but clamp width so long callouts don't run off-frame.
+                max_ann_w = FRAME_W * 0.55
+                _fit_mobject(lab, max_ann_w, FRAME_H * 0.35, pad=0.98)
                 lab.move_to(_to_manim(float(ann.get("x", 100)), float(ann.get("y", 100))))
                 lab.shift([lab.width / 2, 0, 0])
                 steps.append(("write", lab, 12.0))

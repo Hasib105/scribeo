@@ -75,8 +75,9 @@ SHAPES: tuple[ShapeSpec, ...] = (
               "icon (not a literal drawn book) because the icon dispatch runs first.",
               _SYS + ("docs",)),
     ShapeSpec("table", ("schema", "card"), "icon",
-              "A DB schema card with a header and field rows.",
-              _SYS + _DS, supports=("fields", "card_width", "title")),
+              "A DB schema card with a header and field rows. Set title/label for "
+              "the header; fields is a list of row strings (pipe '|' for columns).",
+              _SYS + _DS, supports=("fields", "card_width", "title", "label")),
 
     # ---- Basic geometry ----
     ShapeSpec("circle", category="geometry", use_for="A plain circle outline.", topics=_MATH + _ALGO),
@@ -115,7 +116,10 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("terminal", category="programming", use_for="Dark rounded rect with a title bar — a terminal window.", topics=_PY),
     ShapeSpec("code_brackets", category="programming", use_for="Curly braces — 'this is a code block' marker.", topics=_PY),
     ShapeSpec("function", category="programming", use_for="Rounded function box.", topics=_PY),
-    ShapeSpec("class_box", category="programming", use_for="A box with a divider line — a class definition.", topics=_PY),
+    ShapeSpec("class_box", category="programming",
+              use_for="Two-pane class box (name header + body). Set label for the "
+              "class name; optional fields/methods lists (or multi-line label).",
+              topics=_PY, supports=("label", "fields", "methods", "title")),
     ShapeSpec("package", category="programming", use_for="A package/module icon (box with a tab).", topics=_PY),
     ShapeSpec("gear", category="programming", use_for="Gear/cog — configuration or a running process.", topics=_PY + _OS),
     ShapeSpec("code", category="programming",
@@ -132,7 +136,10 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("graph_network", category="data_structure", use_for="A random node graph — a general graph structure.", topics=_DS + _ALGO),
 
     # ---- UML ----
-    ShapeSpec("uml_class", category="uml", use_for="3-section class box (name/attributes/methods).", topics=_PY),
+    ShapeSpec("uml_class", category="uml",
+              use_for="3-section class box (name/attributes/methods). Set label, "
+              "fields (or attributes), and methods — each section renders its own text.",
+              topics=_PY, supports=("label", "fields", "attributes", "methods", "title")),
     ShapeSpec("use_case", category="uml", use_for="Oval — a UML use case.", topics=()),
     ShapeSpec("component", category="uml", use_for="Component box with two connector tabs.", topics=_SYS),
     ShapeSpec("sequence", category="uml", use_for="Lifeline boxes with vertical lines — a sequence diagram actor.", topics=_SYS),

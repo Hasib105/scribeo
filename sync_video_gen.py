@@ -839,7 +839,7 @@ def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
 
 
 async def generate_voice(text, voice, out_path):
-    """Gemini for Bangla, Deepgram for English, edge_tts as fallback."""
+    """Gemini for Bangla, edge_tts for everything else."""
     if voice == "bangla":
         try:
             return generate_voice_gemini(text, out_path, voice="Charon")
@@ -848,13 +848,9 @@ async def generate_voice(text, voice, out_path):
             communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural")
             await communicate.save(out_path)
             return out_path
-    try:
-        return generate_voice_deepgram(text, out_path)
-    except Exception as e:
-        print(f"Deepgram TTS failed ({e}), falling back to edge_tts")
-        communicate = edge_tts.Communicate(text, voice)
-        await communicate.save(out_path)
-        return out_path
+    communicate = edge_tts.Communicate(text, voice)
+    await communicate.save(out_path)
+    return out_path
 
 
 def generate_voice_gemini(text, out_path, voice="Charon"):
@@ -1017,6 +1013,17 @@ def prefetch_all_views(steps, durations=None):
 # ============================================================================
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip, focus=None):
+    """Type `add_code` into the editor, locked to this step's voice length.
+
+    Sync rules (fixes "voice talks about finished code while chars still
+    crawl in"):
+    - Clip duration = TTS of `say` (attached later by sync_clip_to_audio).
+    - Typing uses a natural char-rate (~28 cps), not a fixed 85% of audio.
+      Short snippets finish early → hold full code while the rest of the
+      sentence lands. Long snippets still fill most of the clip.
+    - Multi-line `add` reveals whole finished lines first, then the current
+      line char-by-char, so line N is not half-visible while you name it.
+    """
     duration = snap_duration(audio_clip.duration or 0.5)
     # Snapshot file + terminal state at clip creation — make_frame runs later
     # during concat, after later type/run steps mutate the live dicts/lists.
@@ -1025,15 +1032,44 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
     new_len = len(add_code)
     term_snapshot = list(terminal_lines)
 
-    def make_frame(t):
-        progress = max(0.0, min(1.0, t / duration))
-        if new_len == 0:
-            chars = 0
-        elif progress < 0.85:
-            chars = int((progress / 0.85) * new_len)
-        else:
-            chars = new_len
+    # Natural typing speed. Cap the typing window so a 20-char `add` with a
+    # 12s voiceover doesn't crawl for 10s while the speaker already named
+    # every token. Floor so tiny snippets aren't blink-instant.
+    CHARS_PER_SEC = 28.0
+    if new_len <= 0:
+        type_window = 0.0
+    else:
+        natural = new_len / CHARS_PER_SEC
+        type_window = max(0.40, min(duration * 0.88, natural * 1.15, duration - 0.12))
 
+    # Precompute line boundaries for line-first reveal.
+    line_ends = []  # exclusive end index of each complete line chunk
+    acc = 0
+    for part in (add_code.splitlines(keepends=True) or [add_code]):
+        acc += len(part)
+        line_ends.append(acc)
+    if not line_ends and new_len:
+        line_ends = [new_len]
+    n_lines = max(1, len(line_ends))
+
+    def chars_at(t: float) -> int:
+        if new_len == 0 or type_window <= 0:
+            return new_len
+        if t >= type_window:
+            return new_len
+        p = max(0.0, min(1.0, t / type_window))
+        if n_lines <= 1:
+            return min(new_len, int(p * new_len + 1e-6))
+        # Progressive full lines + partial current line
+        exact = p * n_lines
+        li = min(n_lines - 1, int(exact))
+        frac = exact - li
+        start = 0 if li == 0 else line_ends[li - 1]
+        end = line_ends[li]
+        return min(new_len, start + int(frac * (end - start) + 1e-6))
+
+    def make_frame(t):
+        chars = chars_at(t)
         partial = add_code[:chars]
         # Blink by swapping "_" for a same-width " " (monospace: equal
         # advance width), never by adding/removing a character. Toggling

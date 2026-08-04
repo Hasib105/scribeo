@@ -248,13 +248,24 @@ def icon_table_card(
     width: float = 2.4,
     icon: str | None = None,
 ):
-    """DB schema card: header + fields (USERS / PHOTOS style)."""
-    from manim import VGroup, RoundedRectangle, Line, Text
+    """DB schema card: header + fields (USERS / PHOTOS style).
 
-    lines = list(fields or [])[:6]
-    row_h = 0.32
-    header_h = 0.45
-    h = header_h + 0.15 + row_h * max(1, len(lines)) + 0.2
+    Built for tutorial readability: header title is explicit, field rows use
+    monospace when available, and long cell text is scaled to stay inside the
+    card instead of overflowing or vanishing.
+    """
+    from manim import VGroup, RoundedRectangle, Line
+
+    lines = [str(f) for f in (fields or [])][:8]
+    n_rows = max(1, len(lines))
+    row_h = 0.30
+    header_h = 0.44
+    h = header_h + 0.12 + row_h * n_rows + 0.16
+    # Widen card a bit when the longest field is a wide pipe table.
+    if lines:
+        longest = max(len(s) for s in lines)
+        width = max(width, min(3.6, 1.4 + longest * 0.11))
+
     box = RoundedRectangle(
         width=width, height=h, corner_radius=0.1,
         stroke_color=color, stroke_width=4, fill_opacity=0,
@@ -264,16 +275,36 @@ def icon_table_card(
         [width / 2 - 0.1, h / 2 - header_h, 0],
         stroke_color=color, stroke_width=3,
     )
-    title_m = sketch_text(title.upper(), font_size=22, color=color)
+    header = (title or "TABLE").strip() or "TABLE"
+    title_m = sketch_text(header.upper()[:28], font_size=20, color=color)
+    if title_m.width > width - 0.28:
+        title_m.scale_to_fit_width(width - 0.28)
     title_m.move_to([0, h / 2 - header_h / 2, 0])
 
     field_mobs = VGroup()
-    y = h / 2 - header_h - 0.25
-    for f in lines:
-        tm = sketch_text(f, font_size=16, color=WHITE, weight="NORMAL")
-        tm.move_to([-width / 2 + 0.2 + tm.width / 2, y, 0])
+    y = h / 2 - header_h - 0.22
+    for i, f in enumerate(lines):
+        # Header row (first) slightly brighter / bolder for column names
+        is_header_row = i == 0 and ("|" in f or f.lower() in ("id", "name", "key"))
+        tm = sketch_text(
+            f,
+            font_size=15 if not is_header_row else 15,
+            color=color if is_header_row else WHITE,
+            weight="BOLD" if is_header_row else "NORMAL",
+            font="Consolas",
+        )
+        if tm.width > width - 0.32:
+            tm.scale_to_fit_width(width - 0.32)
+        # Left-pad field text inside the card
+        tm.move_to([-width / 2 + 0.16 + tm.width / 2, y, 0])
         field_mobs.add(tm)
         y -= row_h
+
+    if not lines:
+        # Empty fields still show a placeholder so the card isn't a blank frame
+        ph = sketch_text("…", font_size=18, color=MUTED, weight="NORMAL")
+        ph.move_to([0, y, 0])
+        field_mobs.add(ph)
 
     g = VGroup(box, divider, title_m, field_mobs)
     return g
