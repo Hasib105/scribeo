@@ -16,20 +16,62 @@ WIDTH, HEIGHT = 1920, 1080
 
 
 # ---------------------------------------------------------------------------
-# Theme colours (Deep dark palette)
+# Theme colours (warm charcoal — Everforest / Gruvbox Material feel)
+# Sampled from a nvim reference screenshot: deep grey-green bg, cream fg,
+# peach keywords, mauve numbers, gold operators, tan UI chrome.
 # ---------------------------------------------------------------------------
-BG = (10, 10, 18)
-PANEL = (18, 18, 30)
-SIDEBAR = (14, 14, 24)
-TEXT = (200, 208, 228)
-MUTED = (88, 92, 114)
-ACCENT = (127, 168, 240)
-GREEN = (146, 200, 130)
-YELLOW = (230, 180, 105)
-ORANGE = (238, 165, 120)
-RED = (230, 120, 150)
-TERM_BG = (6, 6, 12)
-ACTIVE_ROW = (28, 34, 56)
+BG = (28, 32, 33)
+PANEL = (36, 40, 39)
+SIDEBAR = (24, 28, 27)
+TEXT = (218, 215, 197)
+MUTED = (132, 130, 120)
+ACCENT = (214, 153, 107)
+GREEN = (167, 192, 128)
+YELLOW = (216, 187, 119)
+ORANGE = (230, 155, 120)
+RED = (234, 105, 98)
+TERM_BG = (20, 24, 23)
+ACTIVE_ROW = (42, 48, 46)
+
+
+def rgb_hex(rgb) -> str:
+    """#rrggbb for Manim / CSS from an (r, g, b) tuple."""
+    r, g, b = rgb
+    return f"#{int(r):02x}{int(g):02x}{int(b):02x}"
+
+
+# Same palette as IDE, for Manim slides/diagrams (must stay in sync).
+THEME = {
+    "bg": rgb_hex(BG),
+    "panel": rgb_hex(PANEL),
+    "sidebar": rgb_hex(SIDEBAR),
+    "text": rgb_hex(TEXT),
+    "muted": rgb_hex(MUTED),
+    "accent": rgb_hex(ACCENT),
+    "green": rgb_hex(GREEN),
+    "yellow": rgb_hex(YELLOW),
+    "orange": rgb_hex(ORANGE),
+    "red": rgb_hex(RED),
+    "term_bg": rgb_hex(TERM_BG),
+    "active_row": rgb_hex(ACTIVE_ROW),
+}
+
+# Prefer the same monospace stack as load_mono_font (Manim wants a family name).
+_MONO_FONT_CANDIDATES = (
+    ("Consolas", "C:/Windows/Fonts/consola.ttf"),
+    ("Cascadia Mono", "C:/Windows/Fonts/CascadiaMono.ttf"),
+    ("DejaVu Sans Mono", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+    ("Liberation Mono", "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf"),
+)
+
+
+@lru_cache(maxsize=1)
+def mono_font_family() -> str | None:
+    """Font family name for Manim Text / listings (matches IDE code)."""
+    for name, path in _MONO_FONT_CANDIDATES:
+        if path and os.path.exists(path):
+            return name
+    return None
 
 
 @lru_cache(maxsize=32)

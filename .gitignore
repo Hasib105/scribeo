@@ -4,6 +4,15 @@ media/
 tmp/
 output_sync.mp4
 temp-audio.m4a
+*.temp-audio.m4a
 script_sync.json
 __pycache__/
 *.pyc
+
+# Remotion (remotion/package-lock.json IS committed for reproducible renders)
+remotion/node_modules/
+remotion/out/
+remotion/.remotion/
+
+*remotion/
+python_tutorial/

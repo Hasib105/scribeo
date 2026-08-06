@@ -1,46 +1,34 @@
-"""Neon system-design icons for Manim theory diagrams.
-
-Phone, load balancer, servers, database, Redis, DNS — matching
-neon-on-black tutorial frames (not Excalidraw / Mermaid).
-"""
+"""Icons for Manim theory diagrams — colors/fonts match the IDE theme."""
 
 from __future__ import annotations
 
 import numpy as np
 
-
-# Neon palette from reference frames
-TEAL = "#5EEAD4"
-PINK = "#F472B6"
-ORANGE = "#FBBF24"
-CYAN = "#67E8F9"
-RED = "#F87171"
-WHITE = "#E5E7EB"
-MUTED = "#9CA3AF"
-GOLD = "#D4A574"
+from canvas import THEME, mono_font_family
 
 
-def _hand_font() -> str | None:
-    """Prefer a marker / handwritten Windows font."""
-    import os
-    for name, path in (
-        ("Segoe Print", r"C:\Windows\Fonts\segoepr.ttf"),
-        ("Ink Free", r"C:\Windows\Fonts\Inkfree.ttf"),
-        ("Comic Sans MS", r"C:\Windows\Fonts\comic.ttf"),
-        ("Segoe UI", r"C:\Windows\Fonts\segoeui.ttf"),
-    ):
-        if os.path.exists(path):
-            return name
-    return None
+# IDE warm palette (same as canvas.py / manim_engine.PALETTE)
+TEAL = THEME["green"]
+PINK = THEME["orange"]
+ORANGE = THEME["orange"]
+CYAN = THEME["accent"]
+RED = THEME["red"]
+WHITE = THEME["text"]
+MUTED = THEME["muted"]
+GOLD = THEME["yellow"]
 
 
-def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "BOLD",
+def _default_font() -> str | None:
+    """Same monospace stack as the code editor."""
+    return mono_font_family()
+
+
+def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "NORMAL",
                  font: str | None = None, **kwargs):
-    """Render text. Pass font="Consolas" (etc.) to override the handwritten default —
-    used by code listings, which must stay monospace rather than fall back silently."""
+    """Render text in the IDE mono font by default (Consolas when available)."""
     from manim import Text
     content = (content or "").replace("\\n", "\n")
-    chosen_font = font or _hand_font()
+    chosen_font = font if font is not None else _default_font()
     kw = {"font_size": font_size, "color": color, "weight": weight, **kwargs}
     if chosen_font:
         try:

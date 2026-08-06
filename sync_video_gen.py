@@ -30,7 +30,18 @@ from canvas import (
 
 FPS = 15
 DEFAULT_VOICE = "en-US-AndrewNeural"
+# Edge TTS rate relative to the voice default. Negative = slower narration
+# (tutorial pace). e.g. "-20%" is clearly slower; "-10%" is mild.
+TTS_RATE = "-10%"
 MAX_DURATION = 1800  # 30 minutes in seconds
+# IDE monospace sizes (large → small as more lines fill the file).
+CODE_FONT_LARGE = 30
+CODE_FONT_MID = 26
+CODE_FONT_SMALL = 22
+TERM_FONT_SIZE = 24
+UI_FONT_TITLE = 26
+UI_FONT_SMALL = 20
+UI_FONT_TINY = 16
 
 # Real execution of `run` steps (see code_runner.py). On by default: fabricated
 # terminal output was the #1 reported quality bug. The static AST gate in
@@ -62,7 +73,7 @@ HEADER_H = 52
 TAB_H = 40           # multi-tab strip
 BREADCRUMB_H = 30
 TERMINAL_HEADER_H = 30   # collapsed-terminal height (no output yet)
-TERMINAL_H = 210         # expanded-terminal height (once there's output)
+TERMINAL_H = 260         # expanded-terminal height (once there's output)
 MINIMAP_W = 18
 EDITOR_TOP = HEADER_H + TAB_H + BREADCRUMB_H
 EDITOR_BOTTOM = HEIGHT - TERMINAL_H  # expanded case; collapsed case computed per-frame
@@ -96,25 +107,25 @@ def wrap_code_rows(code, width=72):
     return rows
 
 
-# Token colors mapped onto the existing theme palette (canvas.py) so
-# highlighted code reads as one system with the rest of the UI.
-PURPLE = (198, 160, 246)
+# Token colors — warm charcoal IDE (matches canvas.py theme).
+# Keywords peach, numbers mauve, operators gold, identifiers cream.
+PURPLE = (184, 144, 160)
 
 _TOKEN_COLORS = {
-    Token.Keyword: ACCENT,
+    Token.Keyword: ORANGE,
     Token.Keyword.Constant: ORANGE,
-    Token.Keyword.Namespace: ACCENT,
-    Token.Name.Function: PURPLE,
-    Token.Name.Class: PURPLE,
+    Token.Keyword.Namespace: ORANGE,
+    Token.Name.Function: TEXT,
+    Token.Name.Class: YELLOW,
     Token.Name.Builtin: GREEN,
     Token.Name.Builtin.Pseudo: ORANGE,
-    Token.Name.Decorator: PURPLE,
+    Token.Name.Decorator: YELLOW,
     Token.Name.Exception: ORANGE,
-    Token.Literal.String: YELLOW,
-    Token.Literal.Number: ORANGE,
+    Token.Literal.String: GREEN,
+    Token.Literal.Number: PURPLE,
     Token.Comment: MUTED,
-    Token.Operator: TEXT,
-    Token.Punctuation: MUTED,
+    Token.Operator: YELLOW,
+    Token.Punctuation: TEXT,
 }
 
 
@@ -180,10 +191,10 @@ def highlight_source(code, filename="file.py", lang=""):
 
 def _code_font_size(line_count):
     if line_count <= 40:
-        return 22
+        return CODE_FONT_LARGE
     if line_count <= 90:
-        return 18
-    return 15
+        return CODE_FONT_MID
+    return CODE_FONT_SMALL
 
 
 def _editor_text_x0(code_font):
@@ -515,9 +526,9 @@ def render_ide_image(title, files, active_file, terminal_lines, cursor="", focus
     img = Image.new("RGB", (WIDTH, HEIGHT), bg)
     draw = ImageDraw.Draw(img)
 
-    title_font = load_font(24)
-    small_font = load_font(18)
-    tiny_font = load_font(14)
+    title_font = load_font(UI_FONT_TITLE)
+    small_font = load_font(UI_FONT_SMALL)
+    tiny_font = load_font(UI_FONT_TINY)
 
     source = files.get(active_file, "")
     code_font_size = _code_font_size(_line_count(source))
@@ -675,12 +686,12 @@ def render_ide_image(title, files, active_file, terminal_lines, cursor="", focus
     draw.text((SIDEBAR_W + 16, editor_bottom + 5), "TERMINAL", fill=muted, font=small_font)
 
     if not terminal_collapsed:
-        term_font = load_mono_font(20)
+        term_font = load_mono_font(TERM_FONT_SIZE)
         term_y = editor_bottom + 36
         for text, is_cmd in wrap_terminal_lines(terminal_lines, width=_terminal_wrap_cols(term_font)):
             color = green if is_cmd else text_color
             draw.text((SIDEBAR_W + 16, term_y), text, fill=color, font=term_font)
-            term_y += 26
+            term_y += int(TERM_FONT_SIZE * 1.3)
 
     return img
 
@@ -845,10 +856,10 @@ async def generate_voice(text, voice, out_path):
             return generate_voice_gemini(text, out_path, voice="Charon")
         except Exception as e:
             print(f"Gemini TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural")
+            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural", rate=TTS_RATE)
             await communicate.save(out_path)
             return out_path
-    communicate = edge_tts.Communicate(text, voice)
+    communicate = edge_tts.Communicate(text, voice, rate=TTS_RATE)
     await communicate.save(out_path)
     return out_path
 
@@ -1135,9 +1146,15 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 # ============================================================================
 
 def main():
-    os.makedirs("assets", exist_ok=True)
+    # Paths: defaults for a single render; override via env for batch
+    # (see generate_python_tutorial_videos.ps1).
+    script_path = os.environ.get("SYNC_VIDEO_SCRIPT", "script_sync.json")
+    out_path = os.environ.get("SYNC_VIDEO_OUT", "output_sync.mp4")
+    assets_dir = os.environ.get("SYNC_VIDEO_ASSETS", "assets")
 
-    with open("script_sync.json", "r", encoding="utf-8") as f:
+    os.makedirs(assets_dir, exist_ok=True)
+
+    with open(script_path, "r", encoding="utf-8") as f:
         data = normalize_script(json.load(f))
 
     title = data.get("title", "AI Tutorial")
@@ -1148,7 +1165,11 @@ def main():
     steps = data.get("steps", [])
 
     if not steps:
-        raise SystemExit("script_sync.json has no steps.")
+        raise SystemExit(f"{script_path} has no steps.")
+
+    print(f"Script:  {script_path}")
+    print(f"Output:  {out_path}")
+    print(f"Assets:  {assets_dir}")
 
     # Per-step focus resolution (explicit `step["focus"]` > lines added since
     # the last `run` on that file > this step's own additions > None, i.e.
@@ -1161,10 +1182,10 @@ def main():
 
     # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
     print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
-    asyncio.run(prefetch_all_voices(steps, voice))
+    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir))
     durations = []
     for i in range(len(steps)):
-        p = f"assets/step_{i:03d}.mp3"
+        p = os.path.join(assets_dir, f"step_{i:03d}.mp3")
         try:
             durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
         except Exception:
@@ -1185,7 +1206,7 @@ def main():
                 print(f"Reached max duration limit ({MAX_DURATION}s). Stopping at step {i}.")
                 break
 
-        audio_path = f"assets/step_{i:03d}.mp3"
+        audio_path = os.path.join(assets_dir, f"step_{i:03d}.mp3")
         audio = AudioFileClip(audio_path)
 
         def _add(clip):
@@ -1276,15 +1297,18 @@ def main():
     total_v = sum(c.duration or 0 for c in video_clips)
     print(f"Concatenating {len(video_clips)} synced clips ({total_v:.2f}s)...")
     final_video = concatenate_videoclips(video_clips, method="compose")
+    out_dir = os.path.dirname(os.path.abspath(out_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
     final_video.write_videofile(
-        "output_sync.mp4",
+        out_path,
         fps=FPS,
         codec="libx264",
         audio_codec="aac",
         temp_audiofile="temp-audio.m4a",
         remove_temp=True,
     )
-    print("Done! output_sync.mp4 created.")
+    print(f"Done! {out_path} created.")
 
 
 if __name__ == "__main__":

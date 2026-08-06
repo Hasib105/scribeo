@@ -1,7 +1,7 @@
-"""Manim renderers for whiteboard/listing/math/slide — the "everything through
-Manim" unification. Previously only `diagram` used Manim; math/whiteboard used
-PIL+matplotlib directly (canvas.py) and `slide` had no renderer at all. This
-module gives those the same neon-on-black Manim look as diagrams, reusing the
+"""Manim renderers for whiteboard/listing/math/slide — unified with the IDE
+look (warm charcoal bg, cream text, peach accents, Consolas mono). Previously
+only `diagram` used Manim; math/whiteboard used PIL+matplotlib directly
+(canvas.py) and `slide` had no renderer at all. This module reuses the
 harness in manim_engine.render_scene_to_mp4.
 
 Math text still comes from matplotlib **mathtext** (not Manim MathTex/Tex —
@@ -28,7 +28,8 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # for unchanged scene content, so old cache entries must not be reused.
 # v4: slide view drops the "Notes" kicker label and the highlight footer
 # pill — same payload, different pixels.
-RENDERER_VERSION = 4
+# v5: IDE warm palette + monospace (Consolas) matching the code editor.
+RENDERER_VERSION = 5
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -39,8 +40,10 @@ def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: 
     return hashlib.sha1(payload_json.encode("utf-8")).hexdigest()[:16]
 
 
-def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str = "#E5E7EB") -> str | None:
+def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -> str | None:
     """Cached matplotlib-mathtext render to a transparent PNG file path."""
+    if color_hex is None:
+        color_hex = PALETTE["ink"]
     key = hashlib.sha1(f"{latex}|{fontsize}|{color_hex}".encode("utf-8")).hexdigest()[:16]
     os.makedirs(TEX_CACHE_DIR, exist_ok=True)
     path = os.path.join(TEX_CACHE_DIR, f"tex_{key}.png")
@@ -170,8 +173,7 @@ def _is_math_only(line: str) -> bool:
 
 def _typeset_line(line: str, *, font_size: int, color_hex: str):
     """A single content line -> a Manim mobject: mathtext image if the WHOLE
-    line is a formula, else plain (marker-font) text — a line that merely
-    contains a math symbol inside a sentence stays plain text."""
+    line is a formula, else plain monospace text (same font as the IDE code)."""
     if _is_math_only(line):
         png = _mathtex_png(_sanitize_mathtext(line), fontsize=int(font_size * 1.8), color_hex=color_hex)
         if png:
@@ -288,7 +290,7 @@ def build_math_scene(payload: dict, title: str, duration: float):
             weight_each = 20.0
             for prefix in prefixes:
                 latex = _sanitize_mathtext(prefix) or "y"
-                png = _mathtex_png(latex, fontsize=64, color_hex="#E5E7EB")
+                png = _mathtex_png(latex, fontsize=64, color_hex=PALETTE["ink"])
                 if png is None:
                     text_mob = _text(latex, font_size=40, color=PALETTE["ink"])
                     text_mob.move_to(_to_manim(PIXEL_W / 2, PIXEL_H / 2))

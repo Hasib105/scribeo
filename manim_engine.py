@@ -27,26 +27,29 @@ def _stable_seed(*parts) -> int:
     return int.from_bytes(digest[:4], "big")
 
 
+from canvas import THEME, mono_font_family
+
+
 ASSETS_MANIM_DIR = os.path.join("assets", "manim")
 PIXEL_W, PIXEL_H = 1920, 1080
 FRAME_W, FRAME_H = 14.222, 8.0  # 16:9 — unchanged: pixel density only, same frame
 
-# Neon icon palette (system-design tutorial frames)
-BG = "#000000"
+# IDE warm-charcoal palette (shared with canvas.py / the editor frames).
+BG = THEME["bg"]
 PALETTE = {
-    "white": "#E5E7EB",
-    "yellow": "#FBBF24",
-    "salmon": "#F472B6",
-    "pink": "#F472B6",
-    "red": "#F87171",
-    "blue": "#67E8F9",
-    "cyan": "#5EEAD4",
-    "teal": "#5EEAD4",
-    "green": "#5EEAD4",
-    "orange": "#FBBF24",
-    "gray": "#9CA3AF",
-    "muted": "#9CA3AF",
-    "ink": "#E5E7EB",
+    "white": THEME["text"],
+    "ink": THEME["text"],
+    "gray": THEME["muted"],
+    "muted": THEME["muted"],
+    "yellow": THEME["yellow"],
+    "orange": THEME["orange"],
+    "salmon": THEME["orange"],
+    "pink": THEME["orange"],
+    "red": THEME["red"],
+    "blue": THEME["accent"],
+    "cyan": THEME["accent"],
+    "teal": THEME["green"],
+    "green": THEME["green"],
 }
 
 ICON_SHAPES = {
@@ -101,11 +104,12 @@ def _size(w: float, h: float) -> tuple[float, float]:
 
 
 def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str | None = None, **kwargs):
-    """Marker-style text (handwritten font when available)."""
+    """IDE-matching monospace text (same font/colors as the code editor)."""
     from manim_icons import sketch_text
-    weight = kwargs.pop("weight", "BOLD")
+    weight = kwargs.pop("weight", "NORMAL")
+    chosen = font if font is not None else mono_font_family()
     try:
-        return sketch_text(content, font_size=font_size, color=color, weight=weight, font=font, **kwargs)
+        return sketch_text(content, font_size=font_size, color=color, weight=weight, font=chosen, **kwargs)
     except Exception:
         from manim import Text
         content = (content or "").replace("\\n", "\n")
@@ -204,7 +208,8 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
 # same FRAME_W/FRAME_H (16:9), higher pixel density, so old 720p cache files
 # would otherwise be served unchanged.
 # v4: label fitting, edge badge labels, class/uml section text, table sizing.
-RENDERER_VERSION = 4
+# v5: IDE warm palette + monospace (Consolas) for all Manim chrome/labels.
+RENDERER_VERSION = 5
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
