@@ -16,3 +16,5 @@ remotion/.remotion/
 
 *remotion/
 python_tutorial/
+py/*.mp4
+py/assets_*/
