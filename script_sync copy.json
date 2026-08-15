@@ -1,0 +1,488 @@
+{
+  "title": "Python Basics: Print, Comments, Variables, Data Types & Operators",
+  "files": {
+    "01_print.py": "",
+    "02_comments.py": "",
+    "03_variables.py": "",
+    "04_data_types.py": "",
+    "05_operators.py": ""
+  },
+  "active_file": "01_print.py",
+  "voice": "en-US-AndrewNeural",
+  "steps": [
+    {
+      "action": "create",
+      "file": "01_print.py",
+      "add": "# Cell 1: Hello World\nprint(\"Hello, World!\")\n",
+      "say": "Let us start with the most basic program. Print Hello World using the print function."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!",
+      "say": "Running it prints Hello World to the console."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 2: Print a string\nprint(\"Python is fun!\")\nprint('You can use single quotes too')\n",
+      "say": "You can print strings using double or single quotes. Both work the same way."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too",
+      "say": "Both print statements show their text. Single and double quotes are identical."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 3: Print numbers\nprint(42)\nprint(3.14)\nprint(-7)\n",
+      "say": "Print can output numbers directly. Integer, float, and negative number."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7",
+      "say": "Numbers print without quotes. Python handles the formatting."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 4: Print math expressions\nprint(5 + 3)\nprint(10 * 2)\nprint(20 / 4)\nprint(2 ** 3)\n",
+      "say": "You can put math directly inside print. Addition, multiplication, division, and exponent."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7\n8\n20\n5.0\n8",
+      "say": "Python calculates each expression and prints the result."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 5: Print multiple values\nprint(\"Name:\", \"Alice\")\nprint(\"Age:\", 25)\nprint(\"Score:\", 95.5)\n",
+      "say": "Use commas to print multiple values. Python adds spaces between them automatically."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7\n8\n20\n5.0\n8\nName: Alice\nAge: 25\nScore: 95.5",
+      "say": "Each print shows label and value separated by a space."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 6: F-strings for formatted output\nname = \"Bob\"\nage = 30\nprint(f\"My name is {name} and I am {age} years old.\")\n",
+      "say": "F-strings let you embed name and age using curly braces."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "print(f\"Next year I will be {age + 1}.\")\n",
+      "say": "You can also do math inside the braces."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7\n8\n20\n5.0\n8\nName: Alice\nAge: 25\nScore: 95.5\nMy name is Bob and I am 30 years old.\nNext year I will be 31.",
+      "say": "The f-string replaces name with Bob and age with 30. The math inside gives 31."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 7: End and sep parameters\nprint(\"Hello\", end=\" \")\nprint(\"World\")\nprint(\"a\", \"b\", \"c\", sep=\"-\")\nprint(\"x\", \"y\", \"z\", sep=\"\")\n",
+      "say": "End parameter changes what prints at the end. Sep parameter changes what goes between values."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7\n8\n20\n5.0\n8\nName: Alice\nAge: 25\nScore: 95.5\nMy name is Bob and I am 30 years old.\nNext year I will be 31.\nHello World\na-b-c\nxyz",
+      "say": "End equals space keeps Hello and World on the same line. Sep equals dash joins with dashes."
+    },
+    {
+      "action": "type",
+      "file": "01_print.py",
+      "add": "\n# Cell 8: Multi-line string\nprint(\"\"\"This is\na multi-line\nstring.\"\"\")\n",
+      "say": "Triple quotes let you print text across multiple lines."
+    },
+    {
+      "action": "run",
+      "cmd": "python 01_print.py",
+      "output": "Hello, World!\nPython is fun!\nYou can use single quotes too\n42\n3.14\n-7\n8\n20\n5.0\n8\nName: Alice\nAge: 25\nScore: 95.5\nMy name is Bob and I am 30 years old.\nNext year I will be 31.\nHello World\na-b-c\nxyz\nThis is\na multi-line\nstring.",
+      "say": "The triple quoted string prints exactly as written with line breaks preserved."
+    },
+    {
+      "action": "create",
+      "file": "02_comments.py",
+      "add": "# Cell 1: Single-line comment\n# This program prints a greeting\nprint(\"Hello!\")\n",
+      "say": "Comments start with hash. Python ignores them completely."
+    },
+    {
+      "action": "run",
+      "cmd": "python 02_comments.py",
+      "output": "Hello!",
+      "say": "Only the print output appears. The comment is skipped."
+    },
+    {
+      "action": "type",
+      "file": "02_comments.py",
+      "add": "\n# Cell 2: Inline comment\ntemperature = 100  # degrees Celsius\nprint(temperature)\n",
+      "say": "You can put a comment after temperature on the same line."
+    },
+    {
+      "action": "run",
+      "cmd": "python 02_comments.py",
+      "output": "Hello!\n100",
+      "say": "The inline comment is ignored. Only the variable value prints."
+    },
+    {
+      "action": "type",
+      "file": "02_comments.py",
+      "add": "\n# Cell 3: Comments explain logic\n# Convert temperature from Celsius to Fahrenheit\n# Formula: F = C times 9 divided by 5 plus 32\ncelsius = 25\nfahrenheit = celsius * 9 / 5 + 32\nprint(f\"{celsius}C = {fahrenheit}F\")\n",
+      "say": "Comments explain why code exists. Here we document the conversion formula before using celsius and fahrenheit."
+    },
+    {
+      "action": "run",
+      "cmd": "python 02_comments.py",
+      "output": "Hello!\n100\n25C = 77.0F",
+      "say": "The comments are ignored. The formula converts 25 Celsius to 77 Fahrenheit."
+    },
+    {
+      "action": "type",
+      "file": "02_comments.py",
+      "add": "\n# Cell 4: Multi-line comment with triple quotes\n\"\"\"\nThis is a docstring.\nIt is used to document modules,\nclasses, and functions.\n\"\"\"\nprint(\"Done!\")\n",
+      "say": "Triple quotes create a long comment block called a docstring."
+    },
+    {
+      "action": "run",
+      "cmd": "python 02_comments.py",
+      "output": "Hello!\n100\n25C = 77.0F\nDone!",
+      "say": "Python ignores the docstring and prints Done."
+    },
+    {
+      "action": "type",
+      "file": "02_comments.py",
+      "add": "\n# Cell 5: Commenting out code\n# print(\"This will not print\")\nprint(\"This will print\")\n",
+      "say": "Commenting out code disables it temporarily without deleting it."
+    },
+    {
+      "action": "run",
+      "cmd": "python 02_comments.py",
+      "output": "Hello!\n100\n25C = 77.0F\nDone!\nThis will print",
+      "say": "Only the uncommented print runs. The commented one is skipped."
+    },
+    {
+      "action": "create",
+      "file": "03_variables.py",
+      "add": "# Cell 1: Basic string variable\nname = \"Alice\"\nprint(name)\n",
+      "say": "Variables store data. Assign a string to name and print it."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice",
+      "say": "The variable name holds the value Alice and prints it."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 2: Integer variable\nage = 25\nprint(age)\nprint(type(age))\n",
+      "say": "Assign an integer 25 to age. Type confirms it is an int."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>",
+      "say": "Age prints 25 and type shows int class."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 3: Float variable\nheight = 5.9\nprint(height)\nprint(type(height))\n",
+      "say": "Assign a decimal 5.9 to height. Type confirms it is a float."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>",
+      "say": "Height prints 5.9 and type shows float class."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 4: Multiple assignment\nx, y, z = 1, 2, 3\nprint(x, y, z)\n",
+      "say": "Assign three values 1, 2, 3 to x, y, z in one line."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>\n1 2 3",
+      "say": "All three values print separated by spaces."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 5: Same value to multiple variables\na = b = c = 0\nprint(a, b, c)\n",
+      "say": "Assign the same value 0 to a, b, and c at once."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>\n1 2 3\n0 0 0",
+      "say": "All three variables hold the value 0."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 6: Reassignment\nscore = 10\nprint(\"Before:\", score)\nscore = 20\nprint(\"After:\", score)\n",
+      "say": "Variables can change. Score starts at 10 then becomes 20."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>\n1 2 3\n0 0 0\nBefore: 10\nAfter: 20",
+      "say": "Before shows 10, after shows 20. The score variable was reassigned."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 7: Type casting\nnum_str = \"42\"\nnum_int = int(num_str)\nnum_float = float(num_str)\nprint(num_str, type(num_str))\nprint(num_int, type(num_int))\nprint(num_float, type(num_float))\n",
+      "say": "Convert between types. num_str as string 42 becomes num_int as integer 42 then num_float as float 42.0."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>\n1 2 3\n0 0 0\nBefore: 10\nAfter: 20\n42 <class 'str'>\n42 <class 'int'>\n42.0 <class 'float'>",
+      "say": "String stays as text. Int removes quotes. Float adds decimal point."
+    },
+    {
+      "action": "type",
+      "file": "03_variables.py",
+      "add": "\n# Cell 8: Naming rules\nmy_var = 1\n_private = 2\nvar2 = 3\nMAX_SIZE = 100\nprint(my_var, _private, var2, MAX_SIZE)\n",
+      "say": "my_var, underscore private, var2, and MAX_SIZE are valid names."
+    },
+    {
+      "action": "run",
+      "cmd": "python 03_variables.py",
+      "output": "Alice\n25\n<class 'int'>\n5.9\n<class 'float'>\n1 2 3\n0 0 0\nBefore: 10\nAfter: 20\n42 <class 'str'>\n42 <class 'int'>\n42.0 <class 'float'>\n1 2 3 100",
+      "say": "All four variable names are valid Python syntax."
+    },
+    {
+      "action": "create",
+      "file": "04_data_types.py",
+      "add": "# Cell 1: Integer type\nage = 25\nprint(age)\nprint(type(age))\n",
+      "say": "Integers are whole values without decimals. age is 25."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>",
+      "say": "Type shows int. No decimal point."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 2: Float type\nprice = 9.99\ntemperature = -3.5\nprint(price)\nprint(type(price))\n",
+      "say": "Floats have decimal points. price is 9.99 and temperature is negative 3.5."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>",
+      "say": "Type shows float. The decimal point makes it a float."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 3: String type\nname = \"Alice\"\ngreeting = 'Hello'\nmulti = \"\"\"This is\na multi-line\nstring\"\"\"\nprint(name)\nprint(greeting)\nprint(multi)\n",
+      "say": "name is Alice in double quotes. greeting is Hello in single quotes. multi uses triple quotes for multi-line."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring",
+      "say": "All three string types print their text. Triple quotes preserve line breaks."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 4: Boolean type\nis_active = True\nis_deleted = False\nprint(is_active)\nprint(type(is_active))\nprint(10 > 5)\nprint(5 == 3)\n",
+      "say": "is_active is True and is_deleted is False. Comparisons also return booleans."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse",
+      "say": "is_active is True. 10 greater than 5 is True. 5 equal to 3 is False."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 5: List type\nnumbers = [1, 2, 3, 4, 5]\nfruits = [\"apple\", \"banana\", \"cherry\"]\nmixed = [1, \"hello\", 3.14, True]\nprint(numbers)\nprint(fruits)\nprint(mixed)\nprint(type(numbers))\n",
+      "say": "numbers is a list of integers. fruits is a list of strings. mixed can hold different types in one list."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse\n[1, 2, 3, 4, 5]\n['apple', 'banana', 'cherry']\n[1, 'hello', 3.14, True]\n<class 'list'>",
+      "say": "Type shows list. Lists can hold any combination of data types."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 6: Dictionary type\nperson = {\"name\": \"Bob\", \"age\": 30, \"city\": \"NYC\"}\nprint(person)\nprint(type(person))\nprint(person[\"name\"])\n",
+      "say": "person is a dictionary with key-value pairs. Access values by key using bracket notation."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse\n[1, 2, 3, 4, 5]\n['apple', 'banana', 'cherry']\n[1, 'hello', 3.14, True]\n<class 'list'>\n{'name': 'Bob', 'age': 30, 'city': 'NYC'}\n<class 'dict'>\nBob",
+      "say": "Type shows dict. Bracket notation with the key extracts the value Bob."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 7: Tuple type\ncolors = (\"red\", \"green\", \"blue\")\nprint(colors)\nprint(type(colors))\n",
+      "say": "colors is a tuple. Tuples are like lists but immutable. You cannot change them after creation."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse\n[1, 2, 3, 4, 5]\n['apple', 'banana', 'cherry']\n[1, 'hello', 3.14, True]\n<class 'list'>\n{'name': 'Bob', 'age': 30, 'city': 'NYC'}\n<class 'dict'>\nBob\n('red', 'green', 'blue')\n<class 'tuple'>",
+      "say": "Type shows tuple. Parentheses instead of brackets. Read-only list."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 8: Type checking\nprint(type(42))\nprint(type(3.14))\nprint(type(\"hello\"))\nprint(type(True))\nprint(type([1, 2]))\n",
+      "say": "Use type to check any value. Every value in Python has a type."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse\n[1, 2, 3, 4, 5]\n['apple', 'banana', 'cherry']\n[1, 'hello', 3.14, True]\n<class 'list'>\n{'name': 'Bob', 'age': 30, 'city': 'NYC'}\n<class 'dict'>\nBob\n('red', 'green', 'blue')\n<class 'tuple'>\n<class 'int'>\n<class 'float'>\n<class 'str'>\n<class 'bool'>\n<class 'list'>",
+      "say": "Each value returns its class. Int, float, str, bool, and list."
+    },
+    {
+      "action": "type",
+      "file": "04_data_types.py",
+      "add": "\n# Cell 9: Type conversion\nx = int(3.9)\ny = float(5)\nz = str(100)\nprint(x, type(x))\nprint(y, type(y))\nprint(z, type(z))\n",
+      "say": "Convert types using int, float, and str functions. int(3.9) truncates to 3."
+    },
+    {
+      "action": "run",
+      "cmd": "python 04_data_types.py",
+      "output": "25\n<class 'int'>\n9.99\n<class 'float'>\nAlice\nHello\nThis is\na multi-line\nstring\nTrue\n<class 'bool'>\nTrue\nFalse\n[1, 2, 3, 4, 5]\n['apple', 'banana', 'cherry']\n[1, 'hello', 3.14, True]\n<class 'list'>\n{'name': 'Bob', 'age': 30, 'city': 'NYC'}\n<class 'dict'>\nBob\n('red', 'green', 'blue')\n<class 'tuple'>\n<class 'int'>\n<class 'float'>\n<class 'str'>\n<class 'bool'>\n<class 'list'>\n3 <class 'int'>\n5.0 <class 'float'>\n100 <class 'str'>",
+      "say": "3.9 becomes 3. 5 becomes 5.0. 100 becomes the string 100."
+    },
+    {
+      "action": "create",
+      "file": "05_operators.py",
+      "add": "# Cell 1: Addition and subtraction\na = 10\nb = 3\nprint(a + b)\nprint(a - b)\n",
+      "say": "Arithmetic operators. a is 10 and b is 3. Addition uses plus, subtraction uses minus."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7",
+      "say": "10 plus 3 is 13. 10 minus 3 is 7."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 2: Multiplication and division\nprint(a * b)\nprint(a / b)\n",
+      "say": "Multiplication uses star. Division uses slash."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335",
+      "say": "10 times 3 is 30. 10 divided by 3 gives a float result."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 3: Floor division and modulo\nprint(a // b)\nprint(a % b)\n",
+      "say": "Floor division uses double slash. Modulo uses percent."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1",
+      "say": "Floor division truncates to 3. Modulo returns remainder 1."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 4: Exponent\nprint(a ** b)\nprint(2 ** 10)\n",
+      "say": "Exponent uses double star. Raise a number to a power."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024",
+      "say": "10 to the power of 3 is 1000. 2 to the power of 10 is 1024."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 5: Comparison operators\nx = 5\nprint(x > 3)\nprint(x < 10)\nprint(x == 5)\nprint(x != 3)\nprint(x >= 5)\nprint(x <= 4)\n",
+      "say": "Comparison operators return True or False. x is 5. Greater, less, equal, not equal, greater or equal, less or equal."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse",
+      "say": "5 greater than 3 is True. 5 equal to 5 is True. 5 not equal to 3 is True."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 6: Logical operators\np = True\nq = False\nprint(p and q)\nprint(p or q)\nprint(not p)\nprint(not q)\n",
+      "say": "p is True and q is False. And needs both True. Or needs one True. Not flips the value."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nFalse\nTrue\nFalse\nTrue",
+      "say": "True and False is False. True or False is True. Not True is False. Not False is True."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 7: Assignment operators\nc = 10\nprint(c)\nc += 5\nprint(c)\nc -= 3\nprint(c)\nc *= 2\nprint(c)\nc /= 4\nprint(c)\n",
+      "say": "Assignment operators modify c. Plus equals adds 5. Minus equals subtracts 3. Star equals multiplies by 2. Slash equals divides by 4."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nFalse\nTrue\nFalse\nTrue\n10\n15\n12\n24\n6.0",
+      "say": "c starts at 10. Plus 5 makes 15. Minus 3 makes 12. Times 2 makes 24. Divided by 4 makes 6.0."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 8: Membership operators\nfruits = [\"apple\", \"banana\", \"cherry\"]\nprint(\"apple\" in fruits)\nprint(\"mango\" in fruits)\nprint(\"mango\" not in fruits)\n",
+      "say": "fruits is a list. In checks if a value exists in the list. Not in checks the opposite."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nFalse\nTrue\nFalse\nTrue\n10\n15\n12\n24\n6.0\nTrue\nFalse\nTrue",
+      "say": "apple is in fruits so True. mango is not in fruits so False. Not in flips it to True."
+    },
+    {
+      "action": "type",
+      "file": "05_operators.py",
+      "add": "\n# Cell 9: Identity operators\na_list = [1, 2, 3]\nb_list = [1, 2, 3]\nc_list = a_list\nprint(a_list is b_list)\nprint(a_list is c_list)\nprint(a_list == b_list)\n",
+      "say": "a_list and b_list have same values but different objects. c_list points to a_list."
+    },
+    {
+      "action": "run",
+      "cmd": "python 05_operators.py",
+      "output": "13\n7\n30\n3.3333333333333335\n3\n1\n1000\n1024\nTrue\nTrue\nTrue\nTrue\nTrue\nFalse\nFalse\nTrue\nFalse\nTrue\n10\n15\n12\n24\n6.0\nTrue\nFalse\nTrue\nFalse\nTrue\nTrue",
+      "say": "a_list is b_list is False because different objects. a_list is c_list is True because same object. Equal values return True."
+    }
+  ]
+}
