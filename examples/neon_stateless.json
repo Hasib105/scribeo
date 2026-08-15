@@ -1,0 +1,159 @@
+{
+  "title": "Stateless Architecture",
+  "files": {},
+  "active_file": "",
+  "voice": "en-US-AndrewNeural",
+  "intent": "theory",
+  "domain": "system_design",
+  "steps": [
+    {
+      "action": "diagram",
+      "say": "In a stateless design, the phone talks to a load balancer. The balancer spreads traffic across many identical servers. Any server can handle any request because nothing important is stored on the machine itself.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "STATELESS",
+        "nodes": [
+          {
+            "id": "phone",
+            "label": "",
+            "shape": "phone",
+            "color": "pink",
+            "x": 80,
+            "y": 140,
+            "w": 220,
+            "h": 440,
+            "scale": 1.15
+          },
+          {
+            "id": "lb",
+            "label": "LOAD BALANCER",
+            "shape": "load_balancer",
+            "color": "cyan",
+            "x": 420,
+            "y": 260,
+            "w": 280,
+            "h": 200,
+            "scale": 1.2
+          },
+          {
+            "id": "srv_teal",
+            "label": "",
+            "shape": "servers",
+            "color": "cyan",
+            "x": 820,
+            "y": 140,
+            "w": 320,
+            "h": 180,
+            "scale": 1.0,
+            "count": 2
+          },
+          {
+            "id": "srv_orange",
+            "label": "",
+            "shape": "servers",
+            "color": "orange",
+            "x": 820,
+            "y": 380,
+            "w": 320,
+            "h": 180,
+            "scale": 1.0,
+            "count": 2
+          }
+        ],
+        "edges": [],
+        "annotations": []
+      }
+    },
+    {
+      "action": "diagram",
+      "say": "Here is the whole request path. The phone asks DNS for photoapp.com, then hits the load balancer, a healthy server, and finally the database. The answer travels all the way back to the phone.",
+      "reveal": "progressive",
+      "diagram": {
+        "style": "manim",
+        "title": "THE WHOLE REQUEST PATH",
+        "nodes": [
+          {
+            "id": "phone",
+            "label": "",
+            "shape": "phone",
+            "color": "pink",
+            "x": 40,
+            "y": 220,
+            "w": 160,
+            "h": 320,
+            "scale": 0.9,
+            "with_feed": false
+          },
+          {
+            "id": "dns",
+            "label": "1. DNS",
+            "shape": "dns",
+            "color": "orange",
+            "x": 200,
+            "y": 80,
+            "w": 140,
+            "h": 140,
+            "scale": 0.9
+          },
+          {
+            "id": "lb",
+            "label": "LOAD BALANCER",
+            "shape": "load_balancer",
+            "color": "cyan",
+            "x": 380,
+            "y": 260,
+            "w": 240,
+            "h": 180,
+            "scale": 1.0
+          },
+          {
+            "id": "srv",
+            "label": "HEALTHY SERVER",
+            "shape": "server",
+            "color": "cyan",
+            "x": 700,
+            "y": 260,
+            "w": 180,
+            "h": 160,
+            "scale": 1.1
+          },
+          {
+            "id": "db",
+            "label": "DATABASE",
+            "shape": "database",
+            "color": "orange",
+            "x": 980,
+            "y": 240,
+            "w": 180,
+            "h": 200,
+            "scale": 1.1
+          }
+        ],
+        "edges": [
+          {"from": "phone", "to": "dns", "color": "orange", "width": 3},
+          {"from": "phone", "to": "lb", "color": "orange", "width": 4},
+          {"from": "lb", "to": "srv", "color": "orange", "width": 4},
+          {"from": "srv", "to": "db", "color": "orange", "width": 4}
+        ],
+        "annotations": [
+          {"text": "ANSWER TRAVELS BACK", "x": 420, "y": 560, "color": "cyan", "size": 26}
+        ]
+      }
+    },
+    {
+      "action": "slide",
+      "say": "Stateless servers plus a load balancer make it easy to add more machines when traffic grows.",
+      "reveal": "all",
+      "slide": {
+        "title": "Takeaway",
+        "bullets": [
+          "Client → load balancer → any healthy server",
+          "No session sticky state on the box",
+          "Scale out by adding identical servers"
+        ],
+        "highlight": ""
+      }
+    }
+  ]
+}

@@ -1,175 +1,1563 @@
 import asyncio
 import json
+import mimetypes
 import os
+import re
+import struct
 import textwrap
 from functools import lru_cache
 
 import edge_tts
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from moviepy import (
     VideoClip,
+    AudioClip,
     AudioFileClip,
     concatenate_videoclips,
     concatenate_audioclips,
 )
+from pygments.lexers import get_lexer_by_name, guess_lexer_for_filename
+from pygments.token import Token
+from pygments.util import ClassNotFound
+
+import code_runner
+import script_model as sm
+from canvas import (
+    WIDTH, HEIGHT, load_font, load_mono_font,
+    BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
+    parts_rebuild_formula,
+)
 
 
-WIDTH, HEIGHT = 1280, 720
 FPS = 15
 DEFAULT_VOICE = "en-US-AndrewNeural"
+# Edge TTS prosody — tune for a more natural, less robotic delivery.
+# Negative rate = slower narration (tutorial pace). "-10%" is mild.
+TTS_RATE = "-10%"
+# Pitch shift: slight negative Hz gives a calmer, less flat tone.
+# "+0Hz" is default; try "-5Hz" to "-10Hz" for warmth.
+TTS_PITCH = "-5Hz"
+# Volume boost/dip in dB: "+0%" is default. Keep subtle.
+TTS_VOLUME = "+0%"
+MAX_DURATION = 1800  # 30 minutes in seconds
+# IDE monospace sizes (large → small as more lines fill the file).
+CODE_FONT_LARGE = 30
+CODE_FONT_MID = 26
+CODE_FONT_SMALL = 22
+TERM_FONT_SIZE = 24
+UI_FONT_TITLE = 26
+UI_FONT_SMALL = 20
+UI_FONT_TINY = 16
+
+# Real execution of `run` steps (see code_runner.py). On by default: fabricated
+# terminal output was the #1 reported quality bug. The static AST gate in
+# code_runner refuses anything unsafe and falls back to the scripted `output`.
+# Set SYNC_VIDEO_EXECUTE=0 to disable, or pass --no-execute on the CLI.
+EXECUTE_RUN_STEPS = os.environ.get("SYNC_VIDEO_EXECUTE", "1") != "0"
+_EXECUTE_BANNER_SHOWN = False
 
 
-def load_font(size):
-    candidates = [
-        "C:/Windows/Fonts/consola.ttf",
-        "C:/Windows/Fonts/arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, size)
-            except Exception:
-                pass
-    return ImageFont.load_default()
+def _show_execute_banner():
+    global _EXECUTE_BANNER_SHOWN
+    if _EXECUTE_BANNER_SHOWN or not EXECUTE_RUN_STEPS:
+        return
+    _EXECUTE_BANNER_SHOWN = True
+    print(
+        "[run] executing typed Python for real to ground terminal output "
+        "(code_runner.py: no shell, command allowlist, AST safety gate, "
+        "scrubbed env, 10s timeout). Set SYNC_VIDEO_EXECUTE=0 to use scripted "
+        "output instead."
+    )
+
+# IDE layout — Jupyter notebook cells only (no file sidebar).
+# Full-width cell page: thin top bar, then In[]/Out[] stack.
+SIDEBAR_W = 0
+HEADER_H = 44
+TOOLBAR_H = 0
+# Notebook content margins / cell chrome
+NB_PAD = 36
+PROMPT_COL_W = 96          # "In [12]:" gutter next to the cell
+CELL_PAD_X = 18
+CELL_PAD_Y = 14
+CELL_RADIUS = 10
+CELL_BORDER = (58, 64, 62)
+CELL_FILL = (34, 38, 37)
+CELL_SELECTED = (214, 153, 107)  # left accent bar (active input cell)
+OUT_FILL = (30, 34, 33)
+OUT_BORDER = (48, 52, 50)
+# Output cell height when present (notebook Out[] under the code cell)
+OUTPUT_CELL_H = 240
+MINIMAP_W = 0
+# Legacy aliases used by older helpers / tests that still mention TAB_H etc.
+TAB_H = 0
+BREADCRUMB_H = 0
+TERMINAL_HEADER_H = 0
+TERMINAL_H = OUTPUT_CELL_H
+EDITOR_TOP = HEADER_H
+EDITOR_BOTTOM = HEIGHT - OUTPUT_CELL_H
+
+# View-mode actions — all render through Manim (manim_engine for diagram,
+# manim_views for the rest) so every explanation shot shares one visual
+# language. "slide" restores the action deleted in commit 1971102.
+VIEW_ACTIONS = {"diagram", "math", "whiteboard", "listing", "slide"}
 
 
-def wrap_code(code, width=92):
+def wrap_code_rows(code, width=72):
+    """Like wrap_code, but each display row remembers its TRUE 1-based source
+    line number and whether it's a wrapped continuation.
+
+    The old wrap_code flattened everything, so the gutter showed display-row
+    numbers, not source lines — and a `focus` range (source line numbers)
+    had no way to map onto the visible rows. Returns a list of
+    (source_lineno, text, is_continuation) tuples.
+    """
     code = code.expandtabs(4)
-    lines = []
-    for raw_line in code.splitlines():
+    rows = []
+    for lineno, raw_line in enumerate(code.splitlines() or [""], start=1):
         if raw_line.strip() == "":
-            lines.append("")
+            rows.append((lineno, "", False))
             continue
-        wrapped = textwrap.wrap(raw_line, width=width, drop_whitespace=False)
-        lines.extend(wrapped if wrapped else [""])
+        wrapped = textwrap.wrap(
+            raw_line, width=width, subsequent_indent="  ", drop_whitespace=False,
+        ) or [""]
+        for j, frag in enumerate(wrapped):
+            rows.append((lineno, frag, j > 0))
+    return rows
+
+
+# Token colors — warm charcoal IDE (matches canvas.py theme).
+# Keywords peach, numbers mauve, operators gold, identifiers cream.
+PURPLE = (184, 144, 160)
+
+_TOKEN_COLORS = {
+    Token.Keyword: ORANGE,
+    Token.Keyword.Constant: ORANGE,
+    Token.Keyword.Namespace: ORANGE,
+    Token.Name.Function: TEXT,
+    Token.Name.Class: YELLOW,
+    Token.Name.Builtin: GREEN,
+    Token.Name.Builtin.Pseudo: ORANGE,
+    Token.Name.Decorator: YELLOW,
+    Token.Name.Exception: ORANGE,
+    Token.Literal.String: GREEN,
+    Token.Literal.Number: PURPLE,
+    Token.Comment: MUTED,
+    Token.Operator: YELLOW,
+    Token.Punctuation: TEXT,
+}
+
+
+def _color_for_token(tok_type):
+    while tok_type is not None:
+        if tok_type in _TOKEN_COLORS:
+            return _TOKEN_COLORS[tok_type]
+        tok_type = tok_type.parent
+    return TEXT
+
+
+@lru_cache(maxsize=64)
+def _get_lexer(filename, lang):
+    if lang:
+        try:
+            return get_lexer_by_name(lang)
+        except ClassNotFound:
+            pass
+    try:
+        return guess_lexer_for_filename(filename or "file.py", "")
+    except ClassNotFound:
+        return get_lexer_by_name("python")
+
+
+@lru_cache(maxsize=256)
+def highlight_source(code, filename="file.py", lang=""):
+    """Tokenize `code` and return {source_lineno: [(text, rgb), ...]}.
+
+    Only the first (unwrapped) display row of a source line uses this — a
+    wrapped continuation fragment renders in the plain text color, which
+    keeps the wrap-boundary case simple without splitting color spans.
+
+    Line numbers match ``str.splitlines()``. Lexers (Pygments) drop leading
+    newlines from the token stream; without the offset below, gutter rows and
+    highlight spans go out of sync and each source line is painted twice.
+    """
+    code = code or ""
+    leading_nl = 0
+    while leading_nl < len(code) and code[leading_nl] == "\n":
+        leading_nl += 1
+    body = code[leading_nl:]
+
+    lexer = _get_lexer(filename, lang)
+    lines: dict[int, list] = {}
+    lineno = 1
+    current: list = []
+    try:
+        tokens = list(lexer.get_tokens(body))
+    except Exception:
+        return {}
+    for tok_type, value in tokens:
+        parts = value.split("\n")
+        for i, part in enumerate(parts):
+            if part:
+                current.append((part, _color_for_token(tok_type)))
+            if i < len(parts) - 1:
+                lines[lineno] = current
+                lineno += 1
+                current = []
+    if current:
+        lines[lineno] = current
+    if leading_nl:
+        lines = {n + leading_nl: spans for n, spans in lines.items()}
     return lines
 
 
-def render_code_image(meta, code):
-    bg = (17, 17, 26)
-    panel = (30, 30, 46)
-    text_color = (217, 224, 238)
-    line_no_color = (108, 112, 134)
-    accent = (137, 180, 250)
+# ---------------------------------------------------------------------------
+# Adaptive font tiering + dynamic wrap width — a framework file opened (not
+# typed) can be hundreds of lines with long real-world import/type-hint
+# lines; the old fixed 20px font / 72-char wrap was sized for hand-typed
+# snippets only. Both are pure functions of state already in the cache key
+# (file line count, geometry constants), so frame_from_state's JSON cache key
+# needs no new fields.
+# ---------------------------------------------------------------------------
+
+def _code_font_size(line_count):
+    if line_count <= 40:
+        return CODE_FONT_LARGE
+    if line_count <= 90:
+        return CODE_FONT_MID
+    return CODE_FONT_SMALL
+
+
+def _nb_content_x0():
+    """Left edge of the notebook body (right of sidebar)."""
+    return SIDEBAR_W + NB_PAD
+
+
+def _nb_content_x1():
+    return WIDTH - NB_PAD
+
+
+def _cell_inner_x0():
+    """First column of code text inside the active input cell."""
+    return _nb_content_x0() + PROMPT_COL_W + CELL_PAD_X
+
+
+def _editor_text_x0(code_font):
+    # Kept for callers; Jupyter cells use line numbers inside the cell.
+    gutter_w = code_font.getlength("000") + 10
+    return _cell_inner_x0() + int(gutter_w) + 8
+
+
+def _editor_wrap_chars(code_font):
+    text_x0 = _editor_text_x0(code_font)
+    text_x1 = _nb_content_x1() - CELL_PAD_X - 8
+    col = code_font.getlength("0") if hasattr(code_font, "getlength") else 11.0
+    return max(20, int((text_x1 - text_x0) / col))
+
+
+def _terminal_wrap_cols(term_font):
+    avail = _nb_content_x1() - _cell_inner_x0() - CELL_PAD_X
+    col = term_font.getlength("0") if hasattr(term_font, "getlength") else 11.0
+    return max(20, int(avail / col))
+
+
+def _rounded_rect(draw, xy, *, fill=None, outline=None, width=1, radius=CELL_RADIUS):
+    try:
+        draw.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
+    except Exception:
+        draw.rectangle(xy, fill=fill, outline=outline, width=width)
+
+
+def _exec_count(terminal_lines) -> int | None:
+    """Jupyter-style execution count from `$ cmd` lines currently on screen."""
+    n = sum(1 for ln in (terminal_lines or []) if str(ln).startswith("$"))
+    return n if n > 0 else None
+
+
+def _notebook_output_lines(terminal_lines):
+    """Drop shell prompts — notebook Out[] shows interpreter text only."""
+    out = []
+    for ln in terminal_lines or []:
+        s = str(ln)
+        if s.startswith("$"):
+            continue
+        out.append(s)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Folder tree sidebar — `files` is a plain dict, and dict insertion order is
+# preserved, so it already encodes "the order these files were introduced in
+# the tutorial." The tree keeps that order rather than alphabetizing, so a
+# nested path renders as a real tree (folder rows + indentation) instead of
+# a literal "app/models.py" string in a flat list.
+# ---------------------------------------------------------------------------
+
+_EXT_COLORS = {
+    ".py": ACCENT,
+    ".js": YELLOW, ".jsx": YELLOW, ".ts": YELLOW, ".tsx": YELLOW,
+    ".json": ORANGE,
+    ".md": MUTED,
+    ".html": ORANGE,
+    ".css": PURPLE,
+    ".txt": MUTED,
+    ".yml": ORANGE, ".yaml": ORANGE,
+}
+
+
+def _ext_color(path):
+    _, ext = os.path.splitext(path)
+    return _EXT_COLORS.get(ext.lower(), GREEN)
+
+
+def _build_file_tree(files):
+    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row
+    the first time a directory is seen, one 'file' row per leaf."""
+    rows = []
+    seen_dirs = set()
+    for path in files:
+        parts = path.split("/")
+        for depth, part in enumerate(parts[:-1]):
+            dir_path = "/".join(parts[:depth + 1])
+            if dir_path not in seen_dirs:
+                seen_dirs.add(dir_path)
+                rows.append((depth, "dir", part, dir_path))
+        rows.append((len(parts) - 1, "file", parts[-1], path))
+    return rows
+
+
+def _draw_folder_glyph(draw, x, y, color):
+    draw.rectangle([(x, y + 3), (x + 12, y + 11)], outline=color, width=1)
+    draw.rectangle([(x, y), (x + 6, y + 4)], outline=color, width=1)
+
+
+def _draw_file_dot(draw, x, y, color):
+    draw.ellipse([(x, y + 4), (x + 6, y + 10)], fill=color)
+
+
+def _centered_window(n_items, active_idx, max_visible):
+    """Slice bounds covering up to `max_visible` items centered on
+    `active_idx`, clamped to [0, n_items] — shared by the sidebar tree and
+    the editor's line-window scrolling so the two don't reimplement the
+    same centering math twice."""
+    if n_items <= max_visible:
+        return 0, n_items
+    active_idx = max(0, min(active_idx, n_items - 1))
+    first = max(0, min(active_idx - max_visible // 2, n_items - max_visible))
+    return first, first + max_visible
+
+
+# ---------------------------------------------------------------------------
+# Scope chain (enclosing class/def) — a lightweight indentation scan, not a
+# real parser (typed-so-far code may not even parse). Feeds both the
+# breadcrumb bar and the fold markers so there's one implementation of
+# "what scope is this line inside" instead of two.
+# ---------------------------------------------------------------------------
+
+_SCOPE_RE = re.compile(r"^(\s*)(class|def)\s+([A-Za-z_]\w*)")
+
+
+@lru_cache(maxsize=256)
+def _scope_chain(source, lineno):
+    """Enclosing class/def headers above `lineno` (1-based), innermost last."""
+    lines = source.splitlines()
+    stack = []  # (indent, label)
+    for i in range(min(lineno, len(lines))):
+        m = _SCOPE_RE.match(lines[i])
+        if not m:
+            continue
+        indent = len(m.group(1))
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        stack.append((indent, f"{m.group(2)} {m.group(3)}"))
+    return tuple(label for _, label in stack)
+
+
+def coerce_view_fields(step):
+    """Fix common LLM schema drift for diagram/math/whiteboard/slide/listing.
+
+    Thin wrapper over script_model.coerce_view_fields — the single canonical
+    implementation shared with validate_script.py and gen_script.py, so the
+    renderer and the validator can never silently diverge on what counts as
+    valid step data (they used to: this function and gen_script.py's copy had
+    already drifted apart before this refactor).
+    """
+    sm.coerce_view_fields(step)
+    if isinstance(step.get("math"), dict):
+        m = step["math"]
+        if m.get("parts") and m.get("formula") and not parts_rebuild_formula(m["parts"], m["formula"]):
+            m["parts"] = []
+    return step
+
+
+HANDLED_ACTIONS = {"type", "open", "create", "run", "switch_scene"} | VIEW_ACTIONS
+
+
+def normalize_script(data):
+    """Accept legacy, new multi-file, view-mode, and multi-scene scripts."""
+    steps = data.get("steps", [])
+    view_only = bool(steps) and all(
+        s.get("action") in VIEW_ACTIONS for s in steps
+    )
+
+    for i, step in enumerate(steps):
+        action = step.get("action", "type")
+        if action not in HANDLED_ACTIONS:
+            raise ValueError(
+                f"step {i}: unknown action {action!r} has no renderer and would "
+                f"silently fall back to a blank 'type' clip. Known actions: "
+                f"{sorted(HANDLED_ACTIONS)}. Fix or remove this step."
+            )
+
+    if "files" not in data or data["files"] is None:
+        data["files"] = {}
+
+    if not data["files"] and not view_only:
+        file_name = data.get("file") or data.get("active_file") or "main.py"
+        data["files"] = {file_name: data.get("initial_code", "")}
+        data["active_file"] = file_name
+
+    if data.get("files") and data.get("active_file") not in data["files"]:
+        data["active_file"] = next(iter(data["files"]))
+    elif not data.get("active_file"):
+        data["active_file"] = next(iter(data["files"]), "")
+
+    for step in data.get("steps", []):
+        step.setdefault("action", "type")
+        step.setdefault("file", "")
+        step.setdefault("add", "")
+        step.setdefault("cmd", "")
+        step.setdefault("output", "")
+        step.setdefault("reveal", "progressive")
+        coerce_view_fields(step)
+        if step["action"] in ("type", "create") and step["add"] and not step["add"].endswith("\n"):
+            step["add"] += "\n"
+        if step["action"] in ("type", "open", "create") and not step["file"]:
+            step["file"] = data.get("active_file") or ""
+    return data
+
+
+# ============================================================================
+# IDE Renderer
+# ============================================================================
+
+def _line_count(text):
+    if not text:
+        return 0
+    return text.count("\n") + (0 if text.endswith("\n") else 1)
+
+
+def _dim(color, t=0.45):
+    """Blend a color toward BG — used to dim code outside the focus range."""
+    return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG))
+
+
+def _truncate_left(text, font, max_px, ellipsis="..."):
+    """Truncate from the left (keep the tail) so a long breadcrumb reads as
+    '...class Order > save' instead of losing the innermost, most relevant
+    scope to a right-side cutoff."""
+    if font.getlength(text) <= max_px:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if font.getlength(ellipsis + text[len(text) - mid:]) <= max_px:
+            hi = mid
+        else:
+            lo = mid + 1
+    return ellipsis + text[len(text) - lo:] if lo > 0 else ellipsis
+
+
+def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
+    """Render every open file (`files` dict insertion order) as a tab pill,
+    windowing around the active tab (by summed pixel width, not a fixed
+    count — tab labels vary a lot in length) when they don't all fit."""
+    if not open_files:
+        return
+    pad = 18
+    widths = [int(font.getlength(f)) + pad * 2 for f in open_files]
+    active_i = open_files.index(active_file) if active_file in open_files else 0
+
+    first, last = 0, len(open_files)
+    if sum(widths) > width_avail and len(open_files) > 1:
+        first = last = active_i
+        used = widths[active_i]
+        last += 1
+        grew = True
+        while grew:
+            grew = False
+            if last < len(open_files) and used + widths[last] <= width_avail - 70:
+                used += widths[last]
+                last += 1
+                grew = True
+            if first > 0 and used + widths[first - 1] <= width_avail - 70:
+                first -= 1
+                used += widths[first]
+                grew = True
+
+    x = x0
+    if first > 0:
+        label = f"+{first}"
+        draw.text((x + pad, y0 + h // 2 - 9), label, fill=muted, font=font)
+        x += int(font.getlength(label)) + pad * 2
+
+    for i in range(first, last):
+        name = open_files[i]
+        w = widths[i]
+        is_active = i == active_i
+        if is_active:
+            draw.rectangle([(x, y0), (x + w, y0 + h)], fill=active_row)
+            draw.rectangle([(x, y0), (x + w, y0 + 3)], fill=accent)
+        draw.text((x + pad, y0 + h // 2 - 9), name, fill=(accent if is_active else muted), font=font)
+        draw.line([(x + w, y0 + 6), (x + w, y0 + h - 6)], fill=panel, width=1)
+        x += w
+
+    if last < len(open_files):
+        label = f"+{len(open_files) - last}"
+        draw.text((x + pad, y0 + h // 2 - 9), label, fill=muted, font=font)
+
+
+def _run_button_width(font):
+    """Shared by the tab strip (to reserve space) and the button itself
+    (to draw in that reserved space) so the two can never drift apart."""
+    pad_x = 16
+    tri_w = 11
+    return pad_x * 2 + tri_w + 8 + int(font.getlength("Run"))
+
+
+def _draw_run_button(draw, x1, y0, h, font, green, pressed):
+    """Jupyter-style Run control (tool bar, top-right of notebook)."""
+    pad_x = 16
+    tri_w, tri_h = 11, 14
+    btn_w = _run_button_width(font)
+    x0 = x1 - btn_w
+    cy = y0 + h // 2
+    fg = green
+    if pressed:
+        _rounded_rect(
+            draw, [(x0 + 2, y0 + 6), (x1 - 2, y0 + h - 6)],
+            fill=green, radius=6,
+        )
+        fg = (10, 10, 18)
+    else:
+        _rounded_rect(
+            draw, [(x0 + 2, y0 + 6), (x1 - 2, y0 + h - 6)],
+            outline=green, width=1, radius=6,
+        )
+    cx = x0 + pad_x
+    draw.polygon([(cx, cy - tri_h // 2), (cx, cy + tri_h // 2), (cx + tri_w, cy)], fill=fg)
+    draw.text((cx + tri_w + 8, cy - 9), "Run", fill=fg, font=font)
+
+
+TERM_COLS = 93
+TERM_ROWS_DEFAULT = 8
+CELL_GAP = 18          # vertical space between stacked notebook cells
+MAX_OUT_LINES = 10     # cap Out[] height so one noisy cell can't eat the frame
+MAX_CODE_LINES = 22    # tall cells scroll internally rather than blowing the layout
+
+
+def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
+    """Hard-wrap terminal lines (continuation indented) and truncate with an
+    explicit marker instead of silently clipping off the right edge / top.
+
+    Returns a list of (text, is_cmd) tuples, already limited to max_rows.
+    """
+    out = []
+    for line in lines:
+        is_cmd = str(line).startswith("$")
+        wrapped = textwrap.wrap(
+            str(line), width=width, subsequent_indent="  ",
+            drop_whitespace=False, break_long_words=True, break_on_hyphens=False,
+        ) or [""]
+        out.extend((w, is_cmd) for w in wrapped)
+    if len(out) > max_rows:
+        keep_head = out[:1]
+        keep_tail = out[-(max_rows - 2):]
+        omitted = len(out) - len(keep_head) - len(keep_tail)
+        marker = (f"… {omitted} more line(s) …", False)
+        out = keep_head + [marker] + keep_tail
+    return out
+
+
+def _output_delta(prev_full: str, new_full: str) -> str:
+    """Lines that appeared since the previous full program run.
+
+    Tutorials re-run the whole file each time, so new prints typically append
+    after the old stdout. That delta becomes this cell's Out[] so each problem
+    stays visually separate.
+    """
+    prev_lines = (prev_full or "").splitlines()
+    new_lines = (new_full or "").splitlines()
+    if prev_lines and new_lines[: len(prev_lines)] == prev_lines:
+        return "\n".join(new_lines[len(prev_lines) :])
+    return "\n".join(new_lines)
+
+
+def _legacy_cells(files, active_file, terminal_lines, cursor=""):
+    """Single-cell fallback for callers that still pass terminal_lines only."""
+    source = files.get(active_file, "")
+    out_lines = _notebook_output_lines(terminal_lines)
+    has_run = bool(out_lines) or any(str(l).startswith("$") for l in (terminal_lines or []))
+    return [{
+        "code": source,
+        "output": "\n".join(out_lines) if has_run else None,
+        "n": _exec_count(terminal_lines),
+        "active": not has_run,
+        "cursor": cursor or "",
+    }]
+
+
+def _cell_code_rows(code, cursor, wrap_w):
+    text = (code or "") + (cursor or "")
+    return wrap_code_rows(text, width=wrap_w) or [(1, "", False)]
+
+
+def _cell_heights(cells, code_font, term_font, wrap_w, line_h, term_line_h):
+    """Pixel height for each cell block (In box + optional Out box + gap)."""
+    heights = []
+    for cell in cells:
+        rows = _cell_code_rows(cell.get("code", ""), cell.get("cursor", ""), wrap_w)
+        n_code = min(MAX_CODE_LINES, max(1, len(rows)))
+        h_in = CELL_PAD_Y * 2 + n_code * line_h
+
+        h_out = 0
+        if cell.get("output") is not None:
+            raw = (cell.get("output") or "").splitlines() or [""]
+            wrapped = wrap_terminal_lines(
+                raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+            )
+            n_out = max(1, len(wrapped))
+            h_out = 10 + CELL_PAD_Y * 2 + n_out * term_line_h
+        heights.append(h_in + h_out + CELL_GAP)
+    return heights
+
+
+def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
+                      active=False, text_color=TEXT, muted=MUTED, accent=ACCENT):
+    """Draw syntax-highlighted code; box height is sized by the caller."""
+    x0, y0, x1, y1 = box
+    wrap_w = _editor_wrap_chars(code_font)
+    rows = _cell_code_rows(code, cursor, wrap_w)
+    max_lines = max(1, (y1 - y0 - CELL_PAD_Y * 2) // line_h)
+    first = max(0, len(rows) - max_lines)
+    visible = rows[first: first + max_lines]
+
+    source = code or ""
+    if cursor:
+        split_idx = source.rfind("\n") + 1
+        spans_by_line = highlight_source(source[:split_idx], "cell.py")
+    else:
+        spans_by_line = highlight_source(source, "cell.py")
+
+    col_advance = code_font.getlength("0") if hasattr(code_font, "getlength") else 11.0
+    gutter_w = int(code_font.getlength("000") + 10)
+    text_x0 = x0 + CELL_PAD_X + gutter_w + 8
+    y = y0 + CELL_PAD_Y
+
+    if first > 0 and visible:
+        draw.text((text_x0, y), f"… {first} more …", fill=muted, font=code_font)
+        y += line_h
+        if len(visible) > 1:
+            visible = visible[1:]
+
+    for lineno, text, is_cont in visible:
+        gutter_color = accent if active else muted
+        gutter_text = f"{lineno:>3}" if not is_cont else "  ·"
+        draw.text((x0 + CELL_PAD_X, y), gutter_text, fill=gutter_color, font=code_font)
+        if not is_cont and lineno in spans_by_line:
+            x = text_x0
+            for frag, color in spans_by_line[lineno]:
+                draw.text((x, y), frag, fill=color, font=code_font)
+                x += code_font.getlength(frag) if hasattr(code_font, "getlength") else len(frag) * col_advance
+        else:
+            draw.text((text_x0, y), text if text else " ", fill=text_color, font=code_font)
+        y += line_h
+
+
+def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
+                     focus=None, run_pressed=False, cells=None):
+    """Jupyter cell page only: stacked In[]/Out[] shrink-wrapped to content.
+
+    No file tree / left chrome — full width is the notebook. No (running…)
+    stall: Out[] is shown as soon as the run result is known.
+    """
+    bg = BG
+    panel = PANEL
+    text_color = TEXT
+    muted = MUTED
+    accent = ACCENT
+    green = GREEN
+
+    if cells is None:
+        cells = _legacy_cells(files, active_file, terminal_lines or [], cursor)
+    else:
+        cells = [dict(c) for c in cells]
+        for c in cells:
+            if c.get("active") and cursor and not c.get("cursor"):
+                c["cursor"] = cursor
 
     img = Image.new("RGB", (WIDTH, HEIGHT), bg)
     draw = ImageDraw.Draw(img)
 
-    title_font = load_font(26)
-    code_font = load_font(22)
+    title_font = load_font(UI_FONT_TITLE)
+    small_font = load_font(UI_FONT_SMALL)
+    tiny_font = load_font(UI_FONT_TINY)
 
-    title = meta.get("title", "AI Tutorial")
-    file_name = meta.get("file", "main.py")
+    biggest = max((_line_count(c.get("code", "")) for c in cells), default=1)
+    code_font_size = _code_font_size(biggest)
+    code_font = load_mono_font(code_font_size)
+    line_h = int(code_font_size * 1.45)
+    term_font = load_mono_font(TERM_FONT_SIZE)
+    term_line_h = int(TERM_FONT_SIZE * 1.35)
+    wrap_w = _editor_wrap_chars(code_font)
 
-    draw.rectangle([(0, 0), (WIDTH, 55)], fill=panel)
-    draw.text((20, 14), f"● ● ●   {file_name}", fill=accent, font=title_font)
-    draw.text((WIDTH - 420, 14), title, fill=line_no_color, font=title_font)
+    body_top = EDITOR_TOP
+    body_bottom = HEIGHT - NB_PAD
 
-    y = 80
-    line_no = 1
-    wrapped_lines = wrap_code(code) or [""]
+    # Thin header only (no sidebar / toolbar clutter)
+    draw.rectangle([(0, 0), (WIDTH, HEADER_H)], fill=panel)
+    draw.text((NB_PAD, 10), "● ● ●", fill=accent, font=title_font)
+    label = title or (active_file or "notebook").rsplit(".", 1)[0]
+    draw.text((NB_PAD + 90, 10), label, fill=text_color, font=title_font)
+    if run_pressed:
+        # Brief highlight on the Run control when a run step starts — no delay
+        # before output; pressed is visual only for a few frames.
+        _draw_run_button(draw, WIDTH - 12, 0, HEADER_H, small_font, green, pressed=True)
+    else:
+        _draw_run_button(draw, WIDTH - 12, 0, HEADER_H, small_font, green, pressed=False)
 
-    for line in wrapped_lines:
-        if y > HEIGHT - 50:
-            draw.text((70, y), "...", fill=text_color, font=code_font)
+    # Full-width notebook body
+    draw.rectangle([(0, body_top), (WIDTH, HEIGHT)], fill=bg)
+
+    prompt_x = _nb_content_x0()
+    code_box_x0 = prompt_x + PROMPT_COL_W
+    cell_x1 = _nb_content_x1()
+    avail_top = body_top + NB_PAD // 2
+    avail_bottom = body_bottom
+    avail_h = avail_bottom - avail_top
+
+    heights = _cell_heights(cells, code_font, term_font, wrap_w, line_h, term_line_h)
+    total_h = sum(heights) if heights else 0
+    scroll = max(0, total_h - avail_h)
+    y = avail_top - scroll
+
+    for idx, cell in enumerate(cells):
+        h_block = heights[idx]
+        cell_top = y
+        if cell_top + h_block < avail_top:
+            y += h_block
+            continue
+        if cell_top > avail_bottom:
             break
-        draw.text((20, y), f"{line_no:02d}", fill=line_no_color, font=code_font)
-        draw.text((70, y), line if line else " ", fill=text_color, font=code_font)
-        y += 30
-        line_no += 1
+
+        code = cell.get("code") or ""
+        cursor_c = cell.get("cursor") or ""
+        n = cell.get("n")
+        is_active = bool(cell.get("active")) or idx == len(cells) - 1
+
+        rows = _cell_code_rows(code, cursor_c, wrap_w)
+        n_code = min(MAX_CODE_LINES, max(1, len(rows)))
+        h_in = CELL_PAD_Y * 2 + n_code * line_h
+
+        if n:
+            in_label = f"In [{n}]:"
+        else:
+            in_label = "In [ ]:"
+
+        box_y0 = cell_top
+        box_y1 = cell_top + h_in
+        if box_y1 > avail_top and box_y0 < avail_bottom:
+            draw.text((prompt_x, max(box_y0, avail_top) + 4), in_label,
+                      fill=accent if is_active else muted, font=small_font)
+            _rounded_rect(
+                draw, [(code_box_x0, box_y0), (cell_x1, box_y1)],
+                fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
+            )
+            if is_active:
+                draw.rectangle(
+                    [(code_box_x0, box_y0 + 4), (code_box_x0 + 4, box_y1 - 4)],
+                    fill=CELL_SELECTED,
+                )
+            _draw_code_in_cell(
+                draw, code, cursor_c,
+                (code_box_x0, box_y0, cell_x1, box_y1),
+                code_font, line_h, active=is_active,
+                text_color=text_color, muted=muted, accent=accent,
+            )
+
+        out_text = cell.get("output")
+        if out_text is not None:
+            raw = (out_text or "").splitlines() or [""]
+            wrapped = wrap_terminal_lines(
+                raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+            )
+            n_out = max(1, len(wrapped))
+            h_out = CELL_PAD_Y * 2 + n_out * term_line_h
+            out_y0 = box_y1 + 8
+            out_y1 = out_y0 + h_out
+            out_label = f"Out[{n}]:" if n else "Out[ ]:"
+            if out_y1 > avail_top and out_y0 < avail_bottom:
+                draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
+                _rounded_rect(
+                    draw, [(code_box_x0, out_y0), (cell_x1, out_y1)],
+                    fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
+                )
+                ty = out_y0 + CELL_PAD_Y
+                for text, _ in wrapped:
+                    if ty + term_line_h > avail_bottom:
+                        break
+                    if ty >= avail_top:
+                        draw.text((code_box_x0 + CELL_PAD_X, ty), text,
+                                  fill=text_color, font=term_font)
+                    ty += term_line_h
+
+        y += h_block
+
+    if scroll > 0:
+        draw.rectangle([(0, body_top), (WIDTH, body_top + 18)], fill=bg)
+        draw.text((code_box_x0, body_top + 2), "… earlier cells above …",
+                  fill=muted, font=tiny_font)
 
     return img
 
 
-# ponytail: cache rendered frames by exact code string. Held/repeated frames
-# (typing done, cursor off) hit the cache instead of re-drawing 1280x720 each frame.
-_META = {}
+def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
+                     focus=None, run_pressed=False, cells=None):
+    """Single JSON cache key covering every parameter."""
+    # Normalize types MoviePy/numpy sometimes inject (bool_, int64, …)
+    # so the JSON cache key always serializes cleanly.
+    if focus is not None:
+        focus = [int(focus[0]), int(focus[1])]
+    key = json.dumps(
+        {"title": title, "files": files, "active_file": active_file,
+         "terminal_lines": terminal_lines or [], "cursor": cursor, "focus": focus,
+         "run_pressed": bool(run_pressed), "cells": cells},
+        sort_keys=True, ensure_ascii=False,
+    )
+    return _render_ide_cached(key)
 
 
-@lru_cache(maxsize=None)
-def render_code_cached(code):
-    return np.array(render_code_image(_META, code))
+@lru_cache(maxsize=512)
+def _render_ide_cached(state_key):
+    state = json.loads(state_key)
+    focus = state["focus"]
+    return np.array(render_ide_image(
+        state["title"], state["files"], state["active_file"],
+        state.get("terminal_lines") or [], state.get("cursor") or "",
+        focus=tuple(focus) if focus else None,
+        run_pressed=state.get("run_pressed", False),
+        cells=state.get("cells"),
+    ))
+
+
+def snap_duration(seconds, fps=FPS):
+    """Snap a duration to a whole number of frames (reduces concat drift)."""
+    seconds = float(seconds or 0.5)
+    n_frames = max(1, int(round(seconds * fps)))
+    return n_frames / float(fps)
+
+
+def _silence_audio(duration, fps=44100):
+    """Stereo silent audio (matches tests/test_terminal_snapshot.py)."""
+    dur = max(1.0 / fps, float(duration or 0))
+    return AudioClip(lambda t: [0, 0], duration=dur, fps=fps)
+
+
+def _pad_video_to(video_clip, target):
+    """Hold the last frame so video fills `target` seconds."""
+    vdur = float(video_clip.duration or 0)
+    if vdur >= target - 1e-3:
+        return video_clip.with_duration(target).with_fps(FPS)
+    if vdur <= 1e-6:
+        # Empty / zero — solid last-ditch frame
+        frame = frame_from_state("", {"": ""}, "", [])
+        return VideoClip(lambda t, _f=frame: _f, duration=target).with_fps(FPS)
+    last = video_clip.get_frame(max(0.0, vdur - 1.0 / FPS))
+    pad = VideoClip(lambda t, _f=last: _f, duration=target - vdur).with_fps(FPS)
+    return concatenate_videoclips([video_clip, pad]).with_duration(target).with_fps(FPS)
+
+
+def sync_clip_to_audio(video_clip, audio_clip):
+    """Attach voice to the video clip and lock both to the same duration.
+
+    If the video wants to run longer than the TTS (slow typing), pad the
+    audio with silence. If the TTS is longer, pad the video by holding the
+    last frame. Per-step attachment avoids concat drift.
+    """
+    adur = float(audio_clip.duration or 0.5)
+    vdur = float(video_clip.duration or adur)
+    target = snap_duration(max(adur, vdur))
+
+    video = _pad_video_to(video_clip, target)
+
+    audio = audio_clip
+    try:
+        if adur > target + 1e-3:
+            try:
+                audio = audio_clip.subclipped(0, target)
+            except Exception:
+                audio = audio_clip.subclip(0, target)
+        elif adur < target - 1e-3:
+            audio = concatenate_audioclips([audio_clip, _silence_audio(target - adur)])
+    except Exception:
+        # If silence concat fails, fall back to audio-driven length
+        target = snap_duration(adur)
+        video = _pad_video_to(video_clip, target)
+        audio = audio_clip
+
+    return video.with_duration(target).with_fps(FPS).with_audio(audio)
+
+
+def _load_manim_clip_exact(out_mp4, dur):
+    """Load a rendered Manim mp4 and trim/pad it to exactly `dur` seconds so
+    concatenation stays frame-accurate regardless of Manim's own rounding."""
+    from moviepy import VideoFileClip, concatenate_videoclips
+    v = VideoFileClip(out_mp4)
+    if abs((v.duration or 0) - dur) > 0.08:
+        if (v.duration or 0) > dur:
+            v = v.subclipped(0, dur)
+        else:
+            last = v.get_frame(max(0, (v.duration or 0.1) - 0.04))
+            pad = VideoClip(lambda t, _f=last: _f, duration=dur - (v.duration or 0)).with_fps(FPS)
+            v = concatenate_videoclips([v, pad])
+    return v.with_fps(FPS)
+
+
+def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"):
+    """Render theory diagrams with Manim only (neon icon style)."""
+    dur = snap_duration(audio_clip.duration or 0.5)
+    if isinstance(diagram, list):
+        diagram = {"nodes": diagram, "edges": []}
+    elif isinstance(diagram, str):
+        raise SystemExit(
+            "Diagram must use Manim icon nodes (phone, load_balancer, server, …), "
+            "not Mermaid/Excalidraw strings."
+        )
+    elif not isinstance(diagram, dict):
+        diagram = {}
+
+    from manim_engine import (
+        manim_available, render_manim_diagram, resolve_diagram, _cache_key,
+    )
+
+    if not manim_available():
+        raise SystemExit("Manim is required for diagrams. Run: pip install manim")
+
+    resolved = resolve_diagram(diagram)
+    if not resolved:
+        raise SystemExit(
+            "Diagram needs nodes[] with Manim shapes "
+            "(phone, load_balancer, server, servers, database, redis, dns, table, …)."
+        )
+
+    dtitle = resolved.get("title") or title
+    key = _cache_key(resolved, dur, dtitle, FPS)
+    out_mp4 = os.path.join("assets", "manim", f"diagram_{key}.mp4")
+    os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+    ok = render_manim_diagram(
+        resolved, duration=dur, out_mp4=out_mp4, title=dtitle, fps=FPS,
+    )
+    if not ok or not os.path.exists(out_mp4):
+        raise SystemExit(f"Manim diagram render failed for: {dtitle}")
+    return _load_manim_clip_exact(out_mp4, dur)
+
+
+def make_manim_view_clip(kind, payload, audio_clip, title=""):
+    """listing / whiteboard / math / slide — all rendered through Manim
+    (manim_views.py) so they share the diagram views' visual language."""
+    dur = snap_duration(audio_clip.duration or 0.5)
+    from manim_views import render_manim_view, require_math_backend
+    from manim_engine import manim_available
+
+    if not manim_available():
+        raise SystemExit("Manim is required for theory views. Run: pip install manim")
+    if kind == "math":
+        require_math_backend("math view")
+
+    canonical_kind = "listing" if kind == "whiteboard" else kind
+    key = json.dumps(
+        {"kind": canonical_kind, "p": payload, "t": round(dur, 2), "title": title, "fps": FPS},
+        sort_keys=True, ensure_ascii=False,
+    )
+    import hashlib
+    key_hash = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
+    out_mp4 = os.path.join("assets", "manim", f"view_{canonical_kind}_{key_hash}.mp4")
+    os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
+    ok = render_manim_view(kind, payload or {}, dur, out_mp4, title=title, fps=FPS)
+    if not ok or not os.path.exists(out_mp4):
+        raise SystemExit(f"Manim {kind} render failed (title={title!r}).")
+    return _load_manim_clip_exact(out_mp4, dur)
+
+
+# ============================================================================
+# TTS
+# ============================================================================
+
+def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
+    """Generate TTS using Deepgram API. Returns file path."""
+    from deepgram import DeepgramClient
+
+    api_key = os.environ.get("DEEPGRAM_API_KEY")
+    if not api_key:
+        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
+
+    deepgram = DeepgramClient(api_key=api_key)
+    with open(out_path, "wb") as f:
+        for chunk in deepgram.speak.v1.audio.generate(text=text, model=model):
+            f.write(chunk)
+    return out_path
+
+
+def voice_ext(voice) -> str:
+    """Audio container for a given voice engine (.wav for Groq Orpheus)."""
+    return ".wav" if str(voice).startswith("groq:") else ".mp3"
 
 
 async def generate_voice(text, voice, out_path):
-    communicate = edge_tts.Communicate(text, voice)
+    """Groq Orpheus for `groq:<name>` voices, Gemini for Bangla, else edge_tts."""
+    if str(voice).startswith("groq:"):
+        orpheus_voice = voice.split(":", 1)[1] or "troy"
+        return generate_voice_groq(text, out_path, voice=orpheus_voice)
+    if voice == "bangla":
+        try:
+            return generate_voice_gemini(text, out_path, voice="Charon")
+        except Exception as e:
+            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
+            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
+            await communicate.save(out_path)
+            return out_path
+    communicate = edge_tts.Communicate(text, voice, rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
     await communicate.save(out_path)
+    return out_path
 
 
-def make_step_clip(base_code, add_code, audio_clip):
-    duration = audio_clip.duration or 0.5
+def generate_voice_groq(text, out_path, voice="troy"):
+    """Generate TTS using the Groq Orpheus API. Returns a wav file path."""
+    from groq import Groq
+
+    api_key = os.environ.get("GROQ_API_KEY")
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY not set in environment")
+
+    client = Groq(api_key=api_key)
+    response = client.audio.speech.create(
+        model="canopylabs/orpheus-v1-english",
+        voice=voice,
+        input=text,
+        response_format="wav",
+    )
+    response.write_to_file(out_path)
+    return out_path
+
+
+def generate_voice_gemini(text, out_path, voice="Charon"):
+    """Generate TTS using Gemini API. Returns wav file path."""
+    from google import genai
+    from google.genai import types
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY not set in environment")
+
+    client = genai.Client(api_key=api_key)
+    model = "gemini-3.1-flash-tts-preview"
+
+    contents = [
+        types.Content(
+            role="user",
+            parts=[types.Part.from_text(text=text)],
+        ),
+    ]
+    config = types.GenerateContentConfig(
+        temperature=1,
+        response_modalities=["audio"],
+        speech_config=types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice)
+            )
+        ),
+    )
+
+    all_audio = b''
+    for chunk in client.models.generate_content_stream(model=model, contents=contents, config=config):
+        if chunk.parts and chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
+            all_audio += chunk.parts[0].inline_data.data
+
+    if not all_audio:
+        raise RuntimeError("Gemini TTS returned no audio data")
+
+    sample_rate = 24000
+    bits_per_sample = 16
+    num_channels = 1
+    data_size = len(all_audio)
+    byte_rate = sample_rate * num_channels * bits_per_sample // 8
+    block_align = num_channels * bits_per_sample // 8
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF", 36 + data_size, b"WAVE", b"fmt ", 16, 1,
+        num_channels, sample_rate, byte_rate, block_align, bits_per_sample,
+        b"data", data_size,
+    )
+
+    with open(out_path, "wb") as f:
+        f.write(header + all_audio)
+    return out_path
+
+
+async def prefetch_all_voices(steps, voice, assets_dir="assets"):
+    """Generate every step's TTS in parallel (same files/quality as sequential)."""
+    os.makedirs(assets_dir, exist_ok=True)
+    sem = asyncio.Semaphore(8)  # cap concurrent Edge TTS connections
+
+    async def one(i, step):
+        path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+        say = (step.get("say") or "").strip() or " "
+        async with sem:
+            await generate_voice(say, voice, path)
+        return path
+
+    paths = await asyncio.gather(*[one(i, s) for i, s in enumerate(steps)])
+    print(f"Prefetched {len(paths)} voice clips in parallel.")
+    return list(paths)
+
+
+DEFAULT_DIAGRAM_TITLE = "Architecture"
+
+
+def prefetch_all_views(steps, durations=None):
+    """Warm Manim caches for every view-mode step (diagram/math/whiteboard/
+    listing/slide) using the EXACT audio durations main() already computed —
+    the old code estimated `len(say)/14.0` here but the real render keys on
+    the exact audio duration (rounded to 2 decimals), so the prefetched file
+    almost never matched its own cache key and every view re-rendered anyway.
+
+    Deliberately SERIAL, not a thread pool. Manim's `tempconfig` mutates
+    process-global config; verified experimentally that rendering two
+    different scenes concurrently in threads corrupts one of them (one job
+    silently produced no output while the other succeeded). A previous
+    version of this function used `ThreadPoolExecutor` with `workers` pinned
+    to 1 by what looked like a typo (`min(1, ...)`) — it wasn't a typo, it was
+    the only thing preventing that corruption. The real speed win here is the
+    cache-key fix below: a rebuild with unchanged steps is a fast file copy
+    for every view regardless of concurrency.
+    """
+    from manim_engine import manim_available, render_manim_diagram, resolve_diagram
+    from manim_views import render_manim_view
+
+    if not manim_available():
+        print("[view prefetch] Manim not installed — skip (pip install manim)")
+        return
+
+    jobs = []  # (kind, payload_for_render, title, duration, step_index)
+    for i, step in enumerate(steps):
+        action = step.get("action")
+        if action not in VIEW_ACTIONS:
+            continue
+        if durations and i < len(durations) and durations[i]:
+            dur = float(durations[i])
+        else:
+            say = (step.get("say") or "").strip() or " "
+            dur = max(3.0, min(40.0, len(say) / 14.0))
+
+        if action == "diagram":
+            diagram = step.get("diagram") or {}
+            if isinstance(diagram, list):
+                diagram = {"nodes": diagram, "edges": []}
+            if not isinstance(diagram, dict):
+                continue
+            resolved = resolve_diagram(diagram)
+            if not resolved:
+                continue
+            title = resolved.get("title") or DEFAULT_DIAGRAM_TITLE
+            jobs.append(("diagram", resolved, title, dur, i))
+        elif action == "math":
+            math_spec = step.get("math") or {}
+            title = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
+            jobs.append(("math", math_spec, title, dur, i))
+        elif action == "whiteboard":
+            jobs.append(("whiteboard", step.get("whiteboard") or {}, "Derivation", dur, i))
+        elif action == "listing":
+            jobs.append(("listing", step.get("listing") or {}, "Code", dur, i))
+        else:  # slide
+            slide = step.get("slide") or {}
+            jobs.append(("slide", slide, slide.get("title") or "", dur, i))
+
+    if not jobs:
+        return
+
+    ok = 0
+    for kind, payload, title, dur, i in jobs:
+        tmp_out = os.path.join("assets", "manim", f"_prefetch_tmp_{i}.mp4")
+        try:
+            if kind == "diagram":
+                success = render_manim_diagram(payload, dur, tmp_out, title=title, fps=FPS)
+            else:
+                success = render_manim_view(kind, payload, dur, tmp_out, title=title, fps=FPS)
+            if success:
+                ok += 1
+        except Exception as exc:
+            print(f"[view prefetch] step {i} ({kind}): {exc}")
+        finally:
+            try:
+                os.remove(tmp_out)
+            except OSError:
+                pass
+    print(f"Prefetched {ok}/{len(jobs)} Manim views (serial — see prefetch_all_views docstring).")
+
+
+# ============================================================================
+# IDE Action Clip Factories (existing)
+# ============================================================================
+
+def _notebook_cell_add(add_code, active_cell_code):
+    """Map file `add` text onto the notebook cell body.
+
+    Scripts often prefix the next problem with ``\\n`` so the on-disk file keeps
+    a blank line between sections. After a ``run``, the notebook starts a fresh
+    cell — that separator would become blank line 1 and misalign highlight
+    line numbers (duplicate painted lines). Strip leading newlines only when
+    the cell is empty. The full ``add`` (with separator) still goes to ``files``.
+    """
+    add_code = add_code or ""
+    if not (active_cell_code or "").strip():
+        return add_code.lstrip("\n")
+    return add_code
+
+
+def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_n=None, output=None):
+    """Build the cells list shown on screen for a given notebook moment."""
+    cells = [dict(c) for c in completed_cells]
+    # Show an open input cell when typing, or when run has an output, or empty book.
+    show_active = bool(active_code) or bool(cursor) or output is not None or not cells
+    if show_active:
+        cells.append({
+            "code": active_code or "",
+            "output": output,
+            "n": exec_n,
+            "active": True,
+            "cursor": cursor or "",
+        })
+    return cells
+
+
+def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
+                   focus=None, completed_cells=None, active_code=""):
+    """Type `add_code` into the CURRENT notebook cell (not the whole file view).
+
+    `completed_cells` are prior problems already run (each with its own Out[]).
+    `active_code` is whatever is already in this cell before this type step.
+
+    Talk + code stay in one window: keys move for nearly the full TTS length so
+    the voice is not talking over a finished, frozen editor. Short voice + long
+    code extends the clip (silence after speech) rather than flashing text.
+    """
+    audio_dur = snap_duration(audio_clip.duration or 0.5)
+    files_snapshot = dict(files)
+    base_file = files_snapshot[active_file]
+    base_active = active_code or ""
     new_len = len(add_code)
+    completed_snap = [dict(c) for c in (completed_cells or [])]
+
+    # Typing fills nearly the whole voice so speech and keys move together.
+    # Cap max CPS so short audio + long code stays readable (clip may extend
+    # past TTS with silence after the last word if needed).
+    MAX_CHARS_PER_SEC = 26.0
+    HOLD_AFTER = 0.40
+    MIN_TYPE_WINDOW = 0.9
+
+    if new_len <= 0:
+        type_window = 0.0
+        duration = audio_dur
+    else:
+        # 1) Stretch to the full narration window (talk while coding).
+        room = max(MIN_TYPE_WINDOW, audio_dur - HOLD_AFTER)
+        # 2) Floor: never type faster than MAX_CHARS_PER_SEC.
+        min_window = new_len / MAX_CHARS_PER_SEC
+        type_window = max(room, min_window)
+        duration = snap_duration(max(audio_dur, type_window + HOLD_AFTER))
+
+    def chars_at(t: float) -> int:
+        """Smooth char progress over the whole voice window (not line jumps)."""
+        if new_len == 0 or type_window <= 0:
+            return new_len
+        if t >= type_window:
+            return new_len
+        # Ease-in slightly so the first moments lag with speech, not ahead.
+        p = max(0.0, min(1.0, t / type_window))
+        # Gentle ease-out: more characters mid-speech, settle at the end.
+        p = p * p * (3.0 - 2.0 * p)  # smoothstep
+        return min(new_len, int(p * new_len + 1e-6))
 
     def make_frame(t):
-        progress = max(0.0, min(1.0, t / duration))
-        if new_len == 0:
-            chars = 0
-        elif progress < 0.92:
-            chars = int((progress / 0.92) * new_len)
-        else:
-            chars = new_len
-
+        chars = chars_at(t)
         partial = add_code[:chars]
-        if int(t * 2) % 2 == 0 and chars < new_len:
-            partial += "_"
-
-        return render_code_cached(base_code + partial)
+        if chars < new_len:
+            cursor = "_" if int(t * 2) % 2 == 0 else " "
+        else:
+            cursor = ""
+        snap = dict(files_snapshot)
+        snap[active_file] = base_file + partial
+        cells = _notebook_view(completed_snap, base_active + partial, cursor=cursor)
+        return frame_from_state(
+            title, snap, active_file, [], cursor=cursor, focus=focus, cells=cells,
+        )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
+def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
+                   focus=None, completed_cells=None, active_code=""):
+    duration = snap_duration(audio_clip.duration or 0.5)
+    cells = _notebook_view(completed_cells or [], active_code if active_code is not None else "")
+    frame = frame_from_state(
+        title, dict(files), active_file, list(terminal_lines or []),
+        focus=focus, cells=cells,
+    )
+
+    def make_frame(_t):
+        return frame
+
+    return VideoClip(make_frame, duration=duration).with_fps(FPS)
+
+
+def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
+                  focus=None, completed_cells=None, active_code="", exec_n=1):
+    """Run the active cell: Out[n] appears immediately (no running… delay)."""
+    duration = snap_duration(audio_clip.duration or 0.5)
+    files_snapshot = dict(files)
+    completed_snap = [dict(c) for c in (completed_cells or [])]
+    active = active_code or ""
+    cell_out = output if output is not None else ""
+    # Instant result — cell already has its Out[] for the whole clip.
+    cells = _notebook_view(
+        completed_snap, active, exec_n=exec_n, output=cell_out,
+    )
+    # Brief Run-button flash only (≤0.15s), output is already visible.
+    flash_end = min(0.12, duration * 0.15)
+
+    def make_frame(t):
+        pressed = bool(float(t) < flash_end)
+        return frame_from_state(
+            title, files_snapshot, active_file, [],
+            focus=focus, run_pressed=pressed, cells=cells,
+        )
+
+    return VideoClip(make_frame, duration=duration).with_fps(FPS)
+
+# ============================================================================
+# Main pipeline
+# ============================================================================
+
 def main():
-    os.makedirs("assets", exist_ok=True)
+    # Paths: defaults for a single render; override via env for batch
+    # (see generate_python_tutorial_videos.ps1).
+    script_path = os.environ.get("SYNC_VIDEO_SCRIPT", "script_sync.json")
+    out_path = os.environ.get("SYNC_VIDEO_OUT", "output_sync.mp4")
+    assets_dir = os.environ.get("SYNC_VIDEO_ASSETS", "assets")
 
-    with open("script_sync.json", "r", encoding="utf-8") as f:
-        data = json.load(f)
+    os.makedirs(assets_dir, exist_ok=True)
 
-    _META["title"] = data.get("title", "AI Tutorial")
-    _META["file"] = data.get("file", "main.py")
+    with open(script_path, "r", encoding="utf-8") as f:
+        data = normalize_script(json.load(f))
 
+    title = data.get("title", "AI Tutorial")
+    files = dict(data["files"])
+    active_file = data["active_file"]
+    terminal_lines = []
+    # Notebook state: each type/create grows the active cell; each run freezes
+    # that cell with its own Out[] delta and starts a fresh cell for the next
+    # problem so learners see one problem → one output block.
+    completed_cells = []  # [{code, output, n, active:False}, ...]
+    active_cell_code = ""
+    prev_full_output = ""
+    next_exec = 1
     voice = data.get("voice", DEFAULT_VOICE)
-    current_code = data.get("initial_code", "")
     steps = data.get("steps", [])
+
     if not steps:
-        raise SystemExit("script_sync.json has no steps.")
+        raise SystemExit(f"{script_path} has no steps.")
+
+    print(f"Script:  {script_path}")
+    print(f"Output:  {out_path}")
+    print(f"Assets:  {assets_dir}")
+
+    # Per-step focus resolution (explicit `step["focus"]` > lines added since
+    # the last `run` on that file > this step's own additions > None, i.e.
+    # show the tail) — computed once via the SAME simulation validate_script.py
+    # checks against, instead of hand-rolling a second `pending_focus_by_file`
+    # tracker here that could silently drift from it. Applies to every IDE
+    # action (open/type/create/run), not just `run`, so an `open` step with
+    # an explicit focus can jump straight into a large pre-existing file.
+    states = sm.simulate(data)
+
+    # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
+    print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
+    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir))
+    durations = []
+    for i in range(len(steps)):
+        p = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+        try:
+            durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
+        except Exception:
+            durations.append(None)
+    prefetch_all_views(steps, durations=durations)
 
     video_clips = []
-    audio_clips = []  # keep refs so clips aren't GC'd and audio can be concatenated
 
     for i, step in enumerate(steps):
-        print(f"Processing step {i + 1}/{len(steps)}")
-        audio_path = f"assets/step_{i:03d}.mp3"
-        say = step.get("say", "").strip() or " "
+        action = step.get("action", "type")
 
-        add_code = step.get("add", "")
-        # ponytail: guarantee each typed chunk ends the line, else code accumulates
-        # onto one line ("print('hi')name='Ab'"). Fixes it even for hand-written JSON.
-        if add_code and not add_code.endswith("\n"):
-            add_code += "\n"
+        print(f"Processing step {i + 1}/{len(steps)} [{action}]")
 
-        asyncio.run(generate_voice(say, voice, audio_path))
+        # Check max duration before processing next step
+        if video_clips:
+            total_so_far = sum(c.duration or 0 for c in video_clips)
+            if total_so_far >= MAX_DURATION:
+                print(f"Reached max duration limit ({MAX_DURATION}s). Stopping at step {i}.")
+                break
+
+        audio_path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
         audio = AudioFileClip(audio_path)
-        audio_clips.append(audio)
-        video_clips.append(make_step_clip(current_code, add_code, audio))
-        current_code += add_code
 
+        def _add(clip):
+            """Attach this step's voice and lock duration so concat stays synced."""
+            video_clips.append(sync_clip_to_audio(clip, audio))
+
+        # ---- View-mode actions: diagram / math / whiteboard / listing / slide ----
+        # All render through Manim now (manim_engine for diagram, manim_views
+        # for the rest) so every explanation shot shares one visual language.
+        if action in VIEW_ACTIONS:
+            reveal = step.get("reveal", "progressive")
+
+            if action == "diagram":
+                diagram = step.get("diagram") or {}
+                dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
+                _add(make_diagram_clip(diagram, audio, reveal, title=dtitle))
+            elif action == "math":
+                math_spec = step.get("math") or {}
+                mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
+                _add(make_manim_view_clip("math", math_spec, audio, title=mtitle))
+            elif action == "whiteboard":
+                _add(make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation"))
+            elif action == "listing":
+                listing = step.get("listing") or {}
+                _add(make_manim_view_clip("listing", listing, audio, title="Code"))
+            else:  # slide
+                slide = step.get("slide") or {}
+                stitle = slide.get("title") or ""
+                _add(make_manim_view_clip("slide", slide, audio, title=stitle))
+            continue
+
+        # ---- IDE actions: open / create / run / type ----
+        target = step.get("file") or active_file
+        add_code = step.get("add", "")
+        cmd = step.get("cmd", "").strip()
+        output = step.get("output", "")
+
+        focus = sm.resolve_focus(states[i]) if i < len(states) else None
+
+        if action == "open":
+            if target not in files:
+                files[target] = ""
+            active_file = target
+            _add(make_hold_clip(
+                title, files, active_file, terminal_lines, audio, focus=focus,
+                completed_cells=completed_cells, active_code=active_cell_code,
+            ))
+
+        elif action == "create":
+            if target not in files:
+                files[target] = ""
+            active_file = target
+            if add_code:
+                cell_add = _notebook_cell_add(add_code, active_cell_code)
+                _add(make_type_clip(
+                    title, files, active_file, terminal_lines, cell_add, audio, focus=focus,
+                    completed_cells=completed_cells, active_code=active_cell_code,
+                ))
+                files[active_file] += add_code
+                active_cell_code += cell_add
+            else:
+                _add(make_hold_clip(
+                    title, files, active_file, terminal_lines, audio, focus=focus,
+                    completed_cells=completed_cells, active_code=active_cell_code,
+                ))
+
+        elif action == "run":
+            real_output = output
+            if EXECUTE_RUN_STEPS and cmd:
+                _show_execute_banner()
+                result = code_runner.execute(files, cmd, code_runner.RunnerConfig())
+                if result.source in ("executed", "cached"):
+                    real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
+                    if result.exit_code != 0:
+                        real_output = code_runner.condense_traceback(real_output)
+                    if result.timed_out:
+                        real_output = result.stderr
+                elif result.source == "refused":
+                    print(f"[run] step {i}: execution refused ({result.reason}); using scripted output")
+
+            cell_output = _output_delta(prev_full_output, real_output or "")
+            if not active_cell_code.strip():
+                # Run with empty active cell (rare) — show whole file as the cell
+                active_cell_code = files.get(active_file, "")
+
+            _add(make_run_clip(
+                title, files, active_file, terminal_lines, cmd, cell_output, audio,
+                focus=focus,
+                completed_cells=completed_cells,
+                active_code=active_cell_code,
+                exec_n=next_exec,
+            ))
+
+            completed_cells.append({
+                "code": active_cell_code,
+                "output": cell_output,
+                "n": next_exec,
+                "active": False,
+            })
+            active_cell_code = ""
+            next_exec += 1
+            prev_full_output = real_output or ""
+
+            if cmd:
+                terminal_lines.append(f"$ {cmd}")
+            for line in (real_output or "").splitlines():
+                terminal_lines.append(line)
+            terminal_lines[:] = terminal_lines[-8:]
+
+        else:  # type (default)
+            if target not in files:
+                files[target] = ""
+            active_file = target
+            cell_add = _notebook_cell_add(add_code, active_cell_code)
+            _add(make_type_clip(
+                title, files, active_file, terminal_lines, cell_add, audio, focus=focus,
+                completed_cells=completed_cells, active_code=active_cell_code,
+            ))
+            files[active_file] += add_code
+            active_cell_code += cell_add
+
+    if not video_clips:
+        raise SystemExit("No video clips were generated.")
+
+    # Audio is already attached per-clip — do NOT concat audio separately
+    # (that was the main source of canvas/voice drift).
+    total_v = sum(c.duration or 0 for c in video_clips)
+    print(f"Concatenating {len(video_clips)} synced clips ({total_v:.2f}s)...")
     final_video = concatenate_videoclips(video_clips, method="compose")
-    # Set the audio track explicitly from the concatenated per-step audio — relying
-    # on per-clip set_audio + compose alone was dropping the sound in the output.
-    final_video = final_video.with_audio(concatenate_audioclips(audio_clips))
+    out_dir = os.path.dirname(os.path.abspath(out_path))
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
     final_video.write_videofile(
-        "output_sync.mp4",
+        out_path,
         fps=FPS,
         codec="libx264",
         audio_codec="aac",
         temp_audiofile="temp-audio.m4a",
         remove_temp=True,
     )
-    print("Done! output_sync.mp4 created.")
+    print(f"Done! {out_path} created.")
 
 
 if __name__ == "__main__":
