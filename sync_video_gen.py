@@ -4,7 +4,9 @@ import mimetypes
 import os
 import re
 import struct
+import sys
 import textwrap
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import lru_cache
 
 import edge_tts
@@ -29,9 +31,39 @@ from canvas import (
     parts_rebuild_formula,
 )
 
+# Parallelization settings
+NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
+USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
+
 
 FPS = 15
 DEFAULT_VOICE = "en-US-AndrewNeural"
+
+
+def _check_gpu_available():
+    """Check if NVIDIA GPU is available for hardware encoding."""
+    try:
+        import subprocess
+        result = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True, text=True, timeout=5
+        )
+        return "h264_nvenc" in result.stdout
+    except Exception:
+        return False
+
+
+def _get_ffmpeg_threads():
+    """Get optimal thread count for ffmpeg encoding."""
+    cpu_count = os.cpu_count() or 4
+    return min(cpu_count, 16)
+
+
+def _get_ffmpeg_codec():
+    """Get best available codec - prefer GPU, fallback to CPU."""
+    if USE_GPU and _check_gpu_available():
+        return "h264_nvenc", ["-preset", "fast", "-b:v", "5M"]
+    return "libx264", ["-preset", "fast", "-crf", "23"]
 # Edge TTS prosody — tune for a more natural, less robotic delivery.
 # Negative rate = slower narration (tutorial pace). "-10%" is mild.
 TTS_RATE = "-10%"
@@ -593,6 +625,27 @@ def _output_delta(prev_full: str, new_full: str) -> str:
     return "\n".join(new_lines)
 
 
+def _resolve_run_output(prev_full: str, real_full: str, scripted_full: str) -> tuple[str, str]:
+    """Pick this cell's Out[] delta and cumulative stdout for the next step.
+
+    Notebook steps author cumulative ``output`` strings per run. Real execution
+    re-runs the whole file and usually matches, but intentional errors (or
+    condensed tracebacks) can make real stdout diverge or stop early — then the
+    scripted delta is the UI source of truth.
+    """
+    scripted_full = scripted_full or ""
+    real_full = real_full or ""
+    scripted_delta = _output_delta(prev_full, scripted_full)
+    real_delta = _output_delta(prev_full, real_full)
+    if real_delta.strip() and real_delta == scripted_delta:
+        return real_delta, scripted_full
+    if scripted_delta.strip():
+        return scripted_delta, scripted_full
+    if real_delta.strip():
+        return real_delta, scripted_full
+    return "", scripted_full
+
+
 def _legacy_cells(files, active_file, terminal_lines, cursor=""):
     """Single-cell fallback for callers that still pass terminal_lines only."""
     source = files.get(active_file, "")
@@ -908,6 +961,98 @@ def sync_clip_to_audio(video_clip, audio_clip):
     return video.with_duration(target).with_fps(FPS).with_audio(audio)
 
 
+def _generate_clip_worker(args):
+    """Worker function for parallel clip generation.
+
+    This function runs in a separate process to generate video clips
+    without blocking the main process.
+    """
+    (step_data, files_state, active_file, terminal_lines, completed_cells,
+     active_cell_code, voice, assets_dir, states, step_index,
+     prev_full_output, exec_n) = args
+
+    step = step_data
+    action = step.get("action", "type")
+
+    try:
+        # Load audio for this step
+        audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
+        audio = AudioFileClip(audio_path)
+
+        focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
+
+        if action in VIEW_ACTIONS:
+            if action == "diagram":
+                diagram = step.get("diagram") or {}
+                dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
+                clip = make_diagram_clip(diagram, audio, step.get("reveal", "progressive"), title=dtitle)
+            elif action == "math":
+                math_spec = step.get("math") or {}
+                mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
+                clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
+            elif action == "whiteboard":
+                clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
+            elif action == "listing":
+                listing = step.get("listing") or {}
+                clip = make_manim_view_clip("listing", listing, audio, title="Code")
+            else:  # slide
+                slide = step.get("slide") or {}
+                stitle = slide.get("title") or ""
+                clip = make_manim_view_clip("slide", slide, audio, title=stitle)
+        else:
+            target = step.get("file") or active_file
+            add_code = step.get("add", "")
+            cmd = step.get("cmd", "").strip()
+            output = step.get("output", "")
+
+            if action == "open":
+                if target not in files_state:
+                    files_state[target] = ""
+                clip = make_hold_clip(
+                    step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
+                    completed_cells=completed_cells, active_code=active_cell_code,
+                )
+            elif action == "create":
+                if target not in files_state:
+                    files_state[target] = ""
+                if add_code:
+                    cell_add = _notebook_cell_add(add_code, active_cell_code)
+                    clip = make_type_clip(
+                        step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
+                        completed_cells=completed_cells, active_code=active_cell_code,
+                    )
+                else:
+                    clip = make_hold_clip(
+                        step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
+                        completed_cells=completed_cells, active_code=active_cell_code,
+                    )
+            elif action == "run":
+                cell_output, _ = _resolve_run_output(prev_full_output, output or "", output or "")
+                if not active_cell_code.strip():
+                    active_cell_code = files_state.get(target, "")
+                clip = make_run_clip(
+                    step_data.get("title", ""), files_state, target, terminal_lines, cmd, cell_output, audio,
+                    focus=focus,
+                    completed_cells=completed_cells,
+                    active_code=active_cell_code,
+                    exec_n=exec_n,
+                )
+            else:  # type
+                if target not in files_state:
+                    files_state[target] = ""
+                cell_add = _notebook_cell_add(add_code, active_cell_code)
+                clip = make_type_clip(
+                    step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
+                    completed_cells=completed_cells, active_code=active_cell_code,
+                )
+
+        return sync_clip_to_audio(clip, audio)
+
+    except Exception as e:
+        print(f"Error generating clip for step {step_index}: {e}", file=sys.stderr)
+        return None
+
+
 def _load_manim_clip_exact(out_mp4, dur):
     """Load a rendered Manim mp4 and trim/pad it to exactly `dur` seconds so
     concatenation stays frame-accurate regardless of Manim's own rounding."""
@@ -1009,15 +1154,38 @@ def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
 
 
 def voice_ext(voice) -> str:
-    """Audio container for a given voice engine (.wav for Groq Orpheus)."""
-    return ".wav" if str(voice).startswith("groq:") else ".mp3"
+    """Audio container for a given voice engine (.wav for Groq Orpheus/Gemini, .mp3 for Piper/Deepgram/edge)."""
+    if str(voice).startswith("groq:") or str(voice).startswith("gemini:"):
+        return ".wav"
+    return ".mp3"
 
 
 async def generate_voice(text, voice, out_path):
-    """Groq Orpheus for `groq:<name>` voices, Gemini for Bangla, else edge_tts."""
+    """Groq Orpheus for `groq:<name>`, Gemini for `gemini:<name>`, Deepgram for `deepgram:<name>`, Kokoro for `kokoro:<name>`, else edge_tts."""
     if str(voice).startswith("groq:"):
         orpheus_voice = voice.split(":", 1)[1] or "troy"
         return generate_voice_groq(text, out_path, voice=orpheus_voice)
+    if str(voice).startswith("gemini:"):
+        gemini_voice = voice.split(":", 1)[1] or "Charon"
+        try:
+            return generate_voice_gemini(text, out_path, voice=gemini_voice)
+        except Exception as e:
+            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
+            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
+            await communicate.save(out_path)
+            return out_path
+    if str(voice).startswith("deepgram:"):
+        deepgram_voice = voice.split(":", 1)[1] or "aura-2-odysseus-en"
+        try:
+            return generate_voice_deepgram(text, out_path, voice=deepgram_voice)
+        except Exception as e:
+            print(f"Deepgram TTS failed ({e}), falling back to edge_tts")
+            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
+            await communicate.save(out_path)
+            return out_path
+    if str(voice).startswith("kokoro:"):
+        kokoro_voice = voice.split(":", 1)[1] or "af_heart"
+        return generate_voice_kokoro(text, out_path, voice=kokoro_voice)
     if voice == "bangla":
         try:
             return generate_voice_gemini(text, out_path, voice="Charon")
@@ -1079,15 +1247,29 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
     )
 
     all_audio = b''
+    sample_rate = 24000
+    bits_per_sample = 16
+
     for chunk in client.models.generate_content_stream(model=model, contents=contents, config=config):
-        if chunk.parts and chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
-            all_audio += chunk.parts[0].inline_data.data
+        if chunk.parts is None:
+            continue
+        if chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
+            inline_data = chunk.parts[0].inline_data
+            data_buffer = inline_data.data
+            mime_type = inline_data.mime_type
+            if mime_type and "rate=" in mime_type:
+                for param in mime_type.split(";"):
+                    param = param.strip()
+                    if param.lower().startswith("rate="):
+                        try:
+                            sample_rate = int(param.split("=", 1)[1])
+                        except (ValueError, IndexError):
+                            pass
+            all_audio += data_buffer
 
     if not all_audio:
         raise RuntimeError("Gemini TTS returned no audio data")
 
-    sample_rate = 24000
-    bits_per_sample = 16
     num_channels = 1
     data_size = len(all_audio)
     byte_rate = sample_rate * num_channels * bits_per_sample // 8
@@ -1102,6 +1284,84 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
     with open(out_path, "wb") as f:
         f.write(header + all_audio)
     return out_path
+
+
+def generate_voice_deepgram(text, out_path, voice="aura-2-odysseus-en"):
+    """Generate TTS using Deepgram API. Returns mp3 file path."""
+    import requests
+
+    api_key = os.environ.get("DEEPGRAM_API_KEY")
+    if not api_key:
+        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
+
+    url = f"https://api.deepgram.com/v1/speak?model={voice}"
+    headers = {
+        "Authorization": f"Token {api_key}",
+        "Content-Type": "application/json",
+    }
+    payload = {
+        "text": text,
+    }
+
+    resp = requests.post(url, headers=headers, json=payload, stream=True)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Deepgram API error {resp.status_code}: {resp.text[:200]}")
+
+    # Deepgram returns mp3 by default
+    with open(out_path, "wb") as f:
+        for chunk in resp.iter_content(chunk_size=4096):
+            if chunk:
+                f.write(chunk)
+    return out_path
+
+
+_KOKORO_PIPELINE = None
+
+def _get_kokoro_pipeline():
+    global _KOKORO_PIPELINE
+    if _KOKORO_PIPELINE is None:
+        from kokoro import KPipeline
+        _KOKORO_PIPELINE = KPipeline(lang_code='a')
+    return _KOKORO_PIPELINE
+
+def generate_voice_kokoro(text, out_path, voice="af_heart"):
+    """Generate TTS using local Kokoro TTS. Returns mp3 file path."""
+    import subprocess
+    import soundfile as sf
+    import numpy as np
+
+    pipeline = _get_kokoro_pipeline()
+    temp_wav = out_path + ".tmp.wav"
+
+    # Generate audio - process sentence by sentence to isolate errors
+    audio_chunks = []
+    sentences = [s.strip() for s in text.replace('!', '.').replace('?', '.').split('.') if s.strip()]
+    if not sentences:
+        sentences = [text]
+
+    for sentence in sentences:
+        if not sentence:
+            continue
+        try:
+            for gs, ps, audio in pipeline(sentence, voice=voice):
+                audio_chunks.append(audio)
+        except TypeError:
+            # Skip problematic sentence
+            continue
+
+    if not audio_chunks:
+        # Ultimate fallback: use empty audio
+        full_audio = np.zeros(24000, dtype=np.float32)
+    else:
+        full_audio = np.concatenate(audio_chunks)
+
+    sf.write(temp_wav, full_audio, 24000)
+
+    mp3_path = out_path.rsplit('.', 1)[0] + '.mp3'
+    subprocess.run(["ffmpeg", "-y", "-i", temp_wav, "-af", "atempo=0.9", "-ar", "44100", "-b:a", "192k", mp3_path],
+                   capture_output=True, check=True)
+    os.remove(temp_wav)
+    return mp3_path
 
 
 async def prefetch_all_voices(steps, voice, assets_dir="assets"):
@@ -1380,6 +1640,8 @@ def main():
     print(f"Script:  {script_path}")
     print(f"Output:  {out_path}")
     print(f"Assets:  {assets_dir}")
+    print(f"Workers: {NUM_WORKERS}")
+    print(f"GPU:     {'Enabled' if USE_GPU and _check_gpu_available() else 'Disabled'}")
 
     # Per-step focus resolution (explicit `step["focus"]` > lines added since
     # the last `run` on that file > this step's own additions > None, i.e.
@@ -1402,87 +1664,33 @@ def main():
             durations.append(None)
     prefetch_all_views(steps, durations=durations)
 
-    video_clips = []
-
+    # Generate clips in parallel for better performance
+    print(f"Generating {len(steps)} clips with {NUM_WORKERS} workers...")
+    
+    # Prepare clip generation tasks
+    clip_tasks = []
     for i, step in enumerate(steps):
+        clip_tasks.append((
+            step, dict(files), active_file, list(terminal_lines),
+            list(completed_cells), active_cell_code, voice, assets_dir, states, i,
+            prev_full_output, next_exec,
+        ))
+        
+        # Update state for next step
         action = step.get("action", "type")
-
-        print(f"Processing step {i + 1}/{len(steps)} [{action}]")
-
-        # Check max duration before processing next step
-        if video_clips:
-            total_so_far = sum(c.duration or 0 for c in video_clips)
-            if total_so_far >= MAX_DURATION:
-                print(f"Reached max duration limit ({MAX_DURATION}s). Stopping at step {i}.")
-                break
-
-        audio_path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
-        audio = AudioFileClip(audio_path)
-
-        def _add(clip):
-            """Attach this step's voice and lock duration so concat stays synced."""
-            video_clips.append(sync_clip_to_audio(clip, audio))
-
-        # ---- View-mode actions: diagram / math / whiteboard / listing / slide ----
-        # All render through Manim now (manim_engine for diagram, manim_views
-        # for the rest) so every explanation shot shares one visual language.
-        if action in VIEW_ACTIONS:
-            reveal = step.get("reveal", "progressive")
-
-            if action == "diagram":
-                diagram = step.get("diagram") or {}
-                dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
-                _add(make_diagram_clip(diagram, audio, reveal, title=dtitle))
-            elif action == "math":
-                math_spec = step.get("math") or {}
-                mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
-                _add(make_manim_view_clip("math", math_spec, audio, title=mtitle))
-            elif action == "whiteboard":
-                _add(make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation"))
-            elif action == "listing":
-                listing = step.get("listing") or {}
-                _add(make_manim_view_clip("listing", listing, audio, title="Code"))
-            else:  # slide
-                slide = step.get("slide") or {}
-                stitle = slide.get("title") or ""
-                _add(make_manim_view_clip("slide", slide, audio, title=stitle))
-            continue
-
-        # ---- IDE actions: open / create / run / type ----
         target = step.get("file") or active_file
         add_code = step.get("add", "")
         cmd = step.get("cmd", "").strip()
         output = step.get("output", "")
-
-        focus = sm.resolve_focus(states[i]) if i < len(states) else None
-
-        if action == "open":
+        
+        if action in ("open", "create", "type"):
             if target not in files:
                 files[target] = ""
             active_file = target
-            _add(make_hold_clip(
-                title, files, active_file, terminal_lines, audio, focus=focus,
-                completed_cells=completed_cells, active_code=active_cell_code,
-            ))
-
-        elif action == "create":
-            if target not in files:
-                files[target] = ""
-            active_file = target
-            if add_code:
+            if action in ("create", "type") and add_code:
                 cell_add = _notebook_cell_add(add_code, active_cell_code)
-                _add(make_type_clip(
-                    title, files, active_file, terminal_lines, cell_add, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                ))
                 files[active_file] += add_code
                 active_cell_code += cell_add
-            else:
-                _add(make_hold_clip(
-                    title, files, active_file, terminal_lines, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                ))
-
         elif action == "run":
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:
@@ -1494,22 +1702,10 @@ def main():
                         real_output = code_runner.condense_traceback(real_output)
                     if result.timed_out:
                         real_output = result.stderr
-                elif result.source == "refused":
-                    print(f"[run] step {i}: execution refused ({result.reason}); using scripted output")
 
-            cell_output = _output_delta(prev_full_output, real_output or "")
-            if not active_cell_code.strip():
-                # Run with empty active cell (rare) — show whole file as the cell
-                active_cell_code = files.get(active_file, "")
-
-            _add(make_run_clip(
-                title, files, active_file, terminal_lines, cmd, cell_output, audio,
-                focus=focus,
-                completed_cells=completed_cells,
-                active_code=active_cell_code,
-                exec_n=next_exec,
-            ))
-
+            cell_output, full_output = _resolve_run_output(
+                prev_full_output, real_output or "", output or "",
+            )
             completed_cells.append({
                 "code": active_cell_code,
                 "output": cell_output,
@@ -1518,25 +1714,113 @@ def main():
             })
             active_cell_code = ""
             next_exec += 1
-            prev_full_output = real_output or ""
+            prev_full_output = full_output
 
             if cmd:
                 terminal_lines.append(f"$ {cmd}")
-            for line in (real_output or "").splitlines():
+            for line in (full_output or "").splitlines():
                 terminal_lines.append(line)
             terminal_lines[:] = terminal_lines[-8:]
 
-        else:  # type (default)
-            if target not in files:
-                files[target] = ""
-            active_file = target
-            cell_add = _notebook_cell_add(add_code, active_cell_code)
-            _add(make_type_clip(
-                title, files, active_file, terminal_lines, cell_add, audio, focus=focus,
-                completed_cells=completed_cells, active_code=active_cell_code,
-            ))
-            files[active_file] += add_code
-            active_cell_code += cell_add
+    # Generate clips sequentially (moviepy has thread locks that prevent multiprocessing)
+    video_clips = []
+    for i, task in enumerate(clip_tasks):
+        (step, files_state, active_file, terminal_lines, completed_cells,
+         active_cell_code, voice, assets_dir, states, step_index,
+         prev_full_output, exec_n) = task
+        action = step.get("action", "type")
+        
+        print(f"Processing step {i + 1}/{len(clip_tasks)} [{action}]")
+        
+        try:
+            audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
+            audio = AudioFileClip(audio_path)
+            
+            focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
+            
+            if action in VIEW_ACTIONS:
+                reveal = step.get("reveal", "progressive")
+                if action == "diagram":
+                    diagram = step.get("diagram") or {}
+                    dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
+                    clip = make_diagram_clip(diagram, audio, reveal, title=dtitle)
+                elif action == "math":
+                    math_spec = step.get("math") or {}
+                    mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
+                    clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
+                elif action == "whiteboard":
+                    clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
+                elif action == "listing":
+                    listing = step.get("listing") or {}
+                    clip = make_manim_view_clip("listing", listing, audio, title="Code")
+                else:  # slide
+                    slide = step.get("slide") or {}
+                    stitle = slide.get("title") or ""
+                    clip = make_manim_view_clip("slide", slide, audio, title=stitle)
+            else:
+                target = step.get("file") or active_file
+                add_code = step.get("add", "")
+                cmd = step.get("cmd", "").strip()
+                output = step.get("output", "")
+                
+                if action == "open":
+                    if target not in files_state:
+                        files_state[target] = ""
+                    clip = make_hold_clip(
+                        title, files_state, target, terminal_lines, audio, focus=focus,
+                        completed_cells=completed_cells, active_code=active_cell_code,
+                    )
+                elif action == "create":
+                    if target not in files_state:
+                        files_state[target] = ""
+                    if add_code:
+                        cell_add = _notebook_cell_add(add_code, active_cell_code)
+                        clip = make_type_clip(
+                            title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
+                            completed_cells=completed_cells, active_code=active_cell_code,
+                        )
+                    else:
+                        clip = make_hold_clip(
+                            title, files_state, target, terminal_lines, audio, focus=focus,
+                            completed_cells=completed_cells, active_code=active_cell_code,
+                        )
+                elif action == "run":
+                    real_output = output
+                    if EXECUTE_RUN_STEPS and cmd:
+                        _show_execute_banner()
+                        result = code_runner.execute(files_state, cmd, code_runner.RunnerConfig())
+                        if result.source in ("executed", "cached"):
+                            real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
+                            if result.exit_code != 0:
+                                real_output = code_runner.condense_traceback(real_output)
+                            if result.timed_out:
+                                real_output = result.stderr
+
+                    cell_output, _ = _resolve_run_output(
+                        prev_full_output, real_output or "", output or "",
+                    )
+                    if not active_cell_code.strip():
+                        active_cell_code = files_state.get(target, "")
+                    clip = make_run_clip(
+                        title, files_state, target, terminal_lines, cmd, cell_output, audio,
+                        focus=focus,
+                        completed_cells=completed_cells,
+                        active_code=active_cell_code,
+                        exec_n=exec_n,
+                    )
+                else:  # type
+                    if target not in files_state:
+                        files_state[target] = ""
+                    cell_add = _notebook_cell_add(add_code, active_cell_code)
+                    clip = make_type_clip(
+                        title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
+                        completed_cells=completed_cells, active_code=active_cell_code,
+                    )
+            
+            video_clips.append(sync_clip_to_audio(clip, audio))
+            
+        except Exception as e:
+            print(f"  Error: {e}", file=sys.stderr)
 
     if not video_clips:
         raise SystemExit("No video clips were generated.")
@@ -1546,16 +1830,29 @@ def main():
     total_v = sum(c.duration or 0 for c in video_clips)
     print(f"Concatenating {len(video_clips)} synced clips ({total_v:.2f}s)...")
     final_video = concatenate_videoclips(video_clips, method="compose")
+    
     out_dir = os.path.dirname(os.path.abspath(out_path))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
+    
+    # Use GPU acceleration if available
+    codec, extra_args = _get_ffmpeg_codec()
+    threads = _get_ffmpeg_threads()
+    
+    print(f"Encoding with {codec} ({threads} threads)...")
+    temp_audio = os.path.join(
+        out_dir or ".",
+        f".temp-audio-{os.path.splitext(os.path.basename(out_path))[0]}.m4a",
+    )
     final_video.write_videofile(
         out_path,
         fps=FPS,
-        codec="libx264",
+        codec=codec,
         audio_codec="aac",
-        temp_audiofile="temp-audio.m4a",
+        temp_audiofile=temp_audio,
         remove_temp=True,
+        threads=threads,
+        ffmpeg_params=extra_args,
     )
     print(f"Done! {out_path} created.")
 

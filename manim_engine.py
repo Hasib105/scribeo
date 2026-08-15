@@ -31,6 +31,8 @@ from canvas import THEME, mono_font_family
 
 
 ASSETS_MANIM_DIR = os.path.join("assets", "manim")
+# PIXEL_W, PIXEL_H = 1080, 1920
+# FRAME_W, FRAME_H = 8.0, 14.222  # 9:16 — vertical shorts format
 PIXEL_W, PIXEL_H = 1920, 1080
 FRAME_W, FRAME_H = 14.222, 8.0  # 16:9 — unchanged: pixel density only, same frame
 
