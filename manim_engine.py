@@ -64,6 +64,23 @@ ICON_SHAPES = {
     "table", "schema", "card",
 }
 
+# Shapes that are plain, empty containers (a rectangle, circle, diamond, …) —
+# a label reads naturally CENTERED inside these, flowchart-node style. Every
+# other custom pictogram built further below (thread, cpu, gear, lock,
+# robot, docker, …) draws its own internal detail (pins, dots, lifelines,
+# a keyhole, …) that a centered label would land directly on top of, so
+# those fall through to the "icon on top, caption below" treatment instead —
+# the same pattern ICON_SHAPES already uses via build_icon's label_room.
+# Default to this "caption below" behavior for anything NOT in this set,
+# rather than the reverse, so a shape added later doesn't silently regress
+# into the overlap this set exists to prevent.
+CONTAINER_SHAPES = {
+    "box", "circle", "diamond", "hexagon", "triangle", "star", "pentagon",
+    "octagon", "cylinder", "capsule", "stadium", "parallelogram", "trapezoid",
+    "process", "decision", "data", "terminator", "use_case", "shield",
+    "function", "blob", "wave", "cloud",
+}
+
 # NOTE: there used to be a BUILTIN_SHAPES constant here documenting the
 # geometry/glyph shapes below. It was dead — referenced nowhere, dispatch
 # never consulted it — and it was wrong (heptagon/decagon/heart/donut were
@@ -234,7 +251,9 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
 # v5: IDE warm palette + monospace (Consolas) for all Manim chrome/labels.
 # v6: annotations get a legibility pill + get nudged clear of node boxes
 # instead of rendering wherever their x/y says, even on top of a shape.
-RENDERER_VERSION = 6
+# v7: detailed pictogram nodes (thread, cpu, gear, lock, docker, …) caption
+# below the icon instead of centering the label on top of its own detail.
+RENDERER_VERSION = 7
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
@@ -612,14 +631,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mob.set_points_smoothly([np.array(p) for p in pts])
                 # ── Programming shapes ──
                 elif shape == "terminal":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw, height=mh, corner_radius=0.08,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
                     bar = Rectangle(width=mw, height=mh * 0.15, stroke_width=0,
                                     fill_color="#333355", fill_opacity=1)
                     bar.move_to([center[0], center[1] + mh * 0.42, 0])
-                    steps.append(("create", bar, 6.0))
+                    group.add(body, bar)
+                    mob = group
                 elif shape == "code_brackets":
                     lb = _text("{", font_size=int(min(mw, mh) * 1.2), color=stroke)
                     rb = _text("}", font_size=int(min(mw, mh) * 1.2), color=stroke)
@@ -1255,16 +1277,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group.add(head, eye_l, eye_r, antenna, ant_dot)
                     mob = group
                 elif shape == "gpu":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.75, height=mh * 0.55, corner_radius=0.06,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
+                    group.add(body)
                     for i in range(3):
                         x = center[0] - mw * 0.2 + i * mw * 0.2
                         pin = Rectangle(width=mw * 0.06, height=mh * 0.12, stroke_width=2,
                                         stroke_color=stroke, fill_opacity=0)
                         pin.move_to([x, center[1] - mh * 0.35, 0])
-                        steps.append(("create", pin, 4.0))
+                        group.add(pin)
+                    mob = group
                 elif shape == "chip":
                     group = VGroup()
                     body = Square(side_length=min(mw, mh) * 0.6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1316,16 +1342,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             group.add(pin)
                     mob = group
                 elif shape == "memory":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.65, height=mh * 0.35, corner_radius=0.04,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
+                    group.add(body)
                     for i in range(6):
                         x = center[0] - mw * 0.2 + i * mw * 0.08
                         chip = Rectangle(width=mw * 0.05, height=mh * 0.15, stroke_width=2,
                                          stroke_color=stroke, fill_opacity=0)
                         chip.move_to([x, center[1], 0])
-                        steps.append(("create", chip, 3.0))
+                        group.add(chip)
+                    mob = group
                 elif shape == "disk":
                     group = VGroup()
                     outer = Circle(radius=min(mw, mh) * 0.38, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1601,16 +1631,19 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group.add(dot)
                     mob = group
                 elif shape == "map":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.8, height=mh * 0.65, corner_radius=0.06,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
                     fold1 = Line(
                         [center[0] - mw * 0.1, center[1] - mh * 0.32, 0],
                         [center[0] - mw * 0.1, center[1] + mh * 0.32, 0],
                         stroke_color=stroke, stroke_width=2, stroke_opacity=0.4,
                     )
-                    steps.append(("create", fold1, 5.0))
+                    group.add(body, fold1)
+                    mob = group
                 elif shape == "clock":
                     group = VGroup()
                     outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1653,6 +1686,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     _fit_mobject(content, mw, mh, pad=0.88)
                     steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
                     node_mobs[nid] = VGroup(mob, content)
+                elif label and shape not in CONTAINER_SHAPES:
+                    # Detailed pictogram — caption below, not centered on
+                    # top of the icon's own internal detail.
+                    label_room = 0.28
+                    icon_h = mh * (1.0 - label_room)
+                    mob.move_to([center[0], center[1] + mh * label_room / 2, 0])
+                    if mob.width > mw * 1.05:
+                        mob.scale_to_fit_width(mw)
+                    if mob.height > icon_h * 1.05:
+                        mob.scale_to_fit_height(icon_h * 0.95)
+                    lab = _stacked_text(
+                        _label_lines(label), font_size=18, color=label_color,
+                    )
+                    _fit_mobject(lab, mw * 0.95, mh * label_room * 0.9)
+                    lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
+                    steps.append(("write", lab, 12.0))
+                    node_mobs[nid] = VGroup(mob, lab)
                 elif label:
                     lab = _stacked_text(
                         _label_lines(label), font_size=22, color=label_color,
