@@ -14,6 +14,7 @@ and giving validate_script.py real teeth is what makes that check meaningful.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -122,6 +123,7 @@ class Step(BaseModel):
 
 class Script(BaseModel):
     title: str = ""
+    ide: Literal["jupyter", "vscode"] = "jupyter"
     files: dict[str, str] = Field(default_factory=dict)
     active_file: str = "main.py"
     voice: str = ""
