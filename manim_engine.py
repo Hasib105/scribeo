@@ -156,6 +156,44 @@ def _stacked_text(lines: list[str], font_size: int, color: str, *, weight: str =
     return g
 
 
+def _pill_badge(lab, color: str, pad_x: float = 0.14, pad_y: float = 0.08):
+    """Wrap a text mobject in a solid rounded pill (dark fill) so it stays
+    legible over any diagram background — shared by edge labels and
+    annotations, which used to render as bare colored text with nothing
+    behind it."""
+    from manim import RoundedRectangle, VGroup
+
+    bg = RoundedRectangle(
+        width=float(lab.width) + pad_x * 2,
+        height=float(lab.height) + pad_y * 2,
+        corner_radius=0.08,
+        stroke_width=1.5,
+        stroke_color=color,
+        fill_color=BG,
+        fill_opacity=0.94,
+    )
+    bg.move_to(lab.get_center())
+    return VGroup(bg, lab)
+
+
+def _clamp_to_frame(mob, margin: float = 0.15):
+    """Keep a mobject fully on-frame (used after any manual repositioning)."""
+    pos = mob.get_center()
+    max_x = FRAME_W / 2 - mob.width / 2 - margin
+    max_y = FRAME_H / 2 - mob.height / 2 - margin
+    pos[0] = float(np.clip(pos[0], -max_x, max_x))
+    pos[1] = float(np.clip(pos[1], -max_y, max_y))
+    mob.move_to(pos)
+    return mob
+
+
+def _boxes_overlap(a: tuple, b: tuple) -> bool:
+    """AABB overlap test for (x0, y0, x1, y1) boxes in Manim coordinates."""
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    return ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
+
+
 def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray):
     """Readable edge label: sit off the arrow (prefer above), on a solid pill.
 
@@ -163,8 +201,6 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
     (classic SELF JOIN failure). Perpendicular offset + dark fill keeps the
     join condition legible like a real tutorial callout.
     """
-    from manim import RoundedRectangle, VGroup
-
     lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
     vec = end - start
     length = float(np.linalg.norm(vec[:2]))
@@ -183,25 +219,10 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
     # Also cap label width to the free gap so it never spans into both boxes.
     free_w = max(0.9, length * 0.7)
     _fit_mobject(lab, free_w, 0.7, pad=0.95)
-    pad_x, pad_y = 0.14, 0.08
-    bg = RoundedRectangle(
-        width=float(lab.width) + pad_x * 2,
-        height=float(lab.height) + pad_y * 2,
-        corner_radius=0.08,
-        stroke_width=1.5,
-        stroke_color=color,
-        fill_color=BG,
-        fill_opacity=0.94,
-    )
-    badge = VGroup(bg, lab)
+    badge = _pill_badge(lab, color)
     # Keep badge on-frame if arrow is at the edge.
-    pos = mid + perp * lift
-    max_x = FRAME_W / 2 - badge.width / 2 - 0.15
-    max_y = FRAME_H / 2 - badge.height / 2 - 0.15
-    pos[0] = float(np.clip(pos[0], -max_x, max_x))
-    pos[1] = float(np.clip(pos[1], -max_y, max_y))
-    badge.move_to(pos)
-    return badge
+    badge.move_to(mid + perp * lift)
+    return _clamp_to_frame(badge)
 
 
 # Bump whenever a change affects rendered pixels for unchanged input (e.g. the
@@ -211,7 +232,9 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
 # would otherwise be served unchanged.
 # v4: label fitting, edge badge labels, class/uml section text, table sizing.
 # v5: IDE warm palette + monospace (Consolas) for all Manim chrome/labels.
-RENDERER_VERSION = 5
+# v6: annotations get a legibility pill + get nudged clear of node boxes
+# instead of rendering wherever their x/y says, even on top of a shape.
+RENDERER_VERSION = 6
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
@@ -1643,6 +1666,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
 
                 by_id[nid] = n
 
+            # Obstacles annotations must stay clear of: every node box up
+            # front, plus every edge-label badge as it's created below (both
+            # used to be invisible to the annotation placer, which only knew
+            # about the x/y it was told to render at).
+            def _box_of(mob):
+                c = mob.get_center()
+                return (c[0] - mob.width / 2, c[1] - mob.height / 2,
+                        c[0] + mob.width / 2, c[1] + mob.height / 2)
+
+            obstacle_boxes = []
+            for n in nodes:
+                ncx = n["x"] + n.get("w", 140) / 2
+                ncy = n["y"] + n.get("h", 70) / 2
+                nc = _to_manim(ncx, ncy)
+                nmw, nmh = _size(n.get("w", 140), n.get("h", 70))
+                obstacle_boxes.append((nc[0] - nmw / 2, nc[1] - nmh / 2, nc[0] + nmw / 2, nc[1] + nmh / 2))
+
             def border_point(node, toward):
                 cx = node["x"] + node.get("w", 140) / 2
                 cy = node["y"] + node.get("h", 70) / 2
@@ -1693,6 +1733,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         end,
                     )
                     steps.append(("fade", badge, 12.0))
+                    obstacle_boxes.append(_box_of(badge))
 
                 if e.get("icon") == "cloud":
                     mid = (start + end) / 2 + np.array([0, 0.55, 0])
@@ -1708,22 +1749,52 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         il.next_to(cloud, direction=np.array([0, -1, 0]), buff=0.08)
                         steps.append(("write", il, 8.0))
 
+            ann_margin = 0.12
+
             for ann in annotations:
                 text = ann.get("text") or ann.get("label") or ""
                 if not text:
                     continue
+                color = _color(ann.get("color"), "red")
                 lab = _stacked_text(
                     _label_lines(text),
                     font_size=int(ann.get("size") or 22),
-                    color=_color(ann.get("color"), "red"),
+                    color=color,
                 )
-                # Annotations use left-edge placement historically — keep that,
-                # but clamp width so long callouts don't run off-frame.
-                max_ann_w = FRAME_W * 0.55
-                _fit_mobject(lab, max_ann_w, FRAME_H * 0.35, pad=0.98)
-                lab.move_to(_to_manim(float(ann.get("x", 100)), float(ann.get("y", 100))))
-                lab.shift([lab.width / 2, 0, 0])
-                steps.append(("write", lab, 12.0))
+                # Cap width so long callouts don't run off-frame.
+                max_ann_w = FRAME_W * 0.4
+                _fit_mobject(lab, max_ann_w, FRAME_H * 0.25, pad=0.98)
+                badge = _pill_badge(lab, color)
+
+                def box_at(p):
+                    hw, hh = badge.width / 2 + ann_margin, badge.height / 2 + ann_margin
+                    return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
+
+                def clear_of_obstacles(p):
+                    b = box_at(p)
+                    return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
+
+                # Annotations use left-edge anchoring historically — the given
+                # x/y is the anchor's left edge, not the badge's center.
+                anchor = _to_manim(float(ann.get("x", 100)), float(ann.get("y", 100)))
+                pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
+
+                if not clear_of_obstacles(pos):
+                    half_h = badge.height / 2 + ann_margin
+                    ax0, _ay0, ax1, _ay1 = box_at(pos)
+                    candidates = []
+                    for ox0, oy0, ox1, oy1 in obstacle_boxes:
+                        if ax0 < ox1 and ax1 > ox0:  # this obstacle is in the way vertically
+                            candidates.append(np.array([pos[0], oy1 + half_h, 0.0]))  # above it
+                            candidates.append(np.array([pos[0], oy0 - half_h, 0.0]))  # below it
+                    candidates.append(pos + np.array([0.0, 1.2, 0.0]))
+                    candidates.append(pos - np.array([0.0, 1.2, 0.0]))
+                    pos = next((c for c in candidates if clear_of_obstacles(c)), candidates[0])
+
+                badge.move_to(pos)
+                _clamp_to_frame(badge)
+                steps.append(("write", badge, 12.0))
+                obstacle_boxes.append(_box_of(badge))
 
             total_w = sum(w for _, _, w in steps) or 1.0
             for kind, mob, w in steps:
