@@ -36,7 +36,7 @@ NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
 USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
 
 
-FPS = 15
+FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "en-US-AndrewNeural"
 
 
@@ -60,10 +60,23 @@ def _get_ffmpeg_threads():
 
 
 def _get_ffmpeg_codec():
-    """Get best available codec - prefer GPU, fallback to CPU."""
+    """Get best available codec with visually lossless settings for razor-sharp code text."""
     if USE_GPU and _check_gpu_available():
-        return "h264_nvenc", ["-preset", "fast", "-b:v", "5M"]
-    return "libx264", ["-preset", "fast", "-crf", "23"]
+        return "h264_nvenc", [
+            "-preset", "p6",
+            "-cq", "17",
+            "-b:v", "25M",
+            "-maxrate", "35M",
+            "-bufsize", "50M",
+            "-profile:v", "high",
+            "-pix_fmt", "yuv420p",
+        ]
+    return "libx264", [
+        "-preset", "medium",
+        "-crf", "17",
+        "-profile:v", "high",
+        "-pix_fmt", "yuv420p",
+    ]
 # Edge TTS prosody — tune for a more natural, less robotic delivery.
 # Negative rate = slower narration (tutorial pace). "-10%" is mild.
 TTS_RATE = "-10%"
@@ -74,10 +87,11 @@ TTS_PITCH = "-5Hz"
 TTS_VOLUME = "+0%"
 MAX_DURATION = 1800  # 30 minutes in seconds
 # IDE monospace sizes (large → small as more lines fill the file).
-CODE_FONT_LARGE = 30
-CODE_FONT_MID = 26
-CODE_FONT_SMALL = 22
-TERM_FONT_SIZE = 24
+# Sized for long-form 16:9 (1920×1080); vertical shorts use smaller wrap width.
+CODE_FONT_LARGE = 34
+CODE_FONT_MID = 30
+CODE_FONT_SMALL = 26
+TERM_FONT_SIZE = 28
 UI_FONT_TITLE = 26
 UI_FONT_SMALL = 20
 UI_FONT_TINY = 16
@@ -143,6 +157,9 @@ def wrap_code_rows(code, width=72):
     numbers, not source lines — and a `focus` range (source line numbers)
     had no way to map onto the visible rows. Returns a list of
     (source_lineno, text, is_continuation) tuples.
+
+    Soft-wrap prefers breaks after commas / openers (display-only safety net
+    when a source line still overflows — prefer format_pythonic_code first).
     """
     code = code.expandtabs(4)
     rows = []
@@ -150,12 +167,236 @@ def wrap_code_rows(code, width=72):
         if raw_line.strip() == "":
             rows.append((lineno, "", False))
             continue
-        wrapped = textwrap.wrap(
-            raw_line, width=width, subsequent_indent="  ", drop_whitespace=False,
-        ) or [""]
+        hang = " " * (len(raw_line) - len(raw_line.lstrip(" \t")) + 4)
+        wrapped = _soft_wrap_code_line(raw_line, width, hang) or [""]
         for j, frag in enumerate(wrapped):
             rows.append((lineno, frag, j > 0))
     return rows
+
+
+def _soft_wrap_code_line(line: str, width: int, subsequent_indent: str) -> list[str]:
+    """Soft-wrap one display line, preferring Pythonic break points."""
+    if len(line) <= width:
+        return [line]
+    # Prefer breaks after commas, then spaces (not after '(' — that yields
+    # orphaned `foo(` rows that look worse than a mid-argument wrap).
+    preferred = (", ", ",", " ")
+    rows = []
+    rest = line
+    first = True
+    while rest:
+        limit = width if first else max(8, width - len(subsequent_indent))
+        if len(rest) <= limit:
+            rows.append(rest if first else subsequent_indent + rest)
+            break
+        window = rest[: limit + 1]
+        break_at = -1
+        for sep in preferred:
+            # Search from the right so we fill the line
+            idx = window.rfind(sep)
+            if idx > 0:
+                break_at = idx + len(sep)
+                break
+        if break_at <= 0:
+            break_at = limit
+        chunk = rest[:break_at]
+        rows.append(chunk if first else subsequent_indent + chunk)
+        rest = rest[break_at:]
+        first = False
+    return rows
+
+
+def _bracket_pairs(line: str):
+    """Return (open_idx, close_idx, kind) for each matched (), [], {} outside strings."""
+    from io import BytesIO
+    import tokenize
+
+    stack = []
+    pairs = []
+    try:
+        tokens = tokenize.tokenize(BytesIO((line + "\n").encode("utf-8")).readline)
+        for tok in tokens:
+            if tok.type != tokenize.OP:
+                continue
+            if tok.string in "([{":
+                stack.append((tok.start[1], tok.string))
+            elif tok.string in ")]}":
+                if not stack:
+                    continue
+                open_col, open_ch = stack.pop()
+                want = {"(": ")", "[": "]", "{": "}"}[open_ch]
+                if tok.string == want:
+                    pairs.append((open_col, tok.start[1], open_ch))
+    except tokenize.TokenError:
+        pass
+    return pairs
+
+
+def _split_top_level_args(inner: str) -> list[str]:
+    """Split call/collection insides on commas that are not inside nested brackets/strings."""
+    from io import BytesIO
+    import tokenize
+
+    parts = []
+    depth = 0
+    start = 0
+    try:
+        tokens = list(
+            tokenize.tokenize(BytesIO((inner + "\n").encode("utf-8")).readline)
+        )
+    except tokenize.TokenError:
+        return [inner] if inner.strip() else []
+
+    for tok in tokens:
+        if tok.type == tokenize.OP:
+            if tok.string in "([{":
+                depth += 1
+            elif tok.string in ")]}":
+                depth = max(0, depth - 1)
+            elif tok.string == "," and depth == 0:
+                parts.append(inner[start:tok.start[1]].strip())
+                start = tok.end[1]
+    tail = inner[start:].strip()
+    if tail:
+        parts.append(tail)
+    return [p for p in parts if p]
+
+
+def _break_long_line_pythonic(line: str, max_width: int) -> str:
+    """Explode overflowing (), [], or {} groups into PEP-8 hanging-indent form."""
+    if len(line) <= max_width:
+        return line
+
+    base_indent = len(line) - len(line.lstrip(" \t"))
+    hang = " " * (base_indent + 4)
+    closer_indent = " " * base_indent
+
+    pairs = _bracket_pairs(line)
+    if not pairs:
+        return line
+
+    # Outer groups first. Only explode a group that itself overflows the width
+    # (closing bracket past max_width), so short `foo(a, b)` mid-expression is
+    # left alone while a later overflowing call is expanded.
+    for open_col, close_col, _kind in reversed(pairs):
+        if close_col <= open_col or close_col < max_width:
+            continue
+        inner = line[open_col + 1 : close_col]
+        args = _split_top_level_args(inner)
+        if len(args) < 2:
+            continue
+        rebuilt = (
+            line[: open_col + 1]
+            + "\n"
+            + ",\n".join(hang + a for a in args)
+            + ",\n"
+            + closer_indent
+            + line[close_col:]
+        )
+        return "\n".join(
+            _break_long_line_pythonic(ln, max_width) if len(ln) > max_width else ln
+            for ln in rebuilt.splitlines()
+        )
+
+    # Whole line still long but no single group crosses max_width (e.g. several
+    # medium calls). Explode the rightmost multi-arg group as a last resort.
+    for open_col, close_col, _kind in reversed(pairs):
+        inner = line[open_col + 1 : close_col]
+        args = _split_top_level_args(inner)
+        if len(args) < 2:
+            continue
+        rebuilt = (
+            line[: open_col + 1]
+            + "\n"
+            + ",\n".join(hang + a for a in args)
+            + ",\n"
+            + closer_indent
+            + line[close_col:]
+        )
+        if rebuilt == line:
+            return line
+        return "\n".join(
+            _break_long_line_pythonic(ln, max_width) if len(ln) > max_width else ln
+            for ln in rebuilt.splitlines()
+        )
+    return line
+
+
+
+import textwrap
+def _wrap_comments_in_code(code: str, max_width: int) -> str:
+    out = []
+    for line in code.splitlines():
+        stripped = line.lstrip(" \t")
+        if stripped.startswith("#") and len(line) > max_width:
+            indent = line[:len(line) - len(stripped)]
+            prefix = "# " if stripped.startswith("# ") else "#"
+            text_part = stripped[len(prefix):]
+            wrapped = textwrap.wrap(text_part, width=max_width - len(indent))
+            if not wrapped:
+                out.append(line)
+            else:
+                out.append(f'{indent}"""')
+                for w in wrapped:
+                    out.append(f"{indent}{w}")
+                out.append(f'{indent}"""')
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+def format_pythonic_code(code: str, max_width: int = 42) -> str:
+    """Break long Python lines in a PEP 8 way (black if available, else local expander).
+
+    Used so the IDE shows real source newlines — not mid-line soft wrap — when a
+    line exceeds max_width (e.g. ~42 for 9:16, ~72 for 16:9).
+    """
+    if not code or not code.strip():
+        return code
+
+    lines = code.splitlines()
+    if not any(len(ln) > max_width for ln in lines):
+        return code
+
+    code_clean = code.rstrip("\n")
+    keep_nl = code.endswith("\n")
+
+    # 1. Prefer black when installed
+    try:
+        import black
+
+        try:
+            mode = black.Mode(line_length=max_width)
+            formatted = black.format_str(code_clean, mode=mode).rstrip("\n")
+            return _wrap_comments_in_code(formatted, max_width) + ("\n" if keep_nl else "")
+        except Exception:
+            pass
+
+        try:
+            wrapped = "def _tmp():\n" + "\n".join(
+                "    " + ln for ln in code_clean.splitlines()
+            )
+            res = black.format_str(wrapped, mode=black.Mode(line_length=max_width))
+            unindented = []
+            for ln in res.splitlines()[1:]:
+                if ln.startswith("    "):
+                    unindented.append(ln[4:])
+                elif ln == "":
+                    unindented.append("")
+                else:
+                    unindented.append(ln)
+            formatted = "\n".join(unindented).rstrip("\n")
+            return _wrap_comments_in_code(formatted, max_width) + ("\n" if keep_nl else "")
+        except Exception:
+            pass
+    except ImportError:
+        pass
+
+    # 2. Local fallback — explode calls/collections (no black required)
+    out = []
+    for ln in code_clean.splitlines():
+        out.append(_break_long_line_pythonic(ln, max_width))
+    formatted = "\n".join(out).rstrip("\n")
+    return _wrap_comments_in_code(formatted, max_width) + ("\n" if keep_nl else "")
 
 
 # Token colors — warm charcoal IDE (matches canvas.py theme).
@@ -454,6 +695,15 @@ def normalize_script(data):
     elif not data.get("active_file"):
         data["active_file"] = next(iter(data["files"]), "")
 
+    # Match black/local breaks to the IDE's real character budget (not a guess).
+    _probe_font = load_mono_font(CODE_FONT_LARGE)
+    target_code_width = max(32, _editor_wrap_chars(_probe_font) - 2)
+
+    if data.get("files"):
+        for f_name in data["files"]:
+            if (f_name.endswith(".py") or not "." in f_name) and data["files"][f_name]:
+                data["files"][f_name] = format_pythonic_code(data["files"][f_name], max_width=target_code_width)
+
     for step in data.get("steps", []):
         step.setdefault("action", "type")
         step.setdefault("file", "")
@@ -462,8 +712,12 @@ def normalize_script(data):
         step.setdefault("output", "")
         step.setdefault("reveal", "progressive")
         coerce_view_fields(step)
-        if step["action"] in ("type", "create") and step["add"] and not step["add"].endswith("\n"):
-            step["add"] += "\n"
+        if step["action"] in ("type", "create") and step["add"]:
+            target_f = step.get("file") or data.get("active_file") or "file.py"
+            if target_f.endswith(".py") or not "." in target_f:
+                step["add"] = format_pythonic_code(step["add"], max_width=target_code_width)
+            if not step["add"].endswith("\n"):
+                step["add"] += "\n"
         if step["action"] in ("type", "open", "create") and not step["file"]:
             step["file"] = data.get("active_file") or ""
     return data
@@ -685,15 +939,75 @@ def _cell_heights(cells, code_font, term_font, wrap_w, line_h, term_line_h):
     return heights
 
 
+def _map_spans_to_display_rows(rows, spans_by_line, text_color):
+    """Accurately slice token color spans across wrapped display rows so no row
+    ever draws beyond its own wrapped text or overflows the cell border."""
+    display_rows_with_spans = []
+    cur_row_idx = 0
+    while cur_row_idx < len(rows):
+        lineno, text, is_cont = rows[cur_row_idx]
+        line_display_rows = []
+        while cur_row_idx < len(rows) and rows[cur_row_idx][0] == lineno:
+            line_display_rows.append(rows[cur_row_idx])
+            cur_row_idx += 1
+
+        spans = spans_by_line.get(lineno, [])
+        if not spans:
+            for r_lineno, r_text, r_cont in line_display_rows:
+                display_rows_with_spans.append((r_lineno, r_text, r_cont, [(r_text, text_color)]))
+        else:
+            char_colors = []
+            for frag, color in spans:
+                for c in frag:
+                    char_colors.append((c, color))
+
+            char_idx = 0
+            for j, (r_lineno, r_text, r_cont) in enumerate(line_display_rows):
+                is_subsequent = j > 0
+                indent_len = len(r_text) - len(r_text.lstrip(" \t")) if is_subsequent else 0
+                actual_content = r_text[indent_len:] if is_subsequent else r_text
+
+                row_spans = []
+                if is_subsequent and indent_len > 0 and r_text[:indent_len].strip() == "":
+                    row_spans.append((r_text[:indent_len], text_color))
+
+                cur_chars = char_colors[char_idx : char_idx + len(actual_content)]
+                char_idx += len(actual_content)
+
+                if cur_chars:
+                    buf = [cur_chars[0][0]]
+                    cur_col = cur_chars[0][1]
+                    for c, col in cur_chars[1:]:
+                        if col == cur_col:
+                            buf.append(c)
+                        else:
+                            row_spans.append(("".join(buf), cur_col))
+                            buf = [c]
+                            cur_col = col
+                    row_spans.append(("".join(buf), cur_col))
+
+                # If cursor or extra trailing char not covered by Pygments tokens
+                if len(actual_content) > len(cur_chars):
+                    extra = actual_content[len(cur_chars):]
+                    row_spans.append((extra, text_color))
+
+                if not row_spans and r_text:
+                    row_spans.append((r_text, text_color))
+
+                display_rows_with_spans.append((r_lineno, r_text, r_cont, row_spans))
+
+    return display_rows_with_spans
+
+
 def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
-                      active=False, text_color=TEXT, muted=MUTED, accent=ACCENT):
+                      active=False, text_color=TEXT, muted=MUTED, accent=ACCENT,
+                      min_y=0, max_y=HEIGHT):
     """Draw syntax-highlighted code; box height is sized by the caller."""
     x0, y0, x1, y1 = box
     wrap_w = _editor_wrap_chars(code_font)
     rows = _cell_code_rows(code, cursor, wrap_w)
     max_lines = max(1, (y1 - y0 - CELL_PAD_Y * 2) // line_h)
     first = max(0, len(rows) - max_lines)
-    visible = rows[first: first + max_lines]
 
     source = code or ""
     if cursor:
@@ -702,28 +1016,31 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
     else:
         spans_by_line = highlight_source(source, "cell.py")
 
+    display_rows_with_spans = _map_spans_to_display_rows(rows, spans_by_line, text_color)
+    visible = display_rows_with_spans[first: first + max_lines]
+
     col_advance = code_font.getlength("0") if hasattr(code_font, "getlength") else 11.0
     gutter_w = int(code_font.getlength("000") + 10)
     text_x0 = x0 + CELL_PAD_X + gutter_w + 8
     y = y0 + CELL_PAD_Y
 
     if first > 0 and visible:
-        draw.text((text_x0, y), f"… {first} more …", fill=muted, font=code_font)
+        if y >= min_y and y + line_h <= max_y:
+            draw.text((text_x0, y), f"… {first} more …", fill=muted, font=code_font)
         y += line_h
         if len(visible) > 1:
             visible = visible[1:]
 
-    for lineno, text, is_cont in visible:
-        gutter_color = accent if active else muted
-        gutter_text = f"{lineno:>3}" if not is_cont else "  ·"
-        draw.text((x0 + CELL_PAD_X, y), gutter_text, fill=gutter_color, font=code_font)
-        if not is_cont and lineno in spans_by_line:
+    for lineno, text, is_cont, row_spans in visible:
+        if y >= min_y and y + line_h <= max_y:
+            gutter_color = accent if active else muted
+            gutter_text = f"{lineno:>3}" if not is_cont else "  ·"
+            draw.text((x0 + CELL_PAD_X, y), gutter_text, fill=gutter_color, font=code_font)
+
             x = text_x0
-            for frag, color in spans_by_line[lineno]:
+            for frag, color in row_spans:
                 draw.text((x, y), frag, fill=color, font=code_font)
                 x += code_font.getlength(frag) if hasattr(code_font, "getlength") else len(frag) * col_advance
-        else:
-            draw.text((text_x0, y), text if text else " ", fill=text_color, font=code_font)
         y += line_h
 
 
@@ -764,28 +1081,13 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
     term_line_h = int(TERM_FONT_SIZE * 1.35)
     wrap_w = _editor_wrap_chars(code_font)
 
-    body_top = EDITOR_TOP
+    body_top = HEADER_H
     body_bottom = HEIGHT - NB_PAD
-
-    # Thin header only (no sidebar / toolbar clutter)
-    draw.rectangle([(0, 0), (WIDTH, HEADER_H)], fill=panel)
-    draw.text((NB_PAD, 10), "● ● ●", fill=accent, font=title_font)
-    label = title or (active_file or "notebook").rsplit(".", 1)[0]
-    draw.text((NB_PAD + 90, 10), label, fill=text_color, font=title_font)
-    if run_pressed:
-        # Brief highlight on the Run control when a run step starts — no delay
-        # before output; pressed is visual only for a few frames.
-        _draw_run_button(draw, WIDTH - 12, 0, HEADER_H, small_font, green, pressed=True)
-    else:
-        _draw_run_button(draw, WIDTH - 12, 0, HEADER_H, small_font, green, pressed=False)
-
-    # Full-width notebook body
-    draw.rectangle([(0, body_top), (WIDTH, HEIGHT)], fill=bg)
 
     prompt_x = _nb_content_x0()
     code_box_x0 = prompt_x + PROMPT_COL_W
     cell_x1 = _nb_content_x1()
-    avail_top = body_top + NB_PAD // 2
+    avail_top = body_top + 36
     avail_bottom = body_bottom
     avail_h = avail_bottom - avail_top
 
@@ -820,15 +1122,16 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
         box_y0 = cell_top
         box_y1 = cell_top + h_in
         if box_y1 > avail_top and box_y0 < avail_bottom:
-            draw.text((prompt_x, max(box_y0, avail_top) + 4), in_label,
-                      fill=accent if is_active else muted, font=small_font)
+            if box_y0 >= avail_top - 8:
+                draw.text((prompt_x, box_y0 + 4), in_label,
+                          fill=accent if is_active else muted, font=small_font)
             _rounded_rect(
-                draw, [(code_box_x0, box_y0), (cell_x1, box_y1)],
+                draw, [(code_box_x0, max(box_y0, avail_top)), (cell_x1, min(box_y1, avail_bottom))],
                 fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
             )
             if is_active:
                 draw.rectangle(
-                    [(code_box_x0, box_y0 + 4), (code_box_x0 + 4, box_y1 - 4)],
+                    [(code_box_x0, max(box_y0, avail_top) + 4), (code_box_x0 + 4, min(box_y1, avail_bottom) - 4)],
                     fill=CELL_SELECTED,
                 )
             _draw_code_in_cell(
@@ -836,6 +1139,7 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                 (code_box_x0, box_y0, cell_x1, box_y1),
                 code_font, line_h, active=is_active,
                 text_color=text_color, muted=muted, accent=accent,
+                min_y=avail_top, max_y=avail_bottom,
             )
 
         out_text = cell.get("output")
@@ -850,9 +1154,10 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
             out_y1 = out_y0 + h_out
             out_label = f"Out[{n}]:" if n else "Out[ ]:"
             if out_y1 > avail_top and out_y0 < avail_bottom:
-                draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
+                if out_y0 >= avail_top - 8:
+                    draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
                 _rounded_rect(
-                    draw, [(code_box_x0, out_y0), (cell_x1, out_y1)],
+                    draw, [(code_box_x0, max(out_y0, avail_top)), (cell_x1, min(out_y1, avail_bottom))],
                     fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
                 )
                 ty = out_y0 + CELL_PAD_Y
@@ -866,10 +1171,21 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
 
         y += h_block
 
+    # Clean banner for earlier cells above when scrolled
     if scroll > 0:
-        draw.rectangle([(0, body_top), (WIDTH, body_top + 18)], fill=bg)
-        draw.text((code_box_x0, body_top + 2), "… earlier cells above …",
+        draw.rectangle([(0, body_top), (WIDTH, avail_top)], fill=bg)
+        draw.text((code_box_x0, body_top + 10), "… earlier cells above …",
                   fill=muted, font=tiny_font)
+        draw.line([(code_box_x0, avail_top - 4), (cell_x1, avail_top - 4)], fill=CELL_BORDER, width=1)
+    else:
+        draw.rectangle([(0, body_top), (WIDTH, avail_top)], fill=bg)
+
+    # Top Header Bar — drawn on top so nothing ever bleeds over window title
+    draw.rectangle([(0, 0), (WIDTH, HEADER_H)], fill=panel)
+    draw.line([(0, HEADER_H), (WIDTH, HEADER_H)], fill=CELL_BORDER, width=1)
+    draw.text((NB_PAD, 10), "● ● ●", fill=accent, font=title_font)
+    label = title or (active_file or "notebook").rsplit(".", 1)[0]
+    draw.text((NB_PAD + 90, 10), label, fill=text_color, font=title_font)
 
     return img
 
@@ -1153,15 +1469,35 @@ def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
     return out_path
 
 
+def generate_voice_silent(out_path, duration=3.5, sample_rate=44100):
+    """Generate a silent audio mp3 file for silent test videos."""
+    import subprocess
+    import soundfile as sf
+    num_samples = max(1000, int(duration * sample_rate))
+    silence = np.zeros((num_samples, 2), dtype=np.float32)
+    temp_wav = out_path.rsplit(".", 1)[0] + ".tmp.wav"
+    sf.write(temp_wav, silence, sample_rate)
+    mp3_path = out_path.rsplit(".", 1)[0] + ".mp3"
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", temp_wav, "-ar", "44100", "-b:a", "192k", mp3_path],
+        capture_output=True, check=True,
+    )
+    if os.path.exists(temp_wav):
+        os.remove(temp_wav)
+    return mp3_path
+
+
 def voice_ext(voice) -> str:
-    """Audio container for a given voice engine (.wav for Groq Orpheus/Gemini, .mp3 for Piper/Deepgram/edge)."""
+    """Audio container for a given voice engine (.wav for Groq Orpheus/Gemini, .mp3 for Piper/Deepgram/edge/silent)."""
     if str(voice).startswith("groq:") or str(voice).startswith("gemini:"):
         return ".wav"
     return ".mp3"
 
 
-async def generate_voice(text, voice, out_path):
-    """Groq Orpheus for `groq:<name>`, Gemini for `gemini:<name>`, Deepgram for `deepgram:<name>`, Kokoro for `kokoro:<name>`, else edge_tts."""
+async def generate_voice(text, voice, out_path, duration=3.5):
+    """Groq Orpheus for `groq:<name>`, Gemini for `gemini:<name>`, Deepgram for `deepgram:<name>`, Kokoro for `kokoro:<name>`, 'none'/'silent' for silence, else edge_tts."""
+    if str(voice).lower() in ("none", "silent", "no_audio", "null", "false", "0") or os.environ.get("SYNC_VIDEO_NO_AUDIO") == "1":
+        return generate_voice_silent(out_path, duration=duration)
     if str(voice).startswith("groq:"):
         orpheus_voice = voice.split(":", 1)[1] or "troy"
         return generate_voice_groq(text, out_path, voice=orpheus_voice)
@@ -1324,6 +1660,34 @@ def _get_kokoro_pipeline():
         _KOKORO_PIPELINE = KPipeline(lang_code='a')
     return _KOKORO_PIPELINE
 
+def _normalize_tts_text(text: str) -> str:
+    """Expand code terms and abbreviations that trip Kokoro/Misaki G2P."""
+    replacements = {
+        r"\bdataclass\b": "data class",
+        r"\bdataclasses\b": "data classes",
+        r"\bdefaultdict\b": "default dictionary",
+        r"\bdict\b": "dictionary",
+        r"\bdicts\b": "dictionaries",
+        r"\bitertools\b": "eye ter tools",
+        r"\bfunctools\b": "function tools",
+        r"\basyncio\b": "async I O",
+        r"\blru_cache\b": "L R U cache",
+        r"\bkwargs\b": "kay-wargs",
+        r"\blen\b": "length",
+        r"\bstr\b": "string",
+        r"\bint\b": "integer",
+        r"\bbool\b": "boolean",
+        r"\b__init__\b": "dunder init",
+        r"\b__repr__\b": "dunder repper",
+        r"\b__str__\b": "dunder string",
+        r"\benum\b": "E-num",
+        r"\benums\b": "E-nums",
+    }
+    for pat, rep in replacements.items():
+        text = re.sub(pat, rep, text, flags=re.IGNORECASE)
+    return text
+
+
 def generate_voice_kokoro(text, out_path, voice="af_heart"):
     """Generate TTS using local Kokoro TTS. Returns mp3 file path."""
     import subprocess
@@ -1331,23 +1695,22 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
     import numpy as np
 
     pipeline = _get_kokoro_pipeline()
+    text = _normalize_tts_text(text)
     temp_wav = out_path + ".tmp.wav"
 
-    # Generate audio - process sentence by sentence to isolate errors
     audio_chunks = []
-    sentences = [s.strip() for s in text.replace('!', '.').replace('?', '.').split('.') if s.strip()]
-    if not sentences:
-        sentences = [text]
-
-    for sentence in sentences:
-        if not sentence:
-            continue
-        try:
-            for gs, ps, audio in pipeline(sentence, voice=voice):
-                audio_chunks.append(audio)
-        except TypeError:
-            # Skip problematic sentence
-            continue
+    try:
+        for gs, ps, audio in pipeline(text, voice=voice):
+            audio_chunks.append(audio)
+    except Exception as e:
+        print(f"Kokoro pipeline direct fallback ({e}), trying sentence splitting")
+        sentences = [s.strip() for s in text.replace('!', '.').replace('?', '.').split('.') if s.strip()]
+        for s in sentences:
+            try:
+                for gs, ps, audio in pipeline(s, voice=voice):
+                    audio_chunks.append(audio)
+            except Exception:
+                continue
 
     if not audio_chunks:
         # Ultimate fallback: use empty audio
@@ -1358,9 +1721,10 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
     sf.write(temp_wav, full_audio, 24000)
 
     mp3_path = out_path.rsplit('.', 1)[0] + '.mp3'
-    subprocess.run(["ffmpeg", "-y", "-i", temp_wav, "-af", "atempo=0.9", "-ar", "44100", "-b:a", "192k", mp3_path],
+    subprocess.run(["ffmpeg", "-y", "-i", temp_wav, "-af", "atempo=0.92", "-ar", "44100", "-b:a", "192k", mp3_path],
                    capture_output=True, check=True)
-    os.remove(temp_wav)
+    if os.path.exists(temp_wav):
+        os.remove(temp_wav)
     return mp3_path
 
 
@@ -1372,8 +1736,11 @@ async def prefetch_all_voices(steps, voice, assets_dir="assets"):
     async def one(i, step):
         path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
         say = (step.get("say") or "").strip() or " "
+        dur = float(step.get("duration", 0))
+        if dur <= 0:
+            dur = max(3.0, min(10.0, len(say or step.get("add", "") or "     ") / 14.0))
         async with sem:
-            await generate_voice(say, voice, path)
+            await generate_voice(say, voice, path, duration=dur)
         return path
 
     paths = await asyncio.gather(*[one(i, s) for i, s in enumerate(steps)])
@@ -1518,22 +1885,25 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
     new_len = len(add_code)
     completed_snap = [dict(c) for c in (completed_cells or [])]
 
-    # Typing fills nearly the whole voice so speech and keys move together.
-    # Cap max CPS so short audio + long code stays readable (clip may extend
-    # past TTS with silence after the last word if needed).
-    MAX_CHARS_PER_SEC = 26.0
-    HOLD_AFTER = 0.40
-    MIN_TYPE_WINDOW = 0.9
+    # Typing pacing:
+    # 1. Natural typing speed target: 20-28 chars/sec
+    # 2. Leave comfortable reading hold after typing finishes before clip cut.
+    HOLD_AFTER = max(0.50, min(1.20, audio_dur * 0.18))
+    MIN_TYPE_WINDOW = 0.80
 
     if new_len <= 0:
         type_window = 0.0
         duration = audio_dur
     else:
-        # 1) Stretch to the full narration window (talk while coding).
+        # Available room while narrator is speaking
         room = max(MIN_TYPE_WINDOW, audio_dur - HOLD_AFTER)
-        # 2) Floor: never type faster than MAX_CHARS_PER_SEC.
-        min_window = new_len / MAX_CHARS_PER_SEC
-        type_window = max(room, min_window)
+        # Natural typing time at ~24 chars/sec
+        natural_time = new_len / 24.0
+        # Fit smoothly inside available room without sluggish stretching
+        type_window = min(room, max(natural_time, MIN_TYPE_WINDOW))
+        # Cap max typing speed for long blocks
+        min_window = new_len / 38.0
+        type_window = max(type_window, min_window)
         duration = snap_duration(max(audio_dur, type_window + HOLD_AFTER))
 
     def chars_at(t: float) -> int:
@@ -1609,11 +1979,29 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 # ============================================================================
 
 def main():
-    # Paths: defaults for a single render; override via env for batch
-    # (see generate_python_tutorial_videos.ps1).
+    import sys
+    # Paths: defaults for a single render; override via env or CLI args
     script_path = os.environ.get("SYNC_VIDEO_SCRIPT", "script_sync.json")
     out_path = os.environ.get("SYNC_VIDEO_OUT", "output_sync.mp4")
     assets_dir = os.environ.get("SYNC_VIDEO_ASSETS", "assets")
+
+    # CLI override support: python sync_video_gen.py [out_path] [script_path]
+    args = [a for a in sys.argv[1:] if not a.startswith("-")]
+    if args:
+        if args[0].endswith(".mp4"):
+            out_path = args[0]
+            if len(args) > 1 and args[1].endswith(".json"):
+                script_path = args[1]
+        elif args[0].endswith(".json"):
+            script_path = args[0]
+            if len(args) > 1 and args[1].endswith(".mp4"):
+                out_path = args[1]
+
+    for i, a in enumerate(sys.argv[1:]):
+        if a in ("--out", "-o") and i + 1 < len(sys.argv) - 1:
+            out_path = sys.argv[i + 2]
+        elif a in ("--script", "-s") and i + 1 < len(sys.argv) - 1:
+            script_path = sys.argv[i + 2]
 
     os.makedirs(assets_dir, exist_ok=True)
 
@@ -1670,6 +2058,22 @@ def main():
     # Prepare clip generation tasks
     clip_tasks = []
     for i, step in enumerate(steps):
+        action = step.get("action", "type")
+        target = step.get("file") or active_file
+        add_code = step.get("add", "")
+        cmd = step.get("cmd", "").strip()
+        output = step.get("output", "")
+
+        # If switching to a new file/module, start a fresh notebook session
+        if (action == "create" or (target and target != active_file)):
+            if target not in files:
+                files[target] = ""
+            active_file = target
+            completed_cells = []
+            active_cell_code = ""
+            prev_full_output = ""
+            next_exec = 1
+
         clip_tasks.append((
             step, dict(files), active_file, list(terminal_lines),
             list(completed_cells), active_cell_code, voice, assets_dir, states, i,
@@ -1677,20 +2081,10 @@ def main():
         ))
         
         # Update state for next step
-        action = step.get("action", "type")
-        target = step.get("file") or active_file
-        add_code = step.get("add", "")
-        cmd = step.get("cmd", "").strip()
-        output = step.get("output", "")
-        
-        if action in ("open", "create", "type"):
-            if target not in files:
-                files[target] = ""
-            active_file = target
-            if action in ("create", "type") and add_code:
-                cell_add = _notebook_cell_add(add_code, active_cell_code)
-                files[active_file] += add_code
-                active_cell_code += cell_add
+        if action in ("create", "type") and add_code:
+            cell_add = _notebook_cell_add(add_code, active_cell_code)
+            files[active_file] += add_code
+            active_cell_code += cell_add
         elif action == "run":
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:

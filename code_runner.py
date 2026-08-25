@@ -38,7 +38,7 @@ CACHE_DIR = os.path.join("assets", "runs")
 _DENIED_IMPORTS = {
     "subprocess", "socket", "ctypes", "shutil", "multiprocessing", "urllib",
     "http", "requests", "webbrowser", "importlib", "winreg", "pty", "signal",
-    "pickle", "asyncio",
+    "pickle",
 }
 _DENIED_CALLS = {
     ("os", "system"), ("os", "popen"), ("os", "remove"), ("os", "unlink"),

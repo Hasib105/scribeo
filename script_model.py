@@ -115,6 +115,7 @@ class Step(BaseModel):
     whiteboard: Whiteboard | None = None
     slide: Slide | None = None
     listing: Listing | None = None
+    duration: float | None = None
 
     model_config = ConfigDict(extra="forbid")
 

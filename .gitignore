@@ -16,5 +16,11 @@ remotion/.remotion/
 
 *remotion/
 python_tutorial/
+shorts/
 py/*.mp4
 py/assets_*/
+
+
+voice_tests/
+python_none_course/
+imgs/
