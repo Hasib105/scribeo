@@ -211,12 +211,23 @@ def _boxes_overlap(a: tuple, b: tuple) -> bool:
     return ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
 
 
-def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray):
+def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
+                       obstacle_boxes: list | None = None):
     """Readable edge label: sit off the arrow (prefer above), on a solid pill.
 
     Midpoint-on-arrow placement collides with short edges and fat table cards
     (classic SELF JOIN failure). Perpendicular offset + dark fill keeps the
     join condition legible like a real tutorial callout.
+
+    `obstacle_boxes` (node boxes + every earlier edge label already placed)
+    lets a fan-in/fan-out of edges into one node — e.g. three threads all
+    pointing at one lock — avoid stacking their labels on top of each other.
+    Every candidate used to prefer "above the arrow" unconditionally, so
+    for a fan of edges converging from different angles, several labels'
+    "above" landed in the same patch of screen (e.g. two different threads'
+    labels both crowding the gap between them, reading as if the wrong
+    thread was still waiting). Now it falls back to the other side of the
+    arrow, then a bigger lift, before accepting an overlap.
     """
     lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
     vec = end - start
@@ -227,7 +238,7 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
     else:
         unit = vec / length
         mid = (start + end) / 2.0
-    # Rotate 90°; pick the more "upward" perpendicular so labels read above.
+    # Rotate 90°; the "upward" perpendicular is the preferred (not only) side.
     perp = np.array([-unit[1], unit[0], 0.0])
     if perp[1] < 0:
         perp = -perp
@@ -237,8 +248,25 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
     free_w = max(0.9, length * 0.7)
     _fit_mobject(lab, free_w, 0.7, pad=0.95)
     badge = _pill_badge(lab, color)
-    # Keep badge on-frame if arrow is at the edge.
-    badge.move_to(mid + perp * lift)
+
+    def box_at(p):
+        hw, hh = badge.width / 2, badge.height / 2
+        return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
+
+    def clear(p):
+        if not obstacle_boxes:
+            return True
+        b = box_at(p)
+        return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
+
+    candidates = [
+        mid + perp * lift,
+        mid - perp * lift,
+        mid + perp * lift * 1.7,
+        mid - perp * lift * 1.7,
+    ]
+    pos = next((c for c in candidates if clear(c)), candidates[0])
+    badge.move_to(pos)
     return _clamp_to_frame(badge)
 
 
@@ -253,7 +281,9 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
 # instead of rendering wherever their x/y says, even on top of a shape.
 # v7: detailed pictogram nodes (thread, cpu, gear, lock, docker, …) caption
 # below the icon instead of centering the label on top of its own detail.
-RENDERER_VERSION = 7
+# v8: edge labels avoid overlapping each other (a fan of edges into one
+# node no longer crowds every label into the same "above the arrow" spot).
+RENDERER_VERSION = 8
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
@@ -1781,6 +1811,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         _color(e.get("label_color") or e.get("color"), "orange"),
                         start,
                         end,
+                        obstacle_boxes=obstacle_boxes,
                     )
                     steps.append(("fade", badge, 12.0))
                     obstacle_boxes.append(_box_of(badge))
