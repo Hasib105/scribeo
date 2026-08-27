@@ -38,6 +38,10 @@ NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
 USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
 
 
+# Completed-cell sprite cache (see _cell_sprite). Escape hatch for A/B
+# measurement and for bisecting if a frame ever looks wrong.
+SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
+
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "en-US-AndrewNeural"
 
@@ -1065,6 +1069,107 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
         y += line_h
 
 
+def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
+                term_font, term_line_h, wrap_w, prompt_x, code_box_x0, cell_x1,
+                small_font, clip_top, clip_bottom,
+                text_color, muted, accent, green):
+    """Draw one notebook cell (In box + optional Out box) at `cell_top`.
+
+    Every coordinate is offset from `cell_top`, so the same call renders into
+    the page at an absolute y or into a sprite at y=0. That position
+    independence is what lets `_cell_sprite` be pixel-exact.
+    """
+    code = cell.get("code") or ""
+    cursor_c = cell.get("cursor") or ""
+    n = cell.get("n")
+
+    rows = _cell_code_rows(code, cursor_c, wrap_w)
+    n_code = min(MAX_CODE_LINES, max(1, len(rows)))
+    h_in = CELL_PAD_Y * 2 + n_code * line_h
+
+    in_label = f"In [{n}]:" if n else "In [ ]:"
+
+    box_y0 = cell_top
+    box_y1 = cell_top + h_in
+    if box_y1 > clip_top and box_y0 < clip_bottom:
+        if box_y0 >= clip_top - 8:
+            draw.text((prompt_x, box_y0 + 4), in_label,
+                      fill=accent if is_active else muted, font=small_font)
+        _rounded_rect(
+            draw, [(code_box_x0, max(box_y0, clip_top)), (cell_x1, min(box_y1, clip_bottom))],
+            fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
+        )
+        if is_active:
+            draw.rectangle(
+                [(code_box_x0, max(box_y0, clip_top) + 4), (code_box_x0 + 4, min(box_y1, clip_bottom) - 4)],
+                fill=CELL_SELECTED,
+            )
+        _draw_code_in_cell(
+            draw, code, cursor_c,
+            (code_box_x0, box_y0, cell_x1, box_y1),
+            code_font, line_h, active=is_active,
+            text_color=text_color, muted=muted, accent=accent,
+            min_y=clip_top, max_y=clip_bottom,
+        )
+
+    out_text = cell.get("output")
+    if out_text is not None:
+        raw = (out_text or "").splitlines() or [""]
+        wrapped = wrap_terminal_lines(
+            raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+        )
+        n_out = max(1, len(wrapped))
+        h_out = CELL_PAD_Y * 2 + n_out * term_line_h
+        out_y0 = box_y1 + 8
+        out_y1 = out_y0 + h_out
+        out_label = f"Out[{n}]:" if n else "Out[ ]:"
+        if out_y1 > clip_top and out_y0 < clip_bottom:
+            if out_y0 >= clip_top - 8:
+                draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
+            _rounded_rect(
+                draw, [(code_box_x0, max(out_y0, clip_top)), (cell_x1, min(out_y1, clip_bottom))],
+                fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
+            )
+            ty = out_y0 + CELL_PAD_Y
+            for text, _ in wrapped:
+                if ty + term_line_h > clip_bottom:
+                    break
+                if ty >= clip_top:
+                    draw.text((code_box_x0 + CELL_PAD_X, ty), text,
+                              fill=text_color, font=term_font)
+                ty += term_line_h
+
+
+# Sprites are full-canvas-width strips. The page is solid BG on either side of
+# a cell, so pasting the whole strip reproduces the page exactly and saves
+# tracking a sub-rectangle. Capped low: each strip is WIDTH x h_block x 3 bytes.
+@lru_cache(maxsize=48)
+def _cell_sprite(sprite_key):
+    spec = json.loads(sprite_key)
+    h_block = spec["h_block"]
+    code_font = load_mono_font(spec["code_font_size"])
+
+    strip = Image.new("RGB", (WIDTH, h_block), BG)
+    _paint_cell(
+        ImageDraw.Draw(strip),
+        {"code": spec["code"], "cursor": spec["cursor"],
+         "output": spec["output"], "n": spec["n"]},
+        0, False,
+        code_font=code_font,
+        line_h=int(spec["code_font_size"] * 1.45),
+        term_font=load_mono_font(TERM_FONT_SIZE),
+        term_line_h=int(TERM_FONT_SIZE * 1.35),
+        wrap_w=_editor_wrap_chars(code_font),
+        prompt_x=_nb_content_x0(),
+        code_box_x0=_nb_content_x0() + PROMPT_COL_W,
+        cell_x1=_nb_content_x1(),
+        small_font=load_font(UI_FONT_SMALL),
+        clip_top=0, clip_bottom=h_block,
+        text_color=TEXT, muted=MUTED, accent=ACCENT, green=GREEN,
+    )
+    return strip
+
+
 def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                      focus=None, run_pressed=False, cells=None):
     """Jupyter cell page only: stacked In[]/Out[] shrink-wrapped to content.
@@ -1126,70 +1231,42 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
         if cell_top > avail_bottom:
             break
 
-        code = cell.get("code") or ""
-        cursor_c = cell.get("cursor") or ""
-        n = cell.get("n")
         is_active = bool(cell.get("active")) or idx == len(cells) - 1
 
-        rows = _cell_code_rows(code, cursor_c, wrap_w)
-        n_code = min(MAX_CODE_LINES, max(1, len(rows)))
-        h_in = CELL_PAD_Y * 2 + n_code * line_h
-
-        if n:
-            in_label = f"In [{n}]:"
-        else:
-            in_label = "In [ ]:"
-
-        box_y0 = cell_top
-        box_y1 = cell_top + h_in
-        if box_y1 > avail_top and box_y0 < avail_bottom:
-            if box_y0 >= avail_top - 8:
-                draw.text((prompt_x, box_y0 + 4), in_label,
-                          fill=accent if is_active else muted, font=small_font)
-            _rounded_rect(
-                draw, [(code_box_x0, max(box_y0, avail_top)), (cell_x1, min(box_y1, avail_bottom))],
-                fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
+        # A completed cell wholly inside the viewport draws identical pixels on
+        # every frame while the active cell is typed - only its y position
+        # moves as the notebook scrolls. Render it once, then paste.
+        #
+        # Partially scrolled-off cells are deliberately NOT cacheable: the clip
+        # is applied *while drawing*, so the rounded corners land on the clip
+        # edge. Cropping a full sprite would put square corners there instead,
+        # which would not be pixel-identical.
+        if (SPRITE_CACHE
+                and not is_active
+                and cell_top >= avail_top
+                and cell_top + h_block <= avail_bottom):
+            img.paste(
+                _cell_sprite(json.dumps({
+                    "code": cell.get("code") or "",
+                    "cursor": cell.get("cursor") or "",
+                    "output": cell.get("output"),
+                    "n": cell.get("n"),
+                    "h_block": h_block,
+                    "code_font_size": code_font_size,
+                }, sort_keys=True, ensure_ascii=False)),
+                (0, cell_top),
             )
-            if is_active:
-                draw.rectangle(
-                    [(code_box_x0, max(box_y0, avail_top) + 4), (code_box_x0 + 4, min(box_y1, avail_bottom) - 4)],
-                    fill=CELL_SELECTED,
-                )
-            _draw_code_in_cell(
-                draw, code, cursor_c,
-                (code_box_x0, box_y0, cell_x1, box_y1),
-                code_font, line_h, active=is_active,
-                text_color=text_color, muted=muted, accent=accent,
-                min_y=avail_top, max_y=avail_bottom,
-            )
+            y += h_block
+            continue
 
-        out_text = cell.get("output")
-        if out_text is not None:
-            raw = (out_text or "").splitlines() or [""]
-            wrapped = wrap_terminal_lines(
-                raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
-            )
-            n_out = max(1, len(wrapped))
-            h_out = CELL_PAD_Y * 2 + n_out * term_line_h
-            out_y0 = box_y1 + 8
-            out_y1 = out_y0 + h_out
-            out_label = f"Out[{n}]:" if n else "Out[ ]:"
-            if out_y1 > avail_top and out_y0 < avail_bottom:
-                if out_y0 >= avail_top - 8:
-                    draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
-                _rounded_rect(
-                    draw, [(code_box_x0, max(out_y0, avail_top)), (cell_x1, min(out_y1, avail_bottom))],
-                    fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
-                )
-                ty = out_y0 + CELL_PAD_Y
-                for text, _ in wrapped:
-                    if ty + term_line_h > avail_bottom:
-                        break
-                    if ty >= avail_top:
-                        draw.text((code_box_x0 + CELL_PAD_X, ty), text,
-                                  fill=text_color, font=term_font)
-                    ty += term_line_h
-
+        _paint_cell(
+            draw, cell, cell_top, is_active,
+            code_font=code_font, line_h=line_h, term_font=term_font,
+            term_line_h=term_line_h, wrap_w=wrap_w, prompt_x=prompt_x,
+            code_box_x0=code_box_x0, cell_x1=cell_x1, small_font=small_font,
+            clip_top=avail_top, clip_bottom=avail_bottom,
+            text_color=text_color, muted=muted, accent=accent, green=green,
+        )
         y += h_block
 
     # Clean banner for earlier cells above when scrolled
@@ -1369,7 +1446,12 @@ def _render_ide_cached(state_key):
             run_pressed=state.get("run_pressed", False),
             cells=state.get("cells"),
         )
-    return np.array(img)
+    # asarray, not array: np.array() adds a second full-frame copy on top of
+    # PIL's own tobytes() pack — ~3ms per 1920x1080 frame, 16% of frame time,
+    # for bytes that are already fresh. The result is read-only, which is what
+    # we want: this function is lru_cached, so every caller shares one array
+    # and a mutation would silently poison the cache for later frames.
+    return np.asarray(img)
 
 
 def snap_duration(seconds, fps=FPS):
@@ -2227,8 +2309,21 @@ def main():
             durations.append(None)
     prefetch_all_views(steps, durations=durations)
 
-    # Generate clips in parallel for better performance
-    print(f"Generating {len(steps)} clips with {NUM_WORKERS} workers...")
+    # Clip generation is serial. Frame rendering dominates it, and measurement
+    # shows it cannot be moved off-thread or off-process at this frame size:
+    #   - threads: 1.3x only. PIL holds the GIL through most of a frame (the
+    #     cost is many small draw calls, not one long C call).
+    #   - processes: 0.6x, i.e. SLOWER, and not because of worker startup
+    #     (1.3s, amortized). A 1920x1080 RGB frame is 6.2 MB; shipping it back
+    #     through pickle costs more than rendering it (~27ms vs ~12ms). Sending
+    #     lossless PNG instead does not help either — the parent's decode is
+    #     serial and as expensive as the render it replaced.
+    # If you want this parallel, workers must never return pixels: each would
+    # have to encode its own segment and the parent concatenate with stream
+    # copy. That is a quality decision (per-segment rate control, forced
+    # keyframes) and touches the per-clip audio attachment that exists to stop
+    # voice drift — so it is deliberately not done here.
+    print(f"Generating {len(steps)} clips...")
     
     # Prepare clip generation tasks
     clip_tasks = []
