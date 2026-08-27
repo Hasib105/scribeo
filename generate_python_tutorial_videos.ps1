@@ -21,7 +21,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = $PSScriptRoot
-$tutorialDir = Join-Path $repoRoot "python_tutorial"
+$tutorialDir = Join-Path $repoRoot "python_pitfalls"
 $python = Join-Path $repoRoot ".venv\Scripts\python.exe"
 
 if (-not (Test-Path $python)) {

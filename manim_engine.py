@@ -64,6 +64,23 @@ ICON_SHAPES = {
     "table", "schema", "card",
 }
 
+# Shapes that are plain, empty containers (a rectangle, circle, diamond, …) —
+# a label reads naturally CENTERED inside these, flowchart-node style. Every
+# other custom pictogram built further below (thread, cpu, gear, lock,
+# robot, docker, …) draws its own internal detail (pins, dots, lifelines,
+# a keyhole, …) that a centered label would land directly on top of, so
+# those fall through to the "icon on top, caption below" treatment instead —
+# the same pattern ICON_SHAPES already uses via build_icon's label_room.
+# Default to this "caption below" behavior for anything NOT in this set,
+# rather than the reverse, so a shape added later doesn't silently regress
+# into the overlap this set exists to prevent.
+CONTAINER_SHAPES = {
+    "box", "circle", "diamond", "hexagon", "triangle", "star", "pentagon",
+    "octagon", "cylinder", "capsule", "stadium", "parallelogram", "trapezoid",
+    "process", "decision", "data", "terminator", "use_case", "shield",
+    "function", "blob", "wave", "cloud",
+}
+
 # NOTE: there used to be a BUILTIN_SHAPES constant here documenting the
 # geometry/glyph shapes below. It was dead — referenced nowhere, dispatch
 # never consulted it — and it was wrong (heptagon/decagon/heart/donut were
@@ -156,34 +173,13 @@ def _stacked_text(lines: list[str], font_size: int, color: str, *, weight: str =
     return g
 
 
-def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray):
-    """Readable edge label: sit off the arrow (prefer above), on a solid pill.
-
-    Midpoint-on-arrow placement collides with short edges and fat table cards
-    (classic SELF JOIN failure). Perpendicular offset + dark fill keeps the
-    join condition legible like a real tutorial callout.
-    """
+def _pill_badge(lab, color: str, pad_x: float = 0.14, pad_y: float = 0.08):
+    """Wrap a text mobject in a solid rounded pill (dark fill) so it stays
+    legible over any diagram background — shared by edge labels and
+    annotations, which used to render as bare colored text with nothing
+    behind it."""
     from manim import RoundedRectangle, VGroup
 
-    lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
-    vec = end - start
-    length = float(np.linalg.norm(vec[:2]))
-    if length < 1e-6:
-        unit = np.array([1.0, 0.0, 0.0])
-        mid = start.copy()
-    else:
-        unit = vec / length
-        mid = (start + end) / 2.0
-    # Rotate 90°; pick the more "upward" perpendicular so labels read above.
-    perp = np.array([-unit[1], unit[0], 0.0])
-    if perp[1] < 0:
-        perp = -perp
-    # Short edges need more lift so text clears both node borders.
-    lift = max(0.55, min(1.1, 0.45 + 0.65 * (1.5 / max(length, 0.35))))
-    # Also cap label width to the free gap so it never spans into both boxes.
-    free_w = max(0.9, length * 0.7)
-    _fit_mobject(lab, free_w, 0.7, pad=0.95)
-    pad_x, pad_y = 0.14, 0.08
     bg = RoundedRectangle(
         width=float(lab.width) + pad_x * 2,
         height=float(lab.height) + pad_y * 2,
@@ -193,15 +189,85 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
         fill_color=BG,
         fill_opacity=0.94,
     )
-    badge = VGroup(bg, lab)
-    # Keep badge on-frame if arrow is at the edge.
-    pos = mid + perp * lift
-    max_x = FRAME_W / 2 - badge.width / 2 - 0.15
-    max_y = FRAME_H / 2 - badge.height / 2 - 0.15
+    bg.move_to(lab.get_center())
+    return VGroup(bg, lab)
+
+
+def _clamp_to_frame(mob, margin: float = 0.15):
+    """Keep a mobject fully on-frame (used after any manual repositioning)."""
+    pos = mob.get_center()
+    max_x = FRAME_W / 2 - mob.width / 2 - margin
+    max_y = FRAME_H / 2 - mob.height / 2 - margin
     pos[0] = float(np.clip(pos[0], -max_x, max_x))
     pos[1] = float(np.clip(pos[1], -max_y, max_y))
+    mob.move_to(pos)
+    return mob
+
+
+def _boxes_overlap(a: tuple, b: tuple) -> bool:
+    """AABB overlap test for (x0, y0, x1, y1) boxes in Manim coordinates."""
+    ax0, ay0, ax1, ay1 = a
+    bx0, by0, bx1, by1 = b
+    return ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
+
+
+def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
+                       obstacle_boxes: list | None = None):
+    """Readable edge label: sit off the arrow (prefer above), on a solid pill.
+
+    Midpoint-on-arrow placement collides with short edges and fat table cards
+    (classic SELF JOIN failure). Perpendicular offset + dark fill keeps the
+    join condition legible like a real tutorial callout.
+
+    `obstacle_boxes` (node boxes + every earlier edge label already placed)
+    lets a fan-in/fan-out of edges into one node — e.g. three threads all
+    pointing at one lock — avoid stacking their labels on top of each other.
+    Every candidate used to prefer "above the arrow" unconditionally, so
+    for a fan of edges converging from different angles, several labels'
+    "above" landed in the same patch of screen (e.g. two different threads'
+    labels both crowding the gap between them, reading as if the wrong
+    thread was still waiting). Now it falls back to the other side of the
+    arrow, then a bigger lift, before accepting an overlap.
+    """
+    lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
+    vec = end - start
+    length = float(np.linalg.norm(vec[:2]))
+    if length < 1e-6:
+        unit = np.array([1.0, 0.0, 0.0])
+        mid = start.copy()
+    else:
+        unit = vec / length
+        mid = (start + end) / 2.0
+    # Rotate 90°; the "upward" perpendicular is the preferred (not only) side.
+    perp = np.array([-unit[1], unit[0], 0.0])
+    if perp[1] < 0:
+        perp = -perp
+    # Short edges need more lift so text clears both node borders.
+    lift = max(0.55, min(1.1, 0.45 + 0.65 * (1.5 / max(length, 0.35))))
+    # Also cap label width to the free gap so it never spans into both boxes.
+    free_w = max(0.9, length * 0.7)
+    _fit_mobject(lab, free_w, 0.7, pad=0.95)
+    badge = _pill_badge(lab, color)
+
+    def box_at(p):
+        hw, hh = badge.width / 2, badge.height / 2
+        return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
+
+    def clear(p):
+        if not obstacle_boxes:
+            return True
+        b = box_at(p)
+        return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
+
+    candidates = [
+        mid + perp * lift,
+        mid - perp * lift,
+        mid + perp * lift * 1.7,
+        mid - perp * lift * 1.7,
+    ]
+    pos = next((c for c in candidates if clear(c)), candidates[0])
     badge.move_to(pos)
-    return badge
+    return _clamp_to_frame(badge)
 
 
 # Bump whenever a change affects rendered pixels for unchanged input (e.g. the
@@ -211,7 +277,13 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray)
 # would otherwise be served unchanged.
 # v4: label fitting, edge badge labels, class/uml section text, table sizing.
 # v5: IDE warm palette + monospace (Consolas) for all Manim chrome/labels.
-RENDERER_VERSION = 5
+# v6: annotations get a legibility pill + get nudged clear of node boxes
+# instead of rendering wherever their x/y says, even on top of a shape.
+# v7: detailed pictogram nodes (thread, cpu, gear, lock, docker, …) caption
+# below the icon instead of centering the label on top of its own detail.
+# v8: edge labels avoid overlapping each other (a fan of edges into one
+# node no longer crowds every label into the same "above the arrow" spot).
+RENDERER_VERSION = 8
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
@@ -589,14 +661,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mob.set_points_smoothly([np.array(p) for p in pts])
                 # ── Programming shapes ──
                 elif shape == "terminal":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw, height=mh, corner_radius=0.08,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
                     bar = Rectangle(width=mw, height=mh * 0.15, stroke_width=0,
                                     fill_color="#333355", fill_opacity=1)
                     bar.move_to([center[0], center[1] + mh * 0.42, 0])
-                    steps.append(("create", bar, 6.0))
+                    group.add(body, bar)
+                    mob = group
                 elif shape == "code_brackets":
                     lb = _text("{", font_size=int(min(mw, mh) * 1.2), color=stroke)
                     rb = _text("}", font_size=int(min(mw, mh) * 1.2), color=stroke)
@@ -1232,16 +1307,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group.add(head, eye_l, eye_r, antenna, ant_dot)
                     mob = group
                 elif shape == "gpu":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.75, height=mh * 0.55, corner_radius=0.06,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
+                    group.add(body)
                     for i in range(3):
                         x = center[0] - mw * 0.2 + i * mw * 0.2
                         pin = Rectangle(width=mw * 0.06, height=mh * 0.12, stroke_width=2,
                                         stroke_color=stroke, fill_opacity=0)
                         pin.move_to([x, center[1] - mh * 0.35, 0])
-                        steps.append(("create", pin, 4.0))
+                        group.add(pin)
+                    mob = group
                 elif shape == "chip":
                     group = VGroup()
                     body = Square(side_length=min(mw, mh) * 0.6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1293,16 +1372,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             group.add(pin)
                     mob = group
                 elif shape == "memory":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.65, height=mh * 0.35, corner_radius=0.04,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
+                    group.add(body)
                     for i in range(6):
                         x = center[0] - mw * 0.2 + i * mw * 0.08
                         chip = Rectangle(width=mw * 0.05, height=mh * 0.15, stroke_width=2,
                                          stroke_color=stroke, fill_opacity=0)
                         chip.move_to([x, center[1], 0])
-                        steps.append(("create", chip, 3.0))
+                        group.add(chip)
+                    mob = group
                 elif shape == "disk":
                     group = VGroup()
                     outer = Circle(radius=min(mw, mh) * 0.38, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1578,16 +1661,19 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group.add(dot)
                     mob = group
                 elif shape == "map":
-                    mob = RoundedRectangle(
+                    group = VGroup()
+                    body = RoundedRectangle(
                         width=mw * 0.8, height=mh * 0.65, corner_radius=0.06,
                         stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
                     )
+                    body.move_to(center)
                     fold1 = Line(
                         [center[0] - mw * 0.1, center[1] - mh * 0.32, 0],
                         [center[0] - mw * 0.1, center[1] + mh * 0.32, 0],
                         stroke_color=stroke, stroke_width=2, stroke_opacity=0.4,
                     )
-                    steps.append(("create", fold1, 5.0))
+                    group.add(body, fold1)
+                    mob = group
                 elif shape == "clock":
                     group = VGroup()
                     outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
@@ -1630,6 +1716,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     _fit_mobject(content, mw, mh, pad=0.88)
                     steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
                     node_mobs[nid] = VGroup(mob, content)
+                elif label and shape not in CONTAINER_SHAPES:
+                    # Detailed pictogram — caption below, not centered on
+                    # top of the icon's own internal detail.
+                    label_room = 0.28
+                    icon_h = mh * (1.0 - label_room)
+                    mob.move_to([center[0], center[1] + mh * label_room / 2, 0])
+                    if mob.width > mw * 1.05:
+                        mob.scale_to_fit_width(mw)
+                    if mob.height > icon_h * 1.05:
+                        mob.scale_to_fit_height(icon_h * 0.95)
+                    lab = _stacked_text(
+                        _label_lines(label), font_size=18, color=label_color,
+                    )
+                    _fit_mobject(lab, mw * 0.95, mh * label_room * 0.9)
+                    lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
+                    steps.append(("write", lab, 12.0))
+                    node_mobs[nid] = VGroup(mob, lab)
                 elif label:
                     lab = _stacked_text(
                         _label_lines(label), font_size=22, color=label_color,
@@ -1642,6 +1745,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     node_mobs[nid] = mob
 
                 by_id[nid] = n
+
+            # Obstacles annotations must stay clear of: every node box up
+            # front, plus every edge-label badge as it's created below (both
+            # used to be invisible to the annotation placer, which only knew
+            # about the x/y it was told to render at).
+            def _box_of(mob):
+                c = mob.get_center()
+                return (c[0] - mob.width / 2, c[1] - mob.height / 2,
+                        c[0] + mob.width / 2, c[1] + mob.height / 2)
+
+            obstacle_boxes = []
+            for n in nodes:
+                ncx = n["x"] + n.get("w", 140) / 2
+                ncy = n["y"] + n.get("h", 70) / 2
+                nc = _to_manim(ncx, ncy)
+                nmw, nmh = _size(n.get("w", 140), n.get("h", 70))
+                obstacle_boxes.append((nc[0] - nmw / 2, nc[1] - nmh / 2, nc[0] + nmw / 2, nc[1] + nmh / 2))
 
             def border_point(node, toward):
                 cx = node["x"] + node.get("w", 140) / 2
@@ -1691,8 +1811,10 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         _color(e.get("label_color") or e.get("color"), "orange"),
                         start,
                         end,
+                        obstacle_boxes=obstacle_boxes,
                     )
                     steps.append(("fade", badge, 12.0))
+                    obstacle_boxes.append(_box_of(badge))
 
                 if e.get("icon") == "cloud":
                     mid = (start + end) / 2 + np.array([0, 0.55, 0])
@@ -1708,22 +1830,52 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         il.next_to(cloud, direction=np.array([0, -1, 0]), buff=0.08)
                         steps.append(("write", il, 8.0))
 
+            ann_margin = 0.12
+
             for ann in annotations:
                 text = ann.get("text") or ann.get("label") or ""
                 if not text:
                     continue
+                color = _color(ann.get("color"), "red")
                 lab = _stacked_text(
                     _label_lines(text),
                     font_size=int(ann.get("size") or 22),
-                    color=_color(ann.get("color"), "red"),
+                    color=color,
                 )
-                # Annotations use left-edge placement historically — keep that,
-                # but clamp width so long callouts don't run off-frame.
-                max_ann_w = FRAME_W * 0.55
-                _fit_mobject(lab, max_ann_w, FRAME_H * 0.35, pad=0.98)
-                lab.move_to(_to_manim(float(ann.get("x", 100)), float(ann.get("y", 100))))
-                lab.shift([lab.width / 2, 0, 0])
-                steps.append(("write", lab, 12.0))
+                # Cap width so long callouts don't run off-frame.
+                max_ann_w = FRAME_W * 0.4
+                _fit_mobject(lab, max_ann_w, FRAME_H * 0.25, pad=0.98)
+                badge = _pill_badge(lab, color)
+
+                def box_at(p):
+                    hw, hh = badge.width / 2 + ann_margin, badge.height / 2 + ann_margin
+                    return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
+
+                def clear_of_obstacles(p):
+                    b = box_at(p)
+                    return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
+
+                # Annotations use left-edge anchoring historically — the given
+                # x/y is the anchor's left edge, not the badge's center.
+                anchor = _to_manim(float(ann.get("x", 100)), float(ann.get("y", 100)))
+                pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
+
+                if not clear_of_obstacles(pos):
+                    half_h = badge.height / 2 + ann_margin
+                    ax0, _ay0, ax1, _ay1 = box_at(pos)
+                    candidates = []
+                    for ox0, oy0, ox1, oy1 in obstacle_boxes:
+                        if ax0 < ox1 and ax1 > ox0:  # this obstacle is in the way vertically
+                            candidates.append(np.array([pos[0], oy1 + half_h, 0.0]))  # above it
+                            candidates.append(np.array([pos[0], oy0 - half_h, 0.0]))  # below it
+                    candidates.append(pos + np.array([0.0, 1.2, 0.0]))
+                    candidates.append(pos - np.array([0.0, 1.2, 0.0]))
+                    pos = next((c for c in candidates if clear_of_obstacles(c)), candidates[0])
+
+                badge.move_to(pos)
+                _clamp_to_frame(badge)
+                steps.append(("write", badge, 12.0))
+                obstacle_boxes.append(_box_of(badge))
 
             total_w = sum(w for _, _, w in steps) or 1.0
             for kind, mob, w in steps:

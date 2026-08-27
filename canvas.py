@@ -12,7 +12,23 @@ from functools import lru_cache
 from PIL import Image, ImageFont
 
 
-WIDTH, HEIGHT = 1920, 1080
+import sys
+
+_ratio = os.environ.get("SYNC_VIDEO_RATIO", os.environ.get("CANVAS_RATIO", "")).strip().lower()
+if not _ratio:
+    for arg in sys.argv:
+        if "shorts" in arg.lower() or "9:16" in arg.lower() or "vertical" in arg.lower():
+            _ratio = "9:16"
+            break
+
+if _ratio in ("9:16", "vertical", "shorts", "portrait"):
+    WIDTH, HEIGHT = 1080, 1920
+elif _ratio in ("16:9", "horizontal", "landscape", "long", "widescreen"):
+    WIDTH, HEIGHT = 1920, 1080
+elif os.environ.get("CANVAS_WIDTH") and os.environ.get("CANVAS_HEIGHT"):
+    WIDTH, HEIGHT = int(os.environ["CANVAS_WIDTH"]), int(os.environ["CANVAS_HEIGHT"])
+else:
+    WIDTH, HEIGHT = 1920, 1080
 
 
 # ---------------------------------------------------------------------------
