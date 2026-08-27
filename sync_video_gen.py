@@ -24,7 +24,9 @@ from pygments.token import Token
 from pygments.util import ClassNotFound
 
 import code_runner
+import paths
 import script_model as sm
+from paths import MANIM_CACHE_DIR
 from canvas import (
     WIDTH, HEIGHT, load_font, load_mono_font,
     BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
@@ -1564,7 +1566,7 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
 
     dtitle = resolved.get("title") or title
     key = _cache_key(resolved, dur, dtitle, FPS)
-    out_mp4 = os.path.join("assets", "manim", f"diagram_{key}.mp4")
+    out_mp4 = os.path.join(MANIM_CACHE_DIR, f"diagram_{key}.mp4")
     os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
     ok = render_manim_diagram(
         resolved, duration=dur, out_mp4=out_mp4, title=dtitle, fps=FPS,
@@ -1593,7 +1595,7 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
     )
     import hashlib
     key_hash = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
-    out_mp4 = os.path.join("assets", "manim", f"view_{canonical_kind}_{key_hash}.mp4")
+    out_mp4 = os.path.join(MANIM_CACHE_DIR, f"view_{canonical_kind}_{key_hash}.mp4")
     os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
     ok = render_manim_view(kind, payload or {}, dur, out_mp4, title=title, fps=FPS)
     if not ok or not os.path.exists(out_mp4):
@@ -1965,7 +1967,7 @@ def prefetch_all_views(steps, durations=None):
 
     ok = 0
     for kind, payload, title, dur, i in jobs:
-        tmp_out = os.path.join("assets", "manim", f"_prefetch_tmp_{i}.mp4")
+        tmp_out = os.path.join(MANIM_CACHE_DIR, f"_prefetch_tmp_{i}.mp4")
         try:
             if kind == "diagram":
                 success = render_manim_diagram(payload, dur, tmp_out, title=title, fps=FPS)
@@ -2144,30 +2146,37 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 
 def main():
     import sys
-    # Paths: defaults for a single render; override via env or CLI args
-    script_path = os.environ.get("SYNC_VIDEO_SCRIPT", "script_sync.json")
-    out_path = os.environ.get("SYNC_VIDEO_OUT", "output_sync.mp4")
-    assets_dir = os.environ.get("SYNC_VIDEO_ASSETS", "assets")
+    # Paths: everything lives under projects/<slug>/ — see paths.py. Naming the
+    # script is enough; its video and assets directory are derived from it.
+    script_arg = os.environ.get("SYNC_VIDEO_SCRIPT")
+    out_arg = os.environ.get("SYNC_VIDEO_OUT")
+    assets_arg = os.environ.get("SYNC_VIDEO_ASSETS")
 
-    # CLI override support: python sync_video_gen.py [out_path] [script_path]
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if args:
-        if args[0].endswith(".mp4"):
-            out_path = args[0]
-            if len(args) > 1 and args[1].endswith(".json"):
-                script_path = args[1]
-        elif args[0].endswith(".json"):
-            script_path = args[0]
-            if len(args) > 1 and args[1].endswith(".mp4"):
-                out_path = args[1]
+    # CLI overrides: [<slug>/<stem> | *.json] [*.mp4] / --script / --out
+    positional = [a for a in sys.argv[1:] if not a.startswith("-")]
+    for a in positional:
+        if a.endswith(".mp4"):
+            out_arg = a
+        else:
+            script_arg = a
 
     for i, a in enumerate(sys.argv[1:]):
         if a in ("--out", "-o") and i + 1 < len(sys.argv) - 1:
-            out_path = sys.argv[i + 2]
-        elif a in ("--script", "-s") and i + 1 < len(sys.argv) - 1:
-            script_path = sys.argv[i + 2]
+            out_arg = sys.argv[i + 2]
+        elif a in ("--script", "-s", "--project", "-p") and i + 1 < len(sys.argv) - 1:
+            script_arg = sys.argv[i + 2]
+
+    script_path, out_path, assets_dir = paths.resolve(script_arg, out_arg, assets_arg)
+    if not script_path.exists():
+        known = ", ".join(p.slug for p in paths.list_projects()) or "(none yet)"
+        raise SystemExit(
+            f"Script not found: {script_path}\n"
+            f"Pass a script as <project-slug>/<script-stem>. Projects: {known}"
+        )
+    script_path, out_path, assets_dir = str(script_path), str(out_path), str(assets_dir)
 
     os.makedirs(assets_dir, exist_ok=True)
+    paths.ensure_caches()
 
     with open(script_path, "r", encoding="utf-8") as f:
         data = normalize_script(json.load(f))

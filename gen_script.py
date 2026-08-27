@@ -11,7 +11,10 @@ again -> refuse to write if it's still broken (unless --force).
 
 CLI:
     python gen_script.py "python lambda functions with explanation"
-    python gen_script.py "hash tables" --out script_sync.json --force
+    python gen_script.py "hash tables" --project cs-fundamentals --force
+
+Output always lands in projects/<slug>/scripts/ (see paths.py) — never the
+repo root.
 """
 
 import argparse
@@ -19,7 +22,10 @@ import json
 import os
 import re
 
+from pathlib import Path
+
 import catalog
+import paths
 import script_model as sm
 import validate_script as vs
 
@@ -315,13 +321,26 @@ def main(argv=None) -> int:
     from dotenv import load_dotenv
     load_dotenv()
 
-    parser = argparse.ArgumentParser(description="Generate a tutorial script_sync.json from a topic.")
+    parser = argparse.ArgumentParser(description="Generate a tutorial script from a topic.")
     parser.add_argument("topic", nargs="*", help="Tutorial topic, e.g. 'python lambda functions'")
-    parser.add_argument("--out", default="script_sync.json")
+    parser.add_argument("--project", "-p", default=paths.DEFAULT_PROJECT,
+                        help="project slug to write into (default: %(default)s)")
+    parser.add_argument("--out", default=None,
+                        help="explicit output path; normally omit and let --project decide")
     parser.add_argument("--force", action="store_true", help="write even if validation still has errors")
     args = parser.parse_args(argv)
 
     topic = " ".join(args.topic) or "URL shortener system design: architecture and request flow"
+
+    # Scripts always land in projects/<slug>/scripts/ — never the repo root.
+    if args.out:
+        out_path = Path(args.out)
+    else:
+        proj = paths.project(args.project).ensure()
+        out_path = proj.script(paths.slugify(topic)[:60])
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    args.out = str(out_path)
+
     data, report = generate(topic)
 
     print(report.format())

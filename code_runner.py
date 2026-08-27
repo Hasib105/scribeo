@@ -32,8 +32,11 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from paths import RUNS_CACHE_DIR
+
 RUNNER_VERSION = 1
-CACHE_DIR = os.path.join("assets", "runs")
+# Shared, content-hashed run cache — see paths.py for the repo layout.
+CACHE_DIR = str(RUNS_CACHE_DIR)
 
 _DENIED_IMPORTS = {
     "subprocess", "socket", "ctypes", "shutil", "multiprocessing", "urllib",

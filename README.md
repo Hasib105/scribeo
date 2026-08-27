@@ -9,6 +9,39 @@ editor tabs, and a scripted terminal panel.
 See `.claude/skills/tutorial-video/SKILL.md` for the full authoring guide
 (step schema, Python/CS tutorial templates, validation rules).
 
+## Repo layout — where things go
+
+Engine modules live in the repo root. **Everything else — every script, every
+video, every byte of audio — lives under `projects/`.** Nothing is ever written
+to the repo root, and `projects/` and `.cache/` are both gitignored, so git
+only ever shows engine changes.
+
+```
+projects/<slug>/
+  scripts/<stem>.json    the tutorial script — author here
+  videos/<stem>.mp4      the render — derived from the script path
+  assets/<stem>/         that script's per-step TTS audio
+  build/                 one-off generators, notebooks, metadata, scratch
+
+.cache/manim/            content-hashed Manim clips, shared across projects
+.cache/runs/             code-execution results, shared across projects
+```
+
+`paths.py` is the single source of truth. Naming a script is enough — its
+video and assets directory are derived from it, so two projects can never
+collide on `assets/step_000.mp3` the way they used to.
+
+```bash
+uv run render.py --list                    # projects and what's rendered
+uv run render.py --new my-course           # scaffold projects/my-course/
+uv run render.py my-course                 # render every script in it
+uv run render.py my-course/03_loops        # render one script
+uv run render.py my-course --skip-rendered # only what's missing
+```
+
+Never create a new top-level folder for a series — `uv run render.py --new <slug>`
+instead. Never write a JSON or MP4 to the repo root.
+
 ## View modes
 
 | Action | What you see | Renderer |
@@ -23,9 +56,9 @@ All non-IDE views render through Manim — one visual language for every
 explanation shot. No Excalidraw, no Mermaid, no PIL sketch boards.
 
 ```bash
-pip install manim matplotlib
-copy examples\neon_stateless.json script_sync.json
-python sync_video_gen.py
+uv run render.py --new demo
+# author projects/demo/scripts/stateless.json, then:
+uv run render.py demo/stateless
 ```
 
 ```json
@@ -53,10 +86,31 @@ Domains auto-detected by `gen_script.py`: `system_design`, `physics`,
 `cs_theory`, `math`, `ml`, `programming`.
 
 ## Install
+
+Dependencies live in `pyproject.toml` and are pinned by `uv.lock`. `uv sync`
+creates and manages `.venv` — you never activate it, `uv run` does that.
+
 ```bash
-pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ffmpeg matplotlib manim pygments
+uv sync                       # core: render + default edge-tts voices
+uv sync --extra llm           # + gen_script.py (Groq)
+uv sync --extra tts-cloud     # + Deepgram / Gemini voices
+uv sync --extra tts-local     # + local Kokoro TTS (large, pulls torch)
+uv sync --all-extras          # everything
+uv sync --group dev           # + pytest
 ```
-+ ffmpeg on the system (`winget install Gyan.FFmpeg` / `brew install ffmpeg`)
+
+`uv sync` prunes anything not in the lock, so pass the extras you actually
+use — a bare `uv sync` will remove the optional TTS backends.
+
+Also needed on the system: **ffmpeg**
+(`winget install Gyan.FFmpeg` / `brew install ffmpeg`).
+
+Run anything through uv — no venv activation, no `python` on PATH needed:
+
+```bash
+uv run render.py --list
+uv run pytest
+```
 
 ## Script format (IDE)
 
@@ -76,10 +130,22 @@ pip install groq pydantic python-dotenv edge-tts moviepy pillow numpy imageio-ff
 
 Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still work.
 
+## Build
+
+```bash
+uv run render.py <slug>            # whole project
+uv run render.py <slug>/<stem>     # one script
+```
+
+Videos land in `projects/<slug>/videos/`, TTS audio in
+`projects/<slug>/assets/<stem>/`. `sync_video_gen.py` can also be called
+directly — `uv run sync_video_gen.py <slug>/<stem>` — and derives the same
+paths through `paths.py`.
+
 ## Validate before building
 
 ```bash
-python validate_script.py script_sync.json --execute
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 ```
 
 Hard-fails on fabricated terminal output, narration/code mismatches, unknown
@@ -101,7 +167,7 @@ round-trip on errors before writing the file.
 - Math uses **matplotlib mathtext** (no LaTeX install needed/used anywhere in
   this pipeline) rendered into a Manim `ImageMobject`. Formulas must not be
   dumped into `type`/`add` — use a `math` step.
-- Manim clips are cached under `assets/manim/`, keyed by content + duration +
+- Manim clips are cached under `.cache/manim/`, keyed by content + duration +
   a renderer version (bumped whenever a change would alter already-rendered
   pixels, so stale caches can't silently linger).
 - Manim rendering is deliberately **serial**, not thread-pooled — its
