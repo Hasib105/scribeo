@@ -25,6 +25,7 @@ projects/<slug>/
 
 .cache/manim/            content-hashed Manim clips, shared across projects
 .cache/runs/             code-execution results, shared across projects
+.cache/icons/            file-type icons fetched on demand, shared
 ```
 
 `paths.py` is the single source of truth. Naming a script is enough — its

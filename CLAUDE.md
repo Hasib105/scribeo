@@ -18,6 +18,7 @@ projects/<slug>/
 
 .cache/manim/            shared content-hashed Manim clips
 .cache/runs/             shared code-execution results
+.cache/icons/            file-type icons fetched on demand (icons/README.md)
 ```
 
 `paths.py` is the single source of truth for this layout. `projects/` and

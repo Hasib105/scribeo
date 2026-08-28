@@ -582,19 +582,36 @@ def _notebook_output_lines(terminal_lines):
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# File-type icons: the real Material Icon Theme set VS Code shows, vendored as
-# PNGs under icons/ (see icons/README.md for provenance and how to regenerate).
-# Drawing them by hand was the previous approach and it never got past
-# "geometric approximation"; these are the actual icons, alpha-composited into
-# the frame, so a .py, a .json and a .md are recognizable at a glance.
+# File-type icons: the real Material Icon Theme set VS Code shows.
+#
+# Three layers, tried in order, so a render is never blocked on the network and
+# never limited to a hardcoded list of languages:
+#
+#   1. icons/*.png   — a vendored offline baseline (see icons/README.md)
+#   2. .cache/icons/ — whatever was downloaded on an earlier render
+#   3. the CDN       — the theme's own manifest says which icon a filename
+#                      wants; the SVG is fetched, rasterized once, and cached
+#
+# So a Rust tutorial gets the Rust icon without anyone editing a table here,
+# and a machine with no network still renders every common file type. Set
+# SYNC_VIDEO_ICON_FETCH=0 to pin it to the vendored set.
 # ---------------------------------------------------------------------------
 
 ICON_W = 20
-FOLDER_ICON = "folder-base"
-FALLBACK_ICON = "document"
+ICON_THEME_VERSION = "5.38.1"
+ICON_CDN = f"https://cdn.jsdelivr.net/npm/material-icon-theme@{ICON_THEME_VERSION}"
+ICON_FETCH = os.environ.get("SYNC_VIDEO_ICON_FETCH", "1") != "0"
+ICON_TIMEOUT = 10
+ICON_RASTER_PX = 128
+
+FOLDER_ICON = "folder-open"     # the tree draws every folder expanded
+FALLBACK_ICON = "file"          # the theme's own default for "no idea"
 TREE_FG = (186, 183, 168)       # row labels: between TEXT and MUTED
 INDENT_GUIDE = (48, 54, 52)
 
+# Fast path: the vendored icons, so an ordinary Python/web render resolves
+# every row from disk and never looks at the manifest or the network. Anything
+# missing here falls through to the manifest, which knows ~1400 extensions.
 _ICON_BY_EXT = {
     ".py": "python", ".pyi": "python", ".pyw": "python",
     ".ipynb": "jupyter",
@@ -622,16 +639,78 @@ _ICON_BY_EXT = {
     ".txt": "document", ".rst": "document",
 }
 
-# Whole filenames that outrank the extension, the way the theme does it.
+# Whole filenames outrank the extension, the way the theme does it.
 _ICON_BY_NAME = {
     "readme.md": "readme",
     "license": "license", "license.md": "license", "license.txt": "license",
     "dockerfile": "docker", "docker-compose.yml": "docker",
 }
 
+_ICON_NET_DEAD = False          # one failed fetch disables the rest of the run
+_ICON_LOGGED = set()
+
+
+def _icon_log(message):
+    if message not in _ICON_LOGGED:
+        _ICON_LOGGED.add(message)
+        print(f"[icons] {message}")
+
+
+def _icon_fetch(url, timeout=ICON_TIMEOUT):
+    """GET `url`, or None if fetching is off/failing. Never raises: a missing
+    icon must degrade to a blank cell, not kill a 20-minute render."""
+    global _ICON_NET_DEAD
+    if not ICON_FETCH or _ICON_NET_DEAD:
+        return None
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.read()
+    except Exception as exc:
+        _ICON_NET_DEAD = True
+        _icon_log(f"offline — using the vendored set only ({exc})")
+        return None
+
+
+@lru_cache(maxsize=1)
+def _icon_manifest():
+    """The theme's icon-theme manifest (filename/extension -> icon), cached on
+    disk. Downloaded at most once ever, and only when the fast path misses."""
+    path = paths.ICONS_CACHE_DIR / f"material-icons-{ICON_THEME_VERSION}.json"
+    raw = path.read_bytes() if path.exists() else None
+    if raw is None:
+        raw = _icon_fetch(f"{ICON_CDN}/dist/material-icons.json", timeout=30)
+        if raw is None:
+            return None
+        _icon_write(path, raw)
+        _icon_log(f"cached the icon manifest ({len(raw) // 1024} KB)")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def _icon_write(path, data):
+    """Write into the icon cache atomically — several render workers can be
+    fetching the same icon at once, and a half-written PNG poisons the cache."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _manifest_icon(key, table):
+    """Resolve one manifest lookup to an icon name (its SVG's stem)."""
+    manifest = _icon_manifest()
+    if not manifest:
+        return None
+    definition = manifest.get(table, {}).get(key)
+    icon_path = (manifest.get("iconDefinitions", {}).get(definition) or {}).get("iconPath")
+    return os.path.splitext(os.path.basename(icon_path))[0] if icon_path else None
+
 
 def _icon_name(path):
-    """Material icon name for `path` — the filename wins over the extension."""
+    """Material icon name for `path` — filename first, then extension."""
     name = os.path.basename(path).lower()
     if name in _ICON_BY_NAME:
         return _ICON_BY_NAME[name]
@@ -639,21 +718,67 @@ def _icon_name(path):
         return "git"
     if name.startswith(".env"):
         return "tune"
-    return _ICON_BY_EXT.get(os.path.splitext(name)[1], FALLBACK_ICON)
+    ext = os.path.splitext(name)[1]
+    if ext in _ICON_BY_EXT:
+        return _ICON_BY_EXT[ext]
+    by_name = _manifest_icon(name, "fileNames")
+    if by_name:
+        return by_name
+    # Longest extension wins, so index.d.ts is a TS definition, not just TS.
+    parts = name.split(".")
+    for i in range(1, len(parts)):
+        by_ext = _manifest_icon(".".join(parts[i:]), "fileExtensions")
+        if by_ext:
+            return by_ext
+    return FALLBACK_ICON
 
 
-@lru_cache(maxsize=128)
+def _folder_icon_name(name):
+    """Folders get their themed icon too — src, tests, api and ~4600 others."""
+    return _manifest_icon(name.lower(), "folderNamesExpanded") or FOLDER_ICON
+
+
+@lru_cache(maxsize=512)
+def _icon_png(name):
+    """Path to `name`'s PNG: vendored, else cached, else fetched. None if the
+    icon can't be had at all (offline and not vendored)."""
+    vendored = paths.ICONS_DIR / f"{name}.png"
+    if vendored.exists():
+        return vendored
+    cached = paths.ICONS_CACHE_DIR / f"{name}.png"
+    if cached.exists():
+        return cached
+    svg = _icon_fetch(f"{ICON_CDN}/icons/{name}.svg")
+    if svg is None:
+        return None
+    try:
+        import resvg_py
+        png = bytes(resvg_py.svg_to_bytes(
+            svg_string=svg.decode("utf-8"),
+            width=ICON_RASTER_PX, height=ICON_RASTER_PX,
+        ))
+    except ImportError:
+        _icon_log("resvg-py isn't installed, so new icons can't be rasterized "
+                  "— run `uv sync` (vendored icons still work)")
+        return None
+    except Exception as exc:
+        _icon_log(f"could not rasterize {name}: {exc}")
+        return None
+    _icon_write(cached, png)
+    _icon_log(f"downloaded {name}")
+    return cached
+
+
+@lru_cache(maxsize=256)
 def _icon_image(name, size):
-    """The icon PNG at `size`, or None when it isn't vendored.
+    """The icon at `size`, or None when it isn't available.
 
     Cached per (name, size): a frame pastes ~20 of these, and decoding plus
     resampling a PNG per row per frame would show up in the render budget.
     """
-    path = paths.ICONS_DIR / f"{name}.png"
-    if not path.exists():
-        if name == FALLBACK_ICON:
-            return None
-        return _icon_image(FALLBACK_ICON, size)
+    path = _icon_png(name)
+    if path is None:
+        return _icon_image(FALLBACK_ICON, size) if name != FALLBACK_ICON else None
     with Image.open(path) as src:
         return src.convert("RGBA").resize((size, size), Image.LANCZOS)
 
@@ -787,7 +912,7 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
             draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
         if kind == "dir":
             _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
-            _paste_icon(img, icon_x, cy - ICON_W // 2, FOLDER_ICON)
+            _paste_icon(img, icon_x, cy - ICON_W // 2, _folder_icon_name(label))
         else:
             _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
         label_x = icon_x + ICON_W + 7

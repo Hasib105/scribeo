@@ -18,6 +18,9 @@ dependencies = [
     "pydantic>=2.9",
     "pygments>=2.18",
     "python-dotenv>=1.0",
+    # Rasterizes a Material icon SVG the first time a file type shows up that
+    # the vendored icons/ baseline doesn't cover (see sync_video_gen._icon_png).
+    "resvg-py>=0.1",
 ]
 
 [project.optional-dependencies]

@@ -39,6 +39,8 @@ RUNS_CACHE_DIR = CACHE_DIR / "runs"
 
 #: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
 ICONS_DIR = ROOT / "icons"
+#: icons fetched on demand for types the vendored baseline doesn't cover
+ICONS_CACHE_DIR = CACHE_DIR / "icons"
 
 #: project used when the caller names no project — keeps ad-hoc renders out of root
 DEFAULT_PROJECT = "scratch"
