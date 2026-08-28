@@ -17,10 +17,19 @@ import hashlib
 import json
 import os
 
-from canvas import looks_like_math, render_latex_to_image, resolve_math_reveal, _sanitize_mathtext
+from canvas import _sanitize_mathtext, looks_like_math, render_latex_to_image, resolve_math_reveal
 from manim_engine import (
-    ASSETS_MANIM_DIR, PALETTE, PIXEL_W, PIXEL_H, FRAME_W, FRAME_H, BG,
-    _to_manim, _size, _color, _text, render_scene_to_mp4, manim_available,
+    ASSETS_MANIM_DIR,
+    BG,
+    FRAME_W,
+    PALETTE,
+    PIXEL_H,
+    PIXEL_W,
+    _color,
+    _size,
+    _text,
+    _to_manim,
+    manim_available,
 )
 
 TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
@@ -44,7 +53,7 @@ def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -
     """Cached matplotlib-mathtext render to a transparent PNG file path."""
     if color_hex is None:
         color_hex = PALETTE["ink"]
-    key = hashlib.sha1(f"{latex}|{fontsize}|{color_hex}".encode("utf-8")).hexdigest()[:16]
+    key = hashlib.sha1(f"{latex}|{fontsize}|{color_hex}".encode()).hexdigest()[:16]
     os.makedirs(TEX_CACHE_DIR, exist_ok=True)
     path = os.path.join(TEX_CACHE_DIR, f"tex_{key}.png")
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -62,11 +71,11 @@ def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -
 def require_math_backend(context: str = "") -> None:
     try:
         import matplotlib  # noqa: F401
-    except ImportError:
+    except ImportError as exc:
         raise SystemExit(
-            f"Math typesetting needs matplotlib (mathtext backend), which is not installed"
+            "Math typesetting needs matplotlib (mathtext backend), which is not installed"
             f"{f' ({context})' if context else ''}. Run: pip install matplotlib"
-        )
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -78,13 +87,13 @@ MARGIN_PX = 80
 
 
 def _add_chrome(scene_steps: list, mode_label: str, title: str):
-    """Header bar + mode label + title, matching the diagram scene's chrome."""
-    from manim import Rectangle, Line
+    """Mode label + title, matching the diagram scene's chrome.
 
-    bar = Rectangle(
-        width=FRAME_W, height=_size(0, HEADER_BAR_H_PX)[1],
-        stroke_width=0, fill_color=PALETTE.get("ink", "#1a1a2e"), fill_opacity=0.0,
-    )
+    There used to be a header-bar Rectangle here too, built with
+    `fill_opacity=0.0` and never appended to `scene_steps` — invisible twice
+    over. Removed rather than revived: the chrome has read as label + title in
+    every rendered clip to date.
+    """
     if mode_label:
         mode_txt = _text(mode_label.upper(), font_size=16, color=_color("gray"))
         mode_txt.move_to(_to_manim(MARGIN_PX + 60, 26))
@@ -106,7 +115,7 @@ def _wrap_row(*parts):
     for a math-looking line), which forces Group. Picking the right container
     up front means the reveal animation just checks isinstance() on the row.
     """
-    from manim import VGroup, Group, VMobject
+    from manim import Group, VGroup, VMobject
     if all(isinstance(p, VMobject) for p in parts):
         return VGroup(*parts)
     return Group(*parts)
@@ -120,7 +129,7 @@ def _reveal_anim(mob, cls_write, cls_fade):
 def _play_queue(scene, steps, duration: float, draw_frac: float = 0.82):
     """Same timing model as the diagram scene: proportional run-time by
     weight, floored at one frame, rescaled if the floor makes it overrun."""
-    from manim import Create, Write, FadeIn, FadeOut, AnimationGroup
+    from manim import AnimationGroup, Create, FadeIn, FadeOut, Write
 
     draw_budget = max(0.5, duration * draw_frac)
     hold = max(0.15, duration - draw_budget)
@@ -134,7 +143,7 @@ def _play_queue(scene, steps, duration: float, draw_frac: float = 0.82):
     raw_rts = [max(floor_rt, draw_budget * (w / total_w)) for _, _, w in steps]
     scale = draw_budget / sum(raw_rts) if sum(raw_rts) > draw_budget else 1.0
 
-    for (kind, mob, _w), rt in zip(steps, raw_rts):
+    for (kind, mob, _w), rt in zip(steps, raw_rts, strict=True):
         rt = max(floor_rt, rt * scale)
         if kind == "create":
             scene.play(Create(mob), run_time=rt)
@@ -197,7 +206,7 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
     mode_label: overrides the default "Derivation"/"Notes" kicker above the
     title — pass "" to show just the title (the slide builder does this;
     a slide is the title card itself, not annotated notes)."""
-    from manim import Scene, VGroup, Group, Circle, RoundedRectangle
+    from manim import Circle, RoundedRectangle, Scene, VGroup
 
     lines = [str(x) for x in (payload.get("lines") or [])]
     numbered = payload.get("style", "numbered") != "bullet"
@@ -231,8 +240,9 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                 else:
                     # Handwritten fonts (Segoe Print, Ink Free, …) lack ▸/▶
                     # glyphs and render them as hex boxes — draw the chevron.
-                    from manim import RegularPolygon
                     import math
+
+                    from manim import RegularPolygon
                     group_marker = RegularPolygon(
                         n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
                     ).scale(0.10).rotate(-math.pi / 2)

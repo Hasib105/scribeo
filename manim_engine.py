@@ -14,6 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
+from canvas import THEME, mono_font_family
+from paths import MANIM_CACHE_DIR
+
 
 def _stable_seed(*parts) -> int:
     """Deterministic replacement for abs(hash(x)) — Python's str hash is
@@ -26,11 +29,6 @@ def _stable_seed(*parts) -> int:
     digest = hashlib.sha1(payload).digest()
     return int.from_bytes(digest[:4], "big")
 
-
-from canvas import THEME, mono_font_family
-
-
-from paths import MANIM_CACHE_DIR
 
 # Shared, content-hashed Manim clip cache — see paths.py for the repo layout.
 ASSETS_MANIM_DIR = str(MANIM_CACHE_DIR)
@@ -369,9 +367,23 @@ def resolve_diagram(diagram: dict | None) -> dict | None:
 def _build_scene_class(diagram: dict, title: str, duration: float):
     """Create a Manim Scene class closed over this diagram."""
     from manim import (
-        Scene, VGroup, RoundedRectangle, Rectangle, Circle, Polygon,
-        Arrow, Dot, Line, Cross, Create, Write, FadeIn, GrowArrow,
-        Arc, Ellipse, Square, Star, Triangle, RegularPolygon, VMobject,
+        Arc,
+        Arrow,
+        Circle,
+        Create,
+        Cross,
+        Dot,
+        Ellipse,
+        FadeIn,
+        GrowArrow,
+        Line,
+        Polygon,
+        Rectangle,
+        RoundedRectangle,
+        Scene,
+        Square,
+        VGroup,
+        Write,
     )
     # Cylinder is a 3D Surface mobject imported lazily inside the "cylinder"
     # shape branch only — a Manim build without it must not break every diagram.
@@ -881,7 +893,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         name_lines, rest = name_lines[:1], name_lines[1:]
                         # Heuristic: lines ending with () go to methods
                         for ln in rest:
-                            if ln.endswith("()") or ln.startswith("+") and "(" in ln:
+                            if ln.endswith("()") or (ln.startswith("+") and "(" in ln):
                                 methods.append(ln)
                             else:
                                 attrs.append(ln)
@@ -1850,11 +1862,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 _fit_mobject(lab, max_ann_w, FRAME_H * 0.25, pad=0.98)
                 badge = _pill_badge(lab, color)
 
-                def box_at(p):
+                def box_at(p, badge=badge):
                     hw, hh = badge.width / 2 + ann_margin, badge.height / 2 + ann_margin
                     return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
 
-                def clear_of_obstacles(p):
+                def clear_of_obstacles(p, box_at=box_at):
                     b = box_at(p)
                     return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
 

@@ -99,13 +99,6 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Tests assert on private helpers on purpose — that is the unit under test.
 "tests/*" = ["S101"]
-# TODO: drop these two entries once the 9:16 aspect-ratio work in progress on
-# manim_engine.py / manim_views.py lands. They carry 25 pre-existing findings
-# (import order, unused imports, two loop-variable captures) that predate that
-# work; fixing them now would mean committing a half-finished feature along
-# with the cleanup. Everything else in the repo is clean under this config.
-"manim_engine.py" = ["I001", "F401", "E402", "B023", "B905", "UP012", "RUF021", "RUF100"]
-"manim_views.py" = ["I001", "F401", "E402", "F841", "B904", "B905", "UP012", "RUF100"]
 
 [tool.ruff.lint.isort]
 known-first-party = [
