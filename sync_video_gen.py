@@ -581,46 +581,257 @@ def _notebook_output_lines(terminal_lines):
 # a literal "app/models.py" string in a flat list.
 # ---------------------------------------------------------------------------
 
-_EXT_COLORS = {
-    ".py": ACCENT,
-    ".js": YELLOW, ".jsx": YELLOW, ".ts": YELLOW, ".tsx": YELLOW,
-    ".json": ORANGE,
-    ".md": MUTED,
-    ".html": ORANGE,
-    ".css": PURPLE,
-    ".txt": MUTED,
-    ".yml": ORANGE, ".yaml": ORANGE,
-}
+# ---------------------------------------------------------------------------
+# File-type icons. A column of identical dots reads as "some files"; what
+# makes a real explorer scannable is that .py, .json and .md are told apart in
+# peripheral vision. Each family gets a drawn glyph, or a one/two-character
+# symbol where the symbol *is* the icon ({} for JSON, TS for TypeScript).
+# Everything is drawn inside a square box of side ICON_W.
+# ---------------------------------------------------------------------------
+
+ICON_W = 18
+ICON_BLUE = (124, 165, 196)
+ICON_AQUA = (127, 187, 179)
+FOLDER_FG = (139, 160, 172)     # folder glyph — cool, so it reads as chrome
+TREE_FG = (186, 183, 168)       # row labels: between TEXT and MUTED
+INDENT_GUIDE = (48, 54, 52)
 
 
-def _ext_color(path):
-    _, ext = os.path.splitext(path)
-    return _EXT_COLORS.get(ext.lower(), GREEN)
+def _icon_spec(path):
+    """(kind, color, text) for one path; `text` is used only by kind "text"."""
+    name = os.path.basename(path).lower()
+    ext = os.path.splitext(name)[1]
+    if name.startswith(".git"):
+        return "git", ORANGE, ""
+    if name.startswith(".env"):
+        return "gear", YELLOW, ""
+    if ext in (".py", ".pyi", ".pyw"):
+        return "python", None, ""
+    if ext == ".ipynb":
+        return "text", ORANGE, "[]"
+    if ext == ".md":
+        return "text", ICON_BLUE, "M↓"
+    if ext == ".json":
+        return "text", YELLOW, "{}"
+    if ext in (".js", ".jsx", ".mjs"):
+        return "text", YELLOW, "JS"
+    if ext in (".ts", ".tsx"):
+        return "text", ICON_BLUE, "TS"
+    if ext in (".html", ".htm", ".xml"):
+        return "text", ORANGE, "<>"
+    if ext in (".css", ".scss", ".sass"):
+        return "text", PURPLE, "#"
+    if ext in (".yml", ".yaml", ".toml", ".ini", ".cfg"):
+        return "gear", ORANGE, ""
+    if ext == ".lock":
+        return "lock", MUTED, ""
+    if ext in (".csv", ".tsv"):
+        return "grid", GREEN, ""
+    if ext in (".sh", ".bash", ".ps1", ".bat"):
+        return "text", GREEN, "$_"
+    if ext in (".sql", ".db", ".sqlite"):
+        return "db", ICON_AQUA, ""
+    return "page", MUTED, ""
+
+
+@lru_cache(maxsize=64)
+def _icon_font(text):
+    """Largest bold UI font whose `text` still fits the ICON_W box."""
+    for size in (14, 13, 12, 11, 10, 9):
+        font = load_font(size, bold=True)
+        if font.getlength(text) <= ICON_W:
+            return font
+    return load_font(9, bold=True)
+
+
+def _draw_icon_text(draw, x, y, text, color):
+    font = _icon_font(text)
+    l, t, r, b = font.getbbox(text)
+    draw.text((x + (ICON_W - (r - l)) / 2 - l, y + (ICON_W - (b - t)) / 2 - t),
+              text, fill=color, font=font)
+
+
+def _draw_file_icon(draw, x, y, path, bg=SIDEBAR):
+    """File-type glyph for `path`, in the ICON_W box with top-left (x, y)."""
+    kind, color, text = _icon_spec(path)
+    s = ICON_W
+    if kind == "python":
+        # Two interlocking rounded squares with a counter-dot each: the Python
+        # logo reduced to what still reads at 18px.
+        half = int(s * 0.66)
+        _rounded_rect(draw, [(x, y), (x + half, y + half)], fill=ICON_BLUE, radius=2)
+        _rounded_rect(draw, [(x + s - half, y + s - half), (x + s, y + s)],
+                      fill=YELLOW, radius=2)
+        draw.rectangle([(x + 2, y + 2), (x + 4, y + 4)], fill=bg)
+        draw.rectangle([(x + s - 5, y + s - 5), (x + s - 3, y + s - 3)], fill=bg)
+    elif kind == "gear":
+        # Sliders, not a cog: at 18px a cog's teeth collapse into a blob,
+        # while two knobbed rails still read as "settings".
+        for row, knob in ((6, 12), (12, 6)):
+            draw.line([(x + 2, y + row), (x + s - 2, y + row)], fill=color, width=1)
+            draw.ellipse([(x + knob - 3, y + row - 3), (x + knob + 3, y + row + 3)],
+                         fill=bg, outline=color, width=1)
+    elif kind == "lock":
+        draw.arc([(x + 4, y + 2), (x + s - 4, y + 12)], 180, 360, fill=color, width=2)
+        _rounded_rect(draw, [(x + 2, y + 8), (x + s - 2, y + s - 2)], fill=color, radius=2)
+    elif kind == "grid":
+        draw.rectangle([(x + 1, y + 3), (x + s - 2, y + s - 3)], outline=color, width=1)
+        draw.line([(x + 1, y + s // 2), (x + s - 2, y + s // 2)], fill=color, width=1)
+        draw.line([(x + s // 2, y + 3), (x + s // 2, y + s - 3)], fill=color, width=1)
+    elif kind == "db":
+        draw.ellipse([(x + 2, y + 2), (x + s - 2, y + 7)], outline=color, width=1)
+        draw.ellipse([(x + 2, y + s - 8), (x + s - 2, y + s - 3)], outline=color, width=1)
+        draw.line([(x + 2, y + 4), (x + 2, y + s - 5)], fill=color, width=1)
+        draw.line([(x + s - 2, y + 4), (x + s - 2, y + s - 5)], fill=color, width=1)
+    elif kind == "git":
+        cx, cy = x + s // 2, y + s // 2
+        draw.line([(x + 1, cy), (x + s - 1, cy)], fill=color, width=1)
+        draw.ellipse([(cx - 4, cy - 4), (cx + 4, cy + 4)], outline=color, width=2)
+    elif kind == "text":
+        _draw_icon_text(draw, x, y, text, color)
+    else:
+        # Generic page with a folded corner.
+        fold = 5
+        draw.polygon([(x + 3, y + 1), (x + s - 4 - fold, y + 1), (x + s - 4, y + 1 + fold),
+                      (x + s - 4, y + s - 1), (x + 3, y + s - 1)], outline=color)
+        draw.line([(x + s - 4 - fold, y + 1), (x + s - 4 - fold, y + 1 + fold),
+                   (x + s - 4, y + 1 + fold)], fill=color, width=1)
+
+
+def _draw_folder_icon(draw, x, y, color=FOLDER_FG):
+    s = ICON_W
+    draw.polygon([(x + 1, y + 4), (x + 7, y + 4), (x + 9, y + 6), (x + s - 1, y + 6),
+                  (x + s - 1, y + s - 3), (x + 1, y + s - 3)], fill=color)
+
+
+def _draw_chevron(draw, x, cy, color, expanded=True):
+    """Twistie: filled triangle, down when expanded, right when collapsed."""
+    if expanded:
+        draw.polygon([(x, cy - 2), (x + 8, cy - 2), (x + 4, cy + 3)], fill=color)
+    else:
+        draw.polygon([(x + 1, cy - 4), (x + 6, cy), (x + 1, cy + 4)], fill=color)
+
+
+def _draw_explorer_action(draw, x, y, glyph, color):
+    """One title-bar action: new file / new folder / refresh / collapse-all."""
+    if glyph == "newfile":
+        draw.rectangle([(x + 1, y), (x + 8, y + 11)], outline=color, width=1)
+        draw.line([(x + 11, y + 4), (x + 11, y + 10)], fill=color, width=1)
+        draw.line([(x + 8, y + 7), (x + 14, y + 7)], fill=color, width=1)
+    elif glyph == "newfolder":
+        draw.polygon([(x, y + 2), (x + 4, y + 2), (x + 5, y + 4), (x + 9, y + 4),
+                      (x + 9, y + 11), (x, y + 11)], outline=color)
+        draw.line([(x + 12, y + 4), (x + 12, y + 10)], fill=color, width=1)
+        draw.line([(x + 9, y + 7), (x + 15, y + 7)], fill=color, width=1)
+    elif glyph == "refresh":
+        draw.arc([(x + 1, y + 1), (x + 12, y + 12)], 30, 320, fill=color, width=1)
+        draw.polygon([(x + 9, y - 1), (x + 14, y + 2), (x + 9, y + 4)], fill=color)
+    else:  # collapse-all
+        draw.rectangle([(x + 1, y + 1), (x + 12, y + 11)], outline=color, width=1)
+        draw.line([(x + 4, y + 6), (x + 9, y + 6)], fill=color, width=1)
 
 
 def _build_file_tree(files):
-    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row
-    the first time a directory is seen, one 'file' row per leaf."""
-    rows = []
-    seen_dirs = set()
+    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row per
+    directory, one 'file' row per leaf.
+
+    Ordering is an explorer's, not the dict's: folders before files, each
+    group case-insensitively alphabetical, at every level. (Insertion order
+    doesn't survive the render cache — `frame_from_state` round-trips `files`
+    through a sorted JSON key — so ordering has to be decided here anyway.)
+    """
+    root = {}
     for path in files:
-        parts = path.split("/")
-        for depth, part in enumerate(parts[:-1]):
-            dir_path = "/".join(parts[:depth + 1])
-            if dir_path not in seen_dirs:
-                seen_dirs.add(dir_path)
-                rows.append((depth, "dir", part, dir_path))
-        rows.append((len(parts) - 1, "file", parts[-1], path))
+        node = root
+        for part in path.split("/")[:-1]:
+            node = node.setdefault(part, {})
+        node[path.split("/")[-1]] = path
+
+    rows = []
+
+    def walk(node, depth, prefix):
+        entries = sorted(node.items(), key=lambda kv: (isinstance(kv[1], str), kv[0].lower()))
+        for name, child in entries:
+            if isinstance(child, str):
+                rows.append((depth, "file", name, child))
+            else:
+                dir_path = f"{prefix}{name}"
+                rows.append((depth, "dir", name, dir_path))
+                walk(child, depth + 1, f"{dir_path}/")
+
+    walk(root, 0, "")
     return rows
 
 
-def _draw_folder_glyph(draw, x, y, color):
-    draw.rectangle([(x, y + 3), (x + 12, y + 11)], outline=color, width=1)
-    draw.rectangle([(x, y), (x + 6, y + 4)], outline=color, width=1)
+# Explorer chrome: section title bar, workspace root row, then the tree.
+EXPLORER_HEADER_H = 30
+EXPLORER_ROOT_H = 30
+TREE_ROW_H = 30
+TREE_INDENT = 15
+EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 
-def _draw_file_dot(draw, x, y, color):
-    draw.ellipse([(x, y + 4), (x + 6, y + 10)], fill=color)
+def _draw_explorer(draw, files, active_file, workspace, x1, y0, y1,
+                   font, bold_font, tiny_font):
+    """The left pane: EXPLORER title bar, workspace root, indented file tree.
+
+    Rows are windowed around the active file the same way the editor windows
+    its lines, so a long tree scrolls to keep the open file on screen.
+    """
+    draw.rectangle([(0, y0), (x1, y1)], fill=SIDEBAR)
+
+    # ---- section title bar: EXPLORER + the four view actions ----
+    _draw_tracked_text(draw, (16, y0 + 8), "EXPLORER", tiny_font, MUTED, tracking=1.4)
+    ax = x1 - 12
+    for glyph in ("collapse", "refresh", "newfolder", "newfile"):
+        ax -= 20
+        _draw_explorer_action(draw, ax, y0 + 9, glyph, MUTED)
+
+    # ---- workspace root (always expanded) ----
+    ry = y0 + EXPLORER_HEADER_H
+    _draw_chevron(draw, 9, ry + EXPLORER_ROOT_H // 2, TREE_FG, expanded=True)
+    root = (workspace or "workspace").strip() or "workspace"
+    draw.text((24, ry + 4), _truncate_right(root, bold_font, x1 - 36),
+              fill=TEXT, font=bold_font)
+
+    # ---- collapsed sections docked at the bottom, as in a real explorer ----
+    sect_y0 = y1 - EXPLORER_HEADER_H * len(EXPLORER_SECTIONS)
+    for i, name in enumerate(EXPLORER_SECTIONS):
+        sy = sect_y0 + i * EXPLORER_HEADER_H
+        draw.line([(0, sy), (x1, sy)], fill=CELL_BORDER, width=1)
+        _draw_chevron(draw, 9, sy + EXPLORER_HEADER_H // 2, MUTED, expanded=False)
+        _draw_tracked_text(draw, (24, sy + 7), name, tiny_font, MUTED, tracking=1.4)
+
+    # ---- tree ----
+    rows = _build_file_tree(files)
+    tree_y0 = ry + EXPLORER_ROOT_H
+    max_visible = max(1, (sect_y0 - tree_y0 - 6) // TREE_ROW_H)
+    active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
+    first, last = _centered_window(len(rows), active_idx, max_visible)
+
+    ty = tree_y0
+    for depth, kind, label, path in rows[first:last]:
+        cy = ty + TREE_ROW_H // 2
+        chev_x = 10 + depth * TREE_INDENT
+        icon_x = chev_x + 12
+        is_active = kind == "file" and path == active_file
+        if is_active:
+            draw.rectangle([(0, ty), (x1, ty + TREE_ROW_H - 1)], fill=ACTIVE_ROW)
+            draw.rectangle([(0, ty), (2, ty + TREE_ROW_H - 1)], fill=ACCENT)
+        for d in range(1, depth + 1):
+            gx = 14 + (d - 1) * TREE_INDENT
+            draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
+        if kind == "dir":
+            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
+            _draw_folder_icon(draw, icon_x, cy - ICON_W // 2)
+        else:
+            _draw_file_icon(draw, icon_x, cy - ICON_W // 2, path,
+                            bg=ACTIVE_ROW if is_active else SIDEBAR)
+        label_x = icon_x + ICON_W + 7
+        draw.text((label_x, ty + 4),
+                  _truncate_right(label, font, x1 - label_x - 10),
+                  fill=(TEXT if is_active else TREE_FG), font=font)
+        ty += TREE_ROW_H
 
 
 def _centered_window(n_items, active_idx, max_visible):
@@ -774,15 +985,59 @@ def _truncate_left(text, font, max_px, ellipsis="..."):
     return ellipsis + text[len(text) - lo:] if lo > 0 else ellipsis
 
 
+def _truncate_right(text, font, max_px, ellipsis="…"):
+    """Truncate from the right (keep the head) — how a file explorer clips a
+    name too long for its pane."""
+    if max_px <= 0:
+        return ""
+    if font.getlength(text) <= max_px:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + ellipsis) <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + ellipsis if lo > 0 else ""
+
+
+def _draw_tracked_text(draw, xy, text, font, fill, tracking=1.0):
+    """Letter-spaced text — the small-caps section labels of an IDE's chrome
+    ("EXPLORER") are tracked out, and drawing them solid looks wrong."""
+    x, y = xy
+    for ch in text:
+        draw.text((x, y), ch, fill=fill, font=font)
+        x += font.getlength(ch) + tracking
+
+
+def _tab_labels(open_files):
+    """Basename per tab, falling back to the full path when two open files
+    share one (exactly what VS Code does to keep tabs unambiguous)."""
+    counts = {}
+    for path in open_files:
+        counts[os.path.basename(path)] = counts.get(os.path.basename(path), 0) + 1
+    return {p: (os.path.basename(p) if counts[os.path.basename(p)] == 1 else p)
+            for p in open_files}
+
+
 def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
-    """Render every open file (`files` dict insertion order) as a tab pill,
-    windowing around the active tab (by summed pixel width, not a fixed
-    count — tab labels vary a lot in length) when they don't all fit."""
+    """Render every open file (`files` dict insertion order) as a tab pill —
+    file-type icon, name, close affordance — windowing around the active tab
+    (by summed pixel width, not a fixed count — tab labels vary a lot in
+    length) when they don't all fit."""
     if not open_files:
         return
-    pad = 18
-    widths = [int(font.getlength(f)) + pad * 2 for f in open_files]
+    pad = 16
+    icon_gap = ICON_W + 8
+    close_w = 22
+    labels = _tab_labels(open_files)
+    widths = [int(font.getlength(labels[f])) + pad * 2 + icon_gap + close_w
+              for f in open_files]
     active_i = open_files.index(active_file) if active_file in open_files else 0
+
+    def marker_w(n):
+        return int(font.getlength(f"+{n}")) + pad * 2 if n > 0 else 0
 
     first, last = 0, len(open_files)
     if sum(widths) > width_avail and len(open_files) > 1:
@@ -792,14 +1047,23 @@ def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail,
         grew = True
         while grew:
             grew = False
-            if last < len(open_files) and used + widths[last] <= width_avail - 70:
-                used += widths[last]
-                last += 1
-                grew = True
-            if first > 0 and used + widths[first - 1] <= width_avail - 70:
-                first -= 1
-                used += widths[first]
-                grew = True
+            # Budget the "+N" overflow markers as tabs are added, not with a
+            # flat reserve: underestimating them ran the strip into the Run
+            # button.
+            if last < len(open_files):
+                fits = (used + widths[last] + marker_w(first)
+                        + marker_w(len(open_files) - last - 1) <= width_avail)
+                if fits:
+                    used += widths[last]
+                    last += 1
+                    grew = True
+            if first > 0:
+                fits = (used + widths[first - 1] + marker_w(first - 1)
+                        + marker_w(len(open_files) - last) <= width_avail)
+                if fits:
+                    first -= 1
+                    used += widths[first]
+                    grew = True
 
     x = x0
     if first > 0:
@@ -808,13 +1072,21 @@ def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail,
         x += int(font.getlength(label)) + pad * 2
 
     for i in range(first, last):
-        name = open_files[i]
+        path = open_files[i]
         w = widths[i]
         is_active = i == active_i
         if is_active:
             draw.rectangle([(x, y0), (x + w, y0 + h)], fill=active_row)
             draw.rectangle([(x, y0), (x + w, y0 + 3)], fill=accent)
-        draw.text((x + pad, y0 + h // 2 - 9), name, fill=(accent if is_active else muted), font=font)
+        _draw_file_icon(draw, x + pad, y0 + h // 2 - ICON_W // 2, path,
+                        bg=active_row if is_active else panel)
+        draw.text((x + pad + icon_gap, y0 + h // 2 - 9), labels[path],
+                  fill=(TEXT if is_active else muted), font=font)
+        if is_active:
+            # Close affordance — only the focused tab shows one when idle.
+            cx, cy, r = x + w - pad - 5, y0 + h // 2, 4
+            draw.line([(cx - r, cy - r), (cx + r, cy + r)], fill=muted, width=1)
+            draw.line([(cx - r, cy + r), (cx + r, cy - r)], fill=muted, width=1)
         draw.line([(x + w, y0 + 6), (x + w, y0 + h - 6)], fill=panel, width=1)
         x += w
 
@@ -1325,7 +1597,9 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     term_font = load_mono_font(TERM_FONT_SIZE)
     term_line_h = int(TERM_FONT_SIZE * 1.35)
 
-    sidebar_w = min(260, int(WIDTH * 0.22))
+    # Wide enough for an icon + twistie + a real filename at UI_FONT_SMALL;
+    # still capped as a fraction so vertical/shorts frames keep their editor.
+    sidebar_w = min(310, int(WIDTH * 0.22))
     tabs_y0 = VS_HEADER_H
     bc_y0 = tabs_y0 + VS_TAB_H
     editor_y0 = bc_y0 + VS_BREADCRUMB_H
@@ -1337,27 +1611,9 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.text((VS_PAD, 9), "● ● ●", fill=accent, font=title_font)
     draw.text((VS_PAD + 90, 9), title or "VS Code", fill=text_color, font=title_font)
 
-    # ---- sidebar file tree ----
-    draw.rectangle([(0, VS_HEADER_H), (sidebar_w, HEIGHT)], fill=sidebar_bg)
-    rows = _build_file_tree(files)
-    active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
-    row_h = 28
-    max_visible = max(1, (HEIGHT - VS_HEADER_H - 16) // row_h)
-    first, last = _centered_window(len(rows), active_idx, max_visible)
-    ty = VS_HEADER_H + 16
-    for depth, kind, label, path in rows[first:last]:
-        x = 16 + depth * 16
-        if kind == "dir":
-            _draw_folder_glyph(draw, x, ty, muted)
-            draw.text((x + 18, ty - 2), label, fill=muted, font=small_font)
-        else:
-            is_active = path == active_file
-            if is_active:
-                draw.rectangle([(0, ty - 4), (sidebar_w, ty + row_h - 8)], fill=ACTIVE_ROW)
-            _draw_file_dot(draw, x, ty, _ext_color(path))
-            draw.text((x + 14, ty - 2), label,
-                      fill=(accent if is_active else text_color), font=small_font)
-        ty += row_h
+    # ---- explorer sidebar ----
+    _draw_explorer(draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
+                   small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
@@ -1373,9 +1629,13 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     # ---- breadcrumb (enclosing class/def) ----
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
     chain = _scope_chain(active_source, max(1, _line_count(active_source)))
-    crumb = " > ".join([active_file] + list(chain))
-    crumb = _truncate_left(crumb, tiny_font, WIDTH - sidebar_w - 32)
-    draw.text((sidebar_w + 16, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
+    crumb_x = sidebar_w + 16
+    _draw_file_icon(draw, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
+                    active_file, bg=bg)
+    crumb_x += ICON_W + 8
+    crumb = " › ".join(list(active_file.split("/")) + list(chain))
+    crumb = _truncate_left(crumb, tiny_font, WIDTH - crumb_x - 16)
+    draw.text((crumb_x, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
     draw.line([(sidebar_w, editor_y0), (WIDTH, editor_y0)], fill=CELL_BORDER, width=1)
 
     # ---- editor pane ----
