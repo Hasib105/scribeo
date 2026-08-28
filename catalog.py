@@ -73,7 +73,7 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("dns", ("book",), "icon",
               "Open-book glyph — DNS resolution. NOTE: 'book' is an alias of this "
               "icon (not a literal drawn book) because the icon dispatch runs first.",
-              _SYS + ("docs",)),
+              (*_SYS, "docs")),
     ShapeSpec("table", ("schema", "card"), "icon",
               "A DB schema card with a header and field rows. Set title/label for "
               "the header; fields is a list of row strings (pipe '|' for columns).",
@@ -174,7 +174,7 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("robot", category="ai", use_for="Robot head with antenna — an autonomous agent.", topics=_ML),
     ShapeSpec("gpu", category="ai", use_for="GPU card with pins — hardware acceleration / training compute.", topics=_ML + _OS),
     ShapeSpec("chip", category="ai", use_for="IC chip with pins — a generic accelerator/ASIC.", topics=_ML + _OS),
-    ShapeSpec("atom", category="ai", use_for="Nucleus with orbital rings — atomic/particle structure.", topics=(_MATH + ("physics",))),
+    ShapeSpec("atom", category="ai", use_for="Nucleus with orbital rings — atomic/particle structure.", topics=(*_MATH, "physics")),
 
     # ---- OS / Hardware ----
     ShapeSpec("cpu", category="hardware", use_for="Processor with pins — the CPU.", topics=_OS),

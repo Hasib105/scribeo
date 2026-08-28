@@ -6,7 +6,6 @@ import numpy as np
 
 from canvas import THEME, mono_font_family
 
-
 # IDE warm palette (same as canvas.py / manim_engine.PALETTE)
 TEAL = THEME["green"]
 PINK = THEME["orange"]
@@ -43,7 +42,7 @@ def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: st
 
 def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
     """Smartphone outline with optional mini social feed."""
-    from manim import VGroup, RoundedRectangle, Line, Circle, Polygon, Dot, Text
+    from manim import Circle, Line, Polygon, RoundedRectangle, Text, VGroup
 
     w = height * 0.52
     body = RoundedRectangle(
@@ -97,7 +96,7 @@ def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
 
 def icon_load_balancer(color: str = TEAL, scale: float = 1.0):
     """Diamond → three branch squares (classic LB glyph)."""
-    from manim import VGroup, Polygon, Square, Line
+    from manim import Line, Polygon, Square, VGroup
 
     diamond = Polygon(
         [-0.55, 0, 0], [0, 0.45, 0], [0.35, 0, 0], [0, -0.45, 0],
@@ -119,7 +118,7 @@ def icon_load_balancer(color: str = TEAL, scale: float = 1.0):
 
 def icon_server(color: str = TEAL, scale: float = 1.0, units: int = 2):
     """Stacked server rack units with LED dots + slot lines."""
-    from manim import VGroup, RoundedRectangle, Circle, Line
+    from manim import Circle, Line, RoundedRectangle, VGroup
 
     units = max(1, min(4, units))
     group = VGroup()
@@ -159,7 +158,7 @@ def icon_server_farm(color: str = TEAL, scale: float = 1.0, count: int = 2):
 
 def icon_database(color: str = ORANGE, scale: float = 1.0):
     """Cylinder database glyph."""
-    from manim import VGroup, Ellipse, Line
+    from manim import Ellipse, Line, VGroup
 
     top = Ellipse(width=1.2, height=0.35, stroke_color=color, stroke_width=5, fill_opacity=0)
     top.shift([0, 0.55, 0])
@@ -178,7 +177,7 @@ def icon_database(color: str = ORANGE, scale: float = 1.0):
 
 def icon_redis(color: str = RED, scale: float = 1.0):
     """Isometric-ish Redis cube with shapes on top."""
-    from manim import VGroup, Polygon, Circle, Triangle, RegularPolygon
+    from manim import Circle, Polygon, RegularPolygon, Triangle, VGroup
 
     # front face
     front = Polygon(
@@ -206,7 +205,7 @@ def icon_redis(color: str = RED, scale: float = 1.0):
 
 def icon_dns(color: str = ORANGE, scale: float = 1.0):
     """Open-book DNS glyph."""
-    from manim import VGroup, Polygon, Line
+    from manim import Line, Polygon, VGroup
 
     left = Polygon(
         [0, 0.5, 0], [-0.7, 0.35, 0], [-0.7, -0.45, 0], [0, -0.3, 0],
@@ -242,7 +241,7 @@ def icon_table_card(
     monospace when available, and long cell text is scaled to stay inside the
     card instead of overflowing or vanishing.
     """
-    from manim import VGroup, RoundedRectangle, Line
+    from manim import Line, RoundedRectangle, VGroup
 
     lines = [str(f) for f in (fields or [])][:8]
     n_rows = max(1, len(lines))
@@ -276,7 +275,7 @@ def icon_table_card(
         is_header_row = i == 0 and ("|" in f or f.lower() in ("id", "name", "key"))
         tm = sketch_text(
             f,
-            font_size=15 if not is_header_row else 15,
+            font_size=15,
             color=color if is_header_row else WHITE,
             weight="BOLD" if is_header_row else "NORMAL",
             font="Consolas",

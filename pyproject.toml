@@ -45,7 +45,11 @@ tts-local = [
 fmt = ["black>=24.0"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    "pyright>=1.1.390",
+    "ruff>=0.16",
+]
 
 [tool.uv]
 # Flat engine modules in the repo root — there is nothing to build or install,
@@ -55,3 +59,87 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Tests that need a network and real API keys are marked, so CI (and an offline
+# machine) can run everything else with `-m "not network"`.
+markers = ["network: needs internet and provider API keys"]
+
+# ---------------------------------------------------------------------------
+# Lint
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+target-version = "py312"
+# Engine modules are the repo; projects/ holds generated scripts and one-off
+# build/ generators, and .cache/ is machine output. Neither is ours to lint.
+extend-exclude = ["projects", ".cache", ".venv"]
+# The engine is written at ~100 columns, not 88.
+line-length = 100
+
+[tool.ruff.lint]
+# A bug-finding gate, not a style gate. Anything here should mean "this is
+# probably wrong", so that a red CI is always worth reading. Refactoring
+# families (SIM, PERF, C4) are deliberately absent: they would flag the
+# renderer's explicit try/except/pass degradation paths and its aligned literal
+# tables, which are choices this codebase documents at each site.
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes — undefined names, unused imports, redefinitions
+    "I",      # import sorting
+    "B",      # bugbear — mutable defaults, loop-variable capture
+    "UP",     # pyupgrade — this targets 3.12 only
+    "RUF",    # ruff's own checks
+]
+ignore = [
+    "E501",    # line length — a formatter's job, not a gate's
+    # Narration, terminal output and docstrings are full of em-dashes, ellipses
+    # and arrows on purpose; they are the product, not a typo.
+    "RUF001", "RUF002", "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert on private helpers on purpose — that is the unit under test.
+"tests/*" = ["S101"]
+# TODO: drop these two entries once the 9:16 aspect-ratio work in progress on
+# manim_engine.py / manim_views.py lands. They carry 25 pre-existing findings
+# (import order, unused imports, two loop-variable captures) that predate that
+# work; fixing them now would mean committing a half-finished feature along
+# with the cleanup. Everything else in the repo is clean under this config.
+"manim_engine.py" = ["I001", "F401", "E402", "B023", "B905", "UP012", "RUF021", "RUF100"]
+"manim_views.py" = ["I001", "F401", "E402", "F841", "B904", "B905", "UP012", "RUF100"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "canvas", "catalog", "code_runner", "gen_script", "languages",
+    "manim_engine", "manim_icons", "manim_views", "paths", "render",
+    "script_model", "sync_video_gen", "validate_script",
+]
+
+# ---------------------------------------------------------------------------
+# Types
+# ---------------------------------------------------------------------------
+
+[tool.pyright]
+include = ["*.py", "tests"]
+exclude = [
+    "projects", ".cache", ".venv", "**/__pycache__",
+    # The Manim interop layer. Manim's own stubs declare geometry parameters as
+    # Point3DLike (an ndarray or a 3-tuple) while its runtime accepts plain
+    # lists, which is what these modules — and Manim's own docs — pass. That
+    # single disagreement produces 278 errors here, none of which is a real
+    # defect, and it would bury the handful that are. Ruff still covers these
+    # files, and tests/test_frame_golden.py covers their output.
+    "manim_engine.py", "manim_icons.py", "manim_views.py",
+]
+venvPath = "."
+venv = ".venv"
+pythonVersion = "3.12"
+# "basic", not "strict": manim, moviepy and edge-tts ship no useful stubs, so
+# strict mode would report thousands of unknown-type errors in library calls
+# and drown the handful that are ours. Basic still catches undefined names,
+# bad attribute access and argument-count mistakes.
+typeCheckingMode = "basic"
+reportMissingTypeStubs = false
+# Untyped third-party surfaces (moviepy, manim, google.genai) where pyright
+# cannot see the real signature and every call looks wrong.
+reportUnknownMemberType = false
+reportPrivateImportUsage = false

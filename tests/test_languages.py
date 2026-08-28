@@ -18,7 +18,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import languages  # noqa: E402
+import languages
 
 FILES = {
     "main.py": "print(1)",

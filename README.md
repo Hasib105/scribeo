@@ -1,5 +1,7 @@
 # Synced code-tutorial video generator
 
+[![CI](https://github.com/Hasib105/code-tutorial-video-gen/actions/workflows/ci.yml/badge.svg)](https://github.com/Hasib105/code-tutorial-video-gen/actions/workflows/ci.yml)
+
 English voice (TTS) + VS Code-style typing animation, synced. Voice first →
 duration → code types (or terminal runs) within that duration.
 
@@ -189,6 +191,37 @@ the code actually prints. See
 `.claude/skills/tutorial-video/references/validator-codes.md` for every
 code. `gen_script.py` runs this automatically and does one Groq repair
 round-trip on errors before writing the file.
+
+## Checks
+
+```bash
+uv run ruff check .                  # lint (--fix to apply)
+uv run pyright                       # types
+uv run pytest -q -m "not network"    # tests, minus the provider ones
+```
+
+`.github/workflows/ci.yml` runs all three on every pull request. Both tools are
+configured in `pyproject.toml`, and the reasoning behind each carve-out is
+written there rather than left implicit:
+
+* **ruff** is a bug-finding gate (`E,F,I,B,UP,RUF`), not a style gate. The
+  refactoring families are deliberately off — they flag the renderer's explicit
+  degradation paths and its aligned literal tables, which are choices, not
+  oversights.
+* **pyright** runs in `basic` mode and skips `manim_engine.py` /
+  `manim_icons.py` / `manim_views.py`. Manim's stubs declare geometry as
+  `Point3DLike` while its runtime takes plain lists, which is what those
+  modules and Manim's own docs pass; that one disagreement produces 278 errors,
+  none of them real. Ruff still covers those files and the golden-frame test
+  covers their output.
+* **pytest** marks the TTS provider tests `network`; they need Deepgram/Gemini
+  keys and reach real endpoints, so CI skips them. Run them with
+  `uv run pytest -m network`.
+
+Types and tests run on Windows in CI on purpose: `tests/test_frame_golden.py`
+compares rendered frames against recorded hashes, and the renderer picks its
+font from an OS-specific list (Consolas here, DejaVu on Linux), so the baseline
+is only valid on the platform that recorded it.
 
 ## Notes
 - `.env` is gitignored — never commit API keys.

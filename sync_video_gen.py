@@ -1,24 +1,22 @@
 import asyncio
 import json
-import mimetypes
 import os
 import re
 import struct
 import sys
 import textwrap
-from concurrent.futures import ProcessPoolExecutor, as_completed
 from functools import lru_cache
 
 import edge_tts
 import numpy as np
-from PIL import Image, ImageDraw
 from moviepy import (
-    VideoClip,
     AudioClip,
     AudioFileClip,
-    concatenate_videoclips,
+    VideoClip,
     concatenate_audioclips,
+    concatenate_videoclips,
 )
+from PIL import Image, ImageDraw
 from pygments.lexers import get_lexer_by_name, guess_lexer_for_filename
 from pygments.token import Token
 from pygments.util import ClassNotFound
@@ -27,12 +25,25 @@ import code_runner
 import languages
 import paths
 import script_model as sm
-from paths import MANIM_CACHE_DIR
 from canvas import (
-    WIDTH, HEIGHT, load_font, load_mono_font,
-    BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
+    ACCENT,
+    ACTIVE_ROW,
+    BG,
+    GREEN,
+    HEIGHT,
+    MUTED,
+    ORANGE,
+    PANEL,
+    SIDEBAR,
+    TERM_BG,
+    TEXT,
+    WIDTH,
+    YELLOW,
+    load_font,
+    load_mono_font,
     parts_rebuild_formula,
 )
+from paths import MANIM_CACHE_DIR
 
 # Parallelization settings
 NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
@@ -257,8 +268,8 @@ def _soft_wrap_code_line(line: str, width: int, subsequent_indent: str) -> list[
 
 def _bracket_pairs(line: str):
     """Return (open_idx, close_idx, kind) for each matched (), [], {} outside strings."""
-    from io import BytesIO
     import tokenize
+    from io import BytesIO
 
     stack = []
     pairs = []
@@ -283,8 +294,8 @@ def _bracket_pairs(line: str):
 
 def _split_top_level_args(inner: str) -> list[str]:
     """Split call/collection insides on commas that are not inside nested brackets/strings."""
-    from io import BytesIO
     import tokenize
+    from io import BytesIO
 
     parts = []
     depth = 0
@@ -372,7 +383,6 @@ def _break_long_line_pythonic(line: str, max_width: int) -> str:
 
 
 
-import textwrap
 def _wrap_comments_in_code(code: str, max_width: int) -> str:
     out = []
     for line in code.splitlines():
@@ -830,7 +840,9 @@ def _icon_image(name, size):
     if path is None:
         return _icon_image(FALLBACK_ICON, size) if name != FALLBACK_ICON else None
     with Image.open(path) as src:
-        return src.convert("RGBA").resize((size, size), Image.LANCZOS)
+        # Image.Resampling.LANCZOS, not the bare Image.LANCZOS alias Pillow has
+        # deprecated since 9.1 — same filter, and it survives its removal.
+        return src.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
 
 
 def _paste_icon(img, x, y, name, size=ICON_W):
@@ -1086,7 +1098,7 @@ def normalize_script(data):
 
     if data.get("files"):
         for f_name in data["files"]:
-            if (f_name.endswith(".py") or not "." in f_name) and data["files"][f_name]:
+            if (f_name.endswith(".py") or "." not in f_name) and data["files"][f_name]:
                 data["files"][f_name] = format_pythonic_code(data["files"][f_name], max_width=target_code_width)
 
     for step in data.get("steps", []):
@@ -1099,7 +1111,7 @@ def normalize_script(data):
         coerce_view_fields(step)
         if step["action"] in ("type", "create") and step["add"]:
             target_f = step.get("file") or data.get("active_file") or "file.py"
-            if target_f.endswith(".py") or not "." in target_f:
+            if target_f.endswith(".py") or "." not in target_f:
                 step["add"] = format_pythonic_code(step["add"], max_width=target_code_width)
             if not step["add"].endswith("\n"):
                 step["add"] += "\n"
@@ -1120,7 +1132,7 @@ def _line_count(text):
 
 def _dim(color, t=0.45):
     """Blend a color toward BG — used to dim code outside the focus range."""
-    return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG))
+    return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG, strict=False))
 
 
 def _truncate_left(text, font, max_px, ellipsis="..."):
@@ -1306,7 +1318,7 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
         keep_tail = out[-(max_rows - 2):]
         omitted = len(out) - len(keep_head) - len(keep_tail)
         marker = (f"… {omitted} more line(s) …", False)
-        out = keep_head + [marker] + keep_tail
+        out = [*keep_head, marker, *keep_tail]
     return out
 
 
@@ -1349,7 +1361,7 @@ def _legacy_cells(files, active_file, terminal_lines, cursor=""):
     """Single-cell fallback for callers that still pass terminal_lines only."""
     source = files.get(active_file, "")
     out_lines = _notebook_output_lines(terminal_lines)
-    has_run = bool(out_lines) or any(str(l).startswith("$") for l in (terminal_lines or []))
+    has_run = bool(out_lines) or any(str(ln).startswith("$") for ln in (terminal_lines or []))
     return [{
         "code": source,
         "output": "\n".join(out_lines) if has_run else None,
@@ -1390,7 +1402,7 @@ def _map_spans_to_display_rows(rows, spans_by_line, text_color):
     display_rows_with_spans = []
     cur_row_idx = 0
     while cur_row_idx < len(rows):
-        lineno, text, is_cont = rows[cur_row_idx]
+        lineno = rows[cur_row_idx][0]
         line_display_rows = []
         while cur_row_idx < len(rows) and rows[cur_row_idx][0] == lineno:
             line_display_rows.append(rows[cur_row_idx])
@@ -1456,7 +1468,7 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
     hardcoded to `cell.py`, which quietly painted every language's keywords
     with Python's.
     """
-    x0, y0, x1, y1 = box
+    x0, y0, _x1, y1 = box
     if wrap_w is None:
         wrap_w = _editor_wrap_chars(code_font)
     # Expand before both the row layout and the highlighter, so the two agree on
@@ -1490,7 +1502,7 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
         if len(visible) > 1:
             visible = visible[1:]
 
-    for lineno, text, is_cont, row_spans in visible:
+    for lineno, _text, is_cont, row_spans in visible:
         if y >= min_y and y + line_h <= max_y:
             gutter_color = accent if active else muted
             gutter_text = f"{lineno:>3}" if not is_cont else "  ·"
@@ -1747,7 +1759,7 @@ VS_PAD = 20
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
                             focus=None, run_pressed=False):
     """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout."""
-    bg, panel, sidebar_bg = BG, PANEL, SIDEBAR
+    bg, panel = BG, PANEL
     text_color, muted, accent, green = TEXT, MUTED, ACCENT, GREEN
 
     img = Image.new("RGB", (WIDTH, HEIGHT), bg)
@@ -1884,7 +1896,7 @@ def _render_ide_cached(state_key):
 def snap_duration(seconds, fps=FPS):
     """Snap a duration to a whole number of frames (reduces concat drift)."""
     seconds = float(seconds or 0.5)
-    n_frames = max(1, int(round(seconds * fps)))
+    n_frames = max(1, round(seconds * fps))
     return n_frames / float(fps)
 
 
@@ -2060,7 +2072,10 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
         diagram = {}
 
     from manim_engine import (
-        manim_available, render_manim_diagram, resolve_diagram, _cache_key,
+        _cache_key,
+        manim_available,
+        render_manim_diagram,
+        resolve_diagram,
     )
 
     if not manim_available():
@@ -2089,8 +2104,8 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
     """listing / whiteboard / math / slide — all rendered through Manim
     (manim_views.py) so they share the diagram views' visual language."""
     dur = snap_duration(audio_clip.duration or 0.5)
-    from manim_views import render_manim_view, require_math_backend
     from manim_engine import manim_available
+    from manim_views import render_manim_view, require_math_backend
 
     if not manim_available():
         raise SystemExit("Manim is required for theory views. Run: pip install manim")
@@ -2116,25 +2131,11 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
 # TTS
 # ============================================================================
 
-def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
-    """Generate TTS using Deepgram API. Returns file path."""
-    from deepgram import DeepgramClient
-
-    api_key = os.environ.get("DEEPGRAM_API_KEY")
-    if not api_key:
-        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
-
-    deepgram = DeepgramClient(api_key=api_key)
-    with open(out_path, "wb") as f:
-        for chunk in deepgram.speak.v1.audio.generate(text=text, model=model):
-            f.write(chunk)
-    return out_path
-
-
 def generate_voice_silent(out_path, duration=3.5, sample_rate=44100):
     """Generate a silent audio mp3 file for silent test videos."""
     import subprocess
-    import soundfile as sf
+
+    import soundfile as sf  # type: ignore[import-not-found]  # tts-local extra
     num_samples = max(1000, int(duration * sample_rate))
     silence = np.zeros((num_samples, 2), dtype=np.float32)
     temp_wav = out_path.rsplit(".", 1)[0] + ".tmp.wav"
@@ -2248,7 +2249,11 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
     sample_rate = 24000
     bits_per_sample = 16
 
-    for chunk in client.models.generate_content_stream(model=model, contents=contents, config=config):
+    for chunk in client.models.generate_content_stream(
+        model=model,
+        contents=contents,  # pyright: ignore[reportArgumentType]  # genai stub excludes list[Content]
+        config=config,
+    ):
         if chunk.parts is None:
             continue
         if chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
@@ -2263,7 +2268,11 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
                             sample_rate = int(param.split("=", 1)[1])
                         except (ValueError, IndexError):
                             pass
-            all_audio += data_buffer
+            # A streamed part can carry no bytes at all; `+=` on None would
+            # abort the whole voice mid-render. The empty-result case is caught
+            # by the check below.
+            if data_buffer:
+                all_audio += data_buffer
 
     if not all_audio:
         raise RuntimeError("Gemini TTS returned no audio data")
@@ -2318,7 +2327,7 @@ _KOKORO_PIPELINE = None
 def _get_kokoro_pipeline():
     global _KOKORO_PIPELINE
     if _KOKORO_PIPELINE is None:
-        from kokoro import KPipeline
+        from kokoro import KPipeline  # type: ignore[import-not-found]  # tts-local extra
         _KOKORO_PIPELINE = KPipeline(lang_code='a')
     return _KOKORO_PIPELINE
 
@@ -2353,8 +2362,9 @@ def _normalize_tts_text(text: str) -> str:
 def generate_voice_kokoro(text, out_path, voice="af_heart"):
     """Generate TTS using local Kokoro TTS. Returns mp3 file path."""
     import subprocess
-    import soundfile as sf
+
     import numpy as np
+    import soundfile as sf  # type: ignore[import-not-found]  # tts-local extra
 
     pipeline = _get_kokoro_pipeline()
     text = _normalize_tts_text(text)
@@ -2362,14 +2372,14 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
 
     audio_chunks = []
     try:
-        for gs, ps, audio in pipeline(text, voice=voice):
+        for _gs, _ps, audio in pipeline(text, voice=voice):
             audio_chunks.append(audio)
     except Exception as e:
         print(f"Kokoro pipeline direct fallback ({e}), trying sentence splitting")
         sentences = [s.strip() for s in text.replace('!', '.').replace('?', '.').split('.') if s.strip()]
         for s in sentences:
             try:
-                for gs, ps, audio in pipeline(s, voice=voice):
+                for _gs, _ps, audio in pipeline(s, voice=voice):
                     audio_chunks.append(audio)
             except Exception:
                 continue
@@ -2687,7 +2697,7 @@ def main():
     os.makedirs(assets_dir, exist_ok=True)
     paths.ensure_caches()
 
-    with open(script_path, "r", encoding="utf-8") as f:
+    with open(script_path, encoding="utf-8") as f:
         data = normalize_script(json.load(f))
 
     title = data.get("title", "AI Tutorial")

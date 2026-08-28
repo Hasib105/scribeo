@@ -87,6 +87,11 @@ class RunnerConfig:
     allow_unsafe: bool = False
 
 
+#: Shared default. Frozen, so one instance is safe to hand to every caller —
+#: and a singleton keeps it out of a mutable-argument-default position.
+DEFAULT_CONFIG = RunnerConfig()
+
+
 # ---------------------------------------------------------------------------
 # Toolchain discovery. Probed once per process: the version string goes into
 # the cache key, so upgrading a compiler re-runs the snippets instead of
@@ -326,7 +331,7 @@ def _spawn(argv: list[str], work: Path, env: dict, timeout: float):
         return "", f"[could not start {argv[0]!r}: {exc}]", -1, False
 
 
-def execute(files: dict, cmd: str, cfg: RunnerConfig = RunnerConfig()) -> RunResult:
+def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG) -> RunResult:
     """Run `cmd` against a snapshot of `files` materialized into a throwaway
     temp directory.
 

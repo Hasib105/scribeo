@@ -85,7 +85,7 @@ class Project:
         return self.dir / "build"
 
     # -- creation --------------------------------------------------------
-    def ensure(self) -> "Project":
+    def ensure(self) -> Project:
         for d in (self.scripts_dir, self.videos_dir, self.assets_dir, self.build_dir):
             d.mkdir(parents=True, exist_ok=True)
         return self

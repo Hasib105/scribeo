@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-import catalog  # noqa: E402
+import catalog
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -50,7 +50,7 @@ def _implemented_in_manim_engine() -> set[str]:
             # shape == "x"  /  shape in ("a", "b")
             left_is_shape = isinstance(node.left, ast.Name) and node.left.id == "shape"
             if left_is_shape:
-                for op, comparator in zip(node.ops, node.comparators):
+                for op, comparator in zip(node.ops, node.comparators, strict=False):
                     if isinstance(op, (ast.Eq, ast.In)):
                         names.update(_string_literals(comparator))
             self.generic_visit(node)
@@ -68,7 +68,7 @@ def _implemented_in_manim_icons() -> set[str]:
         def visit_Compare(self, node):
             left_is_shape = isinstance(node.left, ast.Name) and node.left.id == "shape"
             if left_is_shape:
-                for op, comparator in zip(node.ops, node.comparators):
+                for op, comparator in zip(node.ops, node.comparators, strict=False):
                     if isinstance(op, (ast.Eq, ast.In)):
                         names.update(_string_literals(comparator))
             self.generic_visit(node)

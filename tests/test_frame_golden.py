@@ -23,9 +23,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("SYNC_VIDEO_GPU", "0")
 
-import numpy as np  # noqa: E402
+import numpy as np
 
-import sync_video_gen as s  # noqa: E402
+import sync_video_gen as s
 
 GOLDEN = Path(__file__).with_name("golden_frames.json")
 

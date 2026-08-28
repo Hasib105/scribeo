@@ -1,0 +1,76 @@
+name: CI
+
+# Pull requests are the gate. `main` is also built so the badge reflects the
+# branch people actually clone, and so a lock-file drift that only shows up
+# after a merge is still caught.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push supersedes the previous run on the same ref.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Lint needs no project dependencies at all — just the ruff binary — so it
+  # runs on Linux and reports in seconds, ahead of the slower job below.
+  lint:
+    name: ruff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # --only-group dev installs just ruff/pyright/pytest (6 packages, no
+      # manim or moviepy), and --no-sync stops `uv run` from pulling the full
+      # project back in. The version comes from uv.lock, so CI and a developer's
+      # `uv run ruff` are always the same ruff — a floating linter can turn CI
+      # red with no code change.
+      - name: Install ruff
+        run: uv sync --frozen --only-group dev
+
+      - name: Ruff
+        run: uv run --no-sync ruff check . --output-format=github
+
+  # Types and tests run on Windows on purpose. tests/test_frame_golden.py
+  # compares rendered frames against recorded SHA-256 hashes, and the renderer
+  # picks its font from an OS-specific candidate list (Consolas here, DejaVu on
+  # Linux) — so the recorded baseline is only valid on the platform it was
+  # recorded on. Running it on ubuntu would fail on font metrics alone, which
+  # would say nothing about the change under review.
+  test:
+    name: pyright + pytest
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # --frozen: use uv.lock exactly, and fail if it has drifted from
+      # pyproject.toml rather than silently resolving something else.
+      # tts-local is deliberately omitted — it pulls torch for offline voices
+      # that CI never generates. The imports it would satisfy are guarded and
+      # marked in pyright's config.
+      - name: Install dependencies
+        run: uv sync --frozen --group dev --extra llm --extra tts-cloud --extra fmt
+
+      - name: Pyright
+        run: uv run pyright
+
+      # Provider tests are marked `network`: they need Deepgram/Gemini keys and
+      # reach real endpoints, so a rotated key or a provider blip would look
+      # like a broken pull request. Run them locally with `pytest -m network`.
+      - name: Pytest
+        run: uv run pytest -q -m "not network"
