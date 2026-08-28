@@ -86,6 +86,40 @@ name — an unrecognized one silently renders a plain box.
 Domains auto-detected by `gen_script.py`: `system_design`, `physics`,
 `cs_theory`, `math`, `ml`, `programming`.
 
+## Languages
+
+The language of a file is its extension — there is no `lang` field to set.
+`languages.py` is the registry; everything language-specific resolves through
+it.
+
+| What | Coverage |
+|------|----------|
+| Syntax highlighting | Anything Pygments knows (~500 languages). The registry pins the lexer where guessing is ambiguous; unknown extensions fall back to Pygments' filename guess, then plain text. |
+| File icons, tabs, tree | Any extension — resolved from the Material Icon Theme manifest on demand. |
+| Breadcrumb scope | Registry-driven: `func` for Go, `impl` for Rust, `class`/`def` for Python. |
+| Manim views | Language-agnostic (plain text). |
+| **Real execution** | 19 languages: bash, c, cpp, elixir, go, haskell, java, javascript, julia, lua, perl, php, python, r, ruby, rust, swift, typescript, zig. |
+
+A `run` step's `cmd` must be a launcher the registry allows, naming one file
+that exists at that point:
+
+```
+python main.py        go run main.go        node app.js
+java Main.java        ruby app.rb           bash demo.sh
+gcc main.c -o app     ./app                 # compile step, then run the artifact
+```
+
+Execution never runs the authored string — it runs the registry's own argv, so
+a stray flag in a script can't reach a real process. Toolchains are looked up on
+`PATH`; a missing one is reported once and the step keeps its written `output`
+(the validator flags this as `W-EXEC-UNAVAILABLE`, since that output is then
+unverified). Compiler build caches live in `.cache/toolchains/`, shared across
+runs — a per-run cache would recompile the standard library every step.
+
+Adding a language is one `Language(...)` entry in `languages.py`. Note that only
+Python's gate understands the code (an AST walk); every other language is gated
+by regex patterns, which is weaker by design — see that module's docstring.
+
 ## Install
 
 Dependencies live in `pyproject.toml` and are pinned by `uv.lock`. `uv sync`
@@ -160,10 +194,10 @@ round-trip on errors before writing the file.
 - `.env` is gitignored — never commit API keys.
 - **`run` steps execute for real by default** (`code_runner.py`): the
   terminal shows the actual stdout/traceback of the accumulated file, not
-  just the scripted `output`. A static AST safety gate refuses anything that
-  imports `subprocess`/`socket`/etc. or writes files, falling back to the
+  just the scripted `output`. A source safety gate refuses anything that
+  spawns a process, opens a socket or writes files, falling back to the
   scripted `output` in that case. Set `SYNC_VIDEO_EXECUTE=0` to disable
-  execution entirely.
+  execution entirely. See **Languages** below for what runs.
 - Each typed `add` gets a trailing newline so accumulated code stays on separate lines.
 - Math uses **matplotlib mathtext** (no LaTeX install needed/used anywhere in
   this pipeline) rendered into a Manim `ImageMobject`. Formulas must not be

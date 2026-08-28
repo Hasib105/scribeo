@@ -29,6 +29,7 @@ from dataclasses import asdict, dataclass, field
 
 import catalog
 import code_runner
+import languages
 import script_model as sm
 
 _STOPWORDS = {
@@ -94,10 +95,37 @@ class ScriptInvalid(Exception):
 # Identifier / literal extraction — the grounding vocabulary for a file
 # ---------------------------------------------------------------------------
 
-def _extract_vocabulary(source: str) -> set[str]:
+def _is_python(filename: str) -> bool:
+    lang = languages.for_filename(filename or "")
+    return lang is not None and lang.name == "python"
+
+
+def _names_missing_file(cmd: str, files) -> bool:
+    """True when the reason a command won't run is a filename that doesn't exist
+    yet — a script bug worth an error, as opposed to a command shape the runner
+    simply can't execute, which is only worth a warning."""
+    named = [t for t in cmd.split() if not t.startswith("-") and "." in t]
+    if not named:
+        return False
+    return not any(t in files for t in named)
+
+
+def _extract_vocabulary(source: str, filename: str = "") -> set[str]:
     """Every identifier and string-literal token a file's code could legitimately
-    produce as printed output."""
+    produce as printed output.
+
+    Python goes through the AST, which distinguishes a name from a keyword.
+    Every other language takes the regex pass below: coarser, so it over-accepts
+    rather than raising a false alarm. Real grounding for those comes from
+    executing the code (E-OUTPUT-MISMATCH), which is exact.
+    """
     vocab: set[str] = set()
+    if filename and not _is_python(filename):
+        vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", source))
+        for m in re.findall(r"""(['"])((?:(?!\1).)*)\1""", source):
+            vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|-?\d+(?:\.\d+)?", m[1]))
+        vocab.update(re.findall(r"-?\d+(?:\.\d+)?", source))
+        return vocab
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -160,6 +188,63 @@ def _print_call_count(source: str) -> int:
     )
 
 
+# Names a non-Python line introduces. Ordered most-specific first; every
+# pattern captures the new identifier in group 1.
+_NAME_PATTERNS = (
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*:="),                                   # Go short decl
+    re.compile(r"\b(?:let|const|var|val|mut|my|our|local)\s+([A-Za-z_$][\w$]*)"),  # JS/TS/Rust/Perl/Lua
+    re.compile(r"\$([A-Za-z_]\w*)\s*=(?!=)"),                                     # PHP/Perl scalars
+    re.compile(r"^\s*(?:[A-Za-z_$][\w$:<>\[\]*&]*\s+)+([A-Za-z_$][\w$]*)\s*=(?!=)"),  # typed decl
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*(?:=(?!=)|<-)"),                        # plain assignment / R
+)
+
+
+def _declared_names(add: str, filename: str = "") -> set[str]:
+    """Identifiers a chunk of typed code introduces.
+
+    Python uses its AST (exact). Other languages use the registry's declaration
+    regex plus the assignment forms above — a heuristic, but the alternative was
+    what this replaced: `ast.parse` throwing on every non-Python snippet, which
+    silently switched off the narration checks entirely rather than loosening
+    them.
+    """
+    names: set[str] = set()
+    if filename and not _is_python(filename):
+        decl_re = sync_scope_re(filename)
+        for line in (add or "").splitlines():
+            m = decl_re.match(line)
+            if m:
+                names.add(m.group(3))
+            # Not `continue`: a one-line body declares a name too, as in
+            # `fn compute(x: i32) -> i32 { let result = x * 2; result }`.
+            for pattern in _NAME_PATTERNS:
+                m = pattern.search(line)
+                if m:
+                    names.add(m.group(1))
+                    break
+        return names
+
+    try:
+        tree = ast.parse(add)
+    except SyntaxError:
+        return names
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+    return names
+
+
+def sync_scope_re(filename: str):
+    """The declaration regex the renderer's breadcrumb uses, so the validator
+    and the video agree on what counts as a declaration."""
+    lang = languages.for_filename(filename)
+    if lang is None:
+        return languages.declaration_re("")
+    return languages.declaration_re(lang.name)
+
+
 def _identifier_origin(states: list) -> dict[str, int]:
     """First step index that introduces each identifier via `add`."""
     origin: dict[str, int] = {}
@@ -167,17 +252,8 @@ def _identifier_origin(states: list) -> dict[str, int]:
         add = (st.step.get("add") or "") if st.action in sm.CODE_ACTIONS else ""
         if not add:
             continue
-        try:
-            tree = ast.parse(add)
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            name = None
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = node.name
-            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                name = node.id
-            if name and name not in origin:
+        for name in _declared_names(add, st.target):
+            if name not in origin:
                 origin[name] = st.index
     return origin
 
@@ -318,9 +394,17 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             source = st.files_after.get(st.target, "")
 
             if cmd:
-                m = re.match(r"(?:python3?|py)\s+(\S+)", cmd)
-                if m and m.group(1) not in st.files_after:
-                    err("E-CMD-FILE", i, "cmd", f"run command references {m.group(1)!r} which isn't a known file at this point.")
+                # The runner's own resolver decides what a valid command is, so
+                # the validator can never disagree with what will actually run.
+                plan, why = code_runner.plan_for(cmd, st.files_after)
+                if plan is None:
+                    if _names_missing_file(cmd, st.files_after):
+                        err("E-CMD-FILE", i, "cmd", f"run command {cmd!r} references a file that isn't known at this point.",
+                            why)
+                    else:
+                        warn("W-CMD-UNRUNNABLE", i, "cmd",
+                             f"run command {cmd!r} can't be executed, so its output can't be verified.",
+                             f"{why}. Runnable launchers: {', '.join(languages.launcher_prefixes())}.")
 
             # Real execution is authoritative — if it confirms the scripted
             # output verbatim, skip the static heuristics below entirely.
@@ -335,6 +419,10 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 result = code_runner.execute(st.files_after, cmd, cfg)
                 if result.source == "refused":
                     warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
+                elif result.source == "unavailable":
+                    warn("W-EXEC-UNAVAILABLE", i, "cmd",
+                         f"{result.reason} — the written output can't be verified on this machine.",
+                         "Install the toolchain to check it, or confirm the output by hand.")
                 elif result.executed or result.source == "cached":
                     real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
                     if real.rstrip("\n") != output.rstrip("\n"):
@@ -345,7 +433,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         confirmed_by_execution = True
 
             if output and not confirmed_by_execution:
-                vocab = _extract_vocabulary(source)
+                vocab = _extract_vocabulary(source, st.target)
                 word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
                 num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
                 ungrounded_words = {
@@ -362,34 +450,31 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         err("E-OUTPUT-UNGROUNDED", i, "output",
                             f"output mentions {tok!r} which doesn't appear anywhere in the code typed so far.")
 
-                if not _has_computation(source):
-                    ungrounded_nums = {t for t in num_tokens if t not in vocab}
-                    for tok in ungrounded_nums:
-                        warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
-                             f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
+                # The two checks below read Python's AST to prove a negative
+                # ("this code cannot produce that"). There is no equivalent for
+                # the other languages without a parser each, so they are Python
+                # only — deliberately, rather than by accident of ast.parse
+                # failing. Executing the code covers every language instead.
+                if _is_python(st.target):
+                    if not _has_computation(source):
+                        ungrounded_nums = {t for t in num_tokens if t not in vocab}
+                        for tok in ungrounded_nums:
+                            warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
+                                 f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
 
-                n_prints = _print_call_count(source)
-                n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
-                if not _has_computation(source) and n_prints and n_out_lines > n_prints:
-                    err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
-                        f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
-                        f"and no loop/comprehension to produce more.")
+                    n_prints = _print_call_count(source)
+                    n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
+                    if not _has_computation(source) and n_prints and n_out_lines > n_prints:
+                        err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
+                            f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
+                            f"and no loop/comprehension to produce more.")
             elif cmd and not output:
                 warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
 
         # Narration/code grounding
         if action in ("type", "create") and st.added_range:
             add = step.get("add") or ""
-            try:
-                new_names = {
-                    n.id if isinstance(n, ast.Name) else n.name
-                    for n in ast.walk(ast.parse(add))
-                    if (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
-                    or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                }
-            except SyntaxError:
-                new_names = set()
-            new_names = {n for n in new_names if len(n) > 2}
+            new_names = {n for n in _declared_names(add, st.target) if len(n) > 2}
             say_lower = (step.get("say") or "").lower()
 
             if new_names:
@@ -424,7 +509,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="actually run each 'run' step's code and check scripted output for real")
     parser.add_argument("--no-run-cache", action="store_true")
     parser.add_argument("--allow-unsafe-exec", action="store_true",
-                         help="skip the AST safety gate (only for scripts you trust completely)")
+                         help="skip the source safety gate (only for scripts you trust completely)")
     args = parser.parse_args(argv)
 
     with open(args.path, encoding="utf-8") as f:

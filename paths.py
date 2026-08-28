@@ -36,6 +36,10 @@ CACHE_DIR = Path(os.environ.get("SYNC_VIDEO_CACHE") or (ROOT / ".cache"))
 
 MANIM_CACHE_DIR = CACHE_DIR / "manim"
 RUNS_CACHE_DIR = CACHE_DIR / "runs"
+#: build caches for the compilers `run` steps invoke (Go, Rust, …). Shared and
+#: persistent on purpose: a per-run cache means recompiling the standard
+#: library on every single step, which is slower than the step's timeout.
+TOOLCHAIN_CACHE_DIR = CACHE_DIR / "toolchains"
 
 #: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
 ICONS_DIR = ROOT / "icons"
@@ -233,3 +237,4 @@ def _resolve_script(script) -> Path:
 def ensure_caches() -> None:
     MANIM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     RUNS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)

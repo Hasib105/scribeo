@@ -24,6 +24,7 @@ from pygments.token import Token
 from pygments.util import ClassNotFound
 
 import code_runner
+import languages
 import paths
 import script_model as sm
 from paths import MANIM_CACHE_DIR
@@ -103,11 +104,12 @@ UI_FONT_SMALL = 20
 UI_FONT_TINY = 16
 
 # Real execution of `run` steps (see code_runner.py). On by default: fabricated
-# terminal output was the #1 reported quality bug. The static AST gate in
-# code_runner refuses anything unsafe and falls back to the scripted `output`.
+# terminal output was the #1 reported quality bug. The gates in code_runner
+# refuse anything unsafe and fall back to the scripted `output`.
 # Set SYNC_VIDEO_EXECUTE=0 to disable, or pass --no-execute on the CLI.
 EXECUTE_RUN_STEPS = os.environ.get("SYNC_VIDEO_EXECUTE", "1") != "0"
 _EXECUTE_BANNER_SHOWN = False
+_EXECUTE_NOTED = set()
 
 
 def _show_execute_banner():
@@ -116,11 +118,28 @@ def _show_execute_banner():
         return
     _EXECUTE_BANNER_SHOWN = True
     print(
-        "[run] executing typed Python for real to ground terminal output "
-        "(code_runner.py: no shell, command allowlist, AST safety gate, "
-        "scrubbed env, 10s timeout). Set SYNC_VIDEO_EXECUTE=0 to use scripted "
-        "output instead."
+        "[run] executing typed code for real to ground terminal output "
+        "(code_runner.py: no shell, launcher allowlist, source safety gate, "
+        "scrubbed env, wall-clock timeout). Languages: "
+        f"{', '.join(languages.executable_names())}. "
+        "Set SYNC_VIDEO_EXECUTE=0 to use scripted output instead."
     )
+
+
+def _note_execute_fallback(result, cmd):
+    """Say once, per distinct reason, why a `run` step kept its scripted output.
+
+    Silence here is how fabricated output slipped through before: a refused or
+    unavailable toolchain looks identical on screen to a real run.
+    """
+    if result.source not in ("refused", "unavailable"):
+        return
+    key = (result.source, result.reason)
+    if key in _EXECUTE_NOTED:
+        return
+    _EXECUTE_NOTED.add(key)
+    label = "refused" if result.source == "refused" else "not runnable here"
+    print(f"[run] {label}: {cmd} — {result.reason}; using the script's written output.")
 
 # IDE layout — Jupyter notebook cells (default; no file sidebar). Scripts can
 # opt into the classic sidebar/tabs/editor/terminal layout via {"ide": "vscode"}
@@ -158,6 +177,27 @@ EDITOR_BOTTOM = HEIGHT - OUTPUT_CELL_H
 VIEW_ACTIONS = {"diagram", "math", "whiteboard", "listing", "slide"}
 
 
+#: Tab stop for displayed code. Both the row layout and the syntax highlighter
+#: must expand tabs the same way — when they disagreed, a tab-indented language
+#: (Go, by convention) drew the tail of every indented line twice, because the
+#: span mapper found more characters in the row than the lexer had coloured.
+CODE_TAB_WIDTH = 4
+
+
+def _expand_code_tabs(code, cursor=""):
+    """Expand tabs in `code` and `cursor` exactly as if they were one string.
+
+    The cursor is the fragment being typed, so its tabs land at whatever column
+    the code's last line ended on — expanding the two independently would put
+    them on the wrong tab stop.
+    """
+    code_x = (code or "").expandtabs(CODE_TAB_WIDTH)
+    if not cursor:
+        return code_x, ""
+    last = code_x.rsplit("\n", 1)[-1]
+    return code_x, (last + cursor).expandtabs(CODE_TAB_WIDTH)[len(last):]
+
+
 def wrap_code_rows(code, width=72):
     """Like wrap_code, but each display row remembers its TRUE 1-based source
     line number and whether it's a wrapped continuation.
@@ -170,7 +210,7 @@ def wrap_code_rows(code, width=72):
     Soft-wrap prefers breaks after commas / openers (display-only safety net
     when a source line still overflows — prefer format_pythonic_code first).
     """
-    code = code.expandtabs(4)
+    code = code.expandtabs(CODE_TAB_WIDTH)
     rows = []
     for lineno, raw_line in enumerate(code.splitlines() or [""], start=1):
         if raw_line.strip() == "":
@@ -440,15 +480,25 @@ def _color_for_token(tok_type):
 
 @lru_cache(maxsize=64)
 def _get_lexer(filename, lang):
-    if lang:
+    """The lexer for a file, in decreasing order of confidence: an explicit
+    `lang`, then the language registry's answer for the extension, then
+    Pygments' own filename guess (which covers ~500 languages the registry
+    deliberately doesn't enumerate), then plain text.
+
+    Plain text last, not Python: colouring Ruby with the Python lexer is worse
+    than not colouring it, because the wrong keywords light up.
+    """
+    for name in (languages.lexer_name(filename, lang), lang):
+        if not name:
+            continue
         try:
-            return get_lexer_by_name(lang)
+            return get_lexer_by_name(name)
         except ClassNotFound:
             pass
     try:
-        return guess_lexer_for_filename(filename or "file.py", "")
+        return guess_lexer_for_filename(filename or "file.txt", "")
     except ClassNotFound:
-        return get_lexer_by_name("python")
+        return get_lexer_by_name("text")
 
 
 @lru_cache(maxsize=256)
@@ -944,13 +994,29 @@ def _centered_window(n_items, active_idx, max_visible):
 _SCOPE_RE = re.compile(r"^(\s*)(class|def)\s+([A-Za-z_]\w*)")
 
 
+def _scope_re_for(filename):
+    """Python keeps its own regex (its indentation *is* its nesting); every
+    other language asks the registry, which knows that Go opens a scope with
+    `func` and Rust with `impl`."""
+    lang = languages.for_filename(filename)
+    if lang is None or lang.gate == "ast":
+        return _SCOPE_RE
+    return languages.declaration_re(lang.name)
+
+
 @lru_cache(maxsize=256)
-def _scope_chain(source, lineno):
-    """Enclosing class/def headers above `lineno` (1-based), innermost last."""
+def _scope_chain(source, lineno, filename=""):
+    """Enclosing declaration headers above `lineno` (1-based), innermost last.
+
+    Nesting is inferred from indentation in every language, not just Python.
+    That is exact for Python and reliable for normally-formatted brace
+    languages, which is all a breadcrumb needs — it is a label, not a parser.
+    """
+    scope_re = _scope_re_for(filename)
     lines = source.splitlines()
     stack = []  # (indent, label)
     for i in range(min(lineno, len(lines))):
-        m = _SCOPE_RE.match(lines[i])
+        m = scope_re.match(lines[i])
         if not m:
             continue
         indent = len(m.group(1))
@@ -1380,25 +1446,34 @@ def _map_spans_to_display_rows(rows, spans_by_line, text_color):
 
 def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
                       wrap_w=None, active=False, text_color=TEXT, muted=MUTED, accent=ACCENT,
-                      min_y=0, max_y=HEIGHT):
+                      min_y=0, max_y=HEIGHT, filename="", lang=""):
     """Draw syntax-highlighted code; box height is sized by the caller.
 
     `wrap_w` defaults to the notebook cell's char budget; the vscode layout
     passes its own (editor pane has a different text_x0/text_x1 than a cell).
+
+    `filename` decides the lexer, so a `.go` file colours as Go. It used to be
+    hardcoded to `cell.py`, which quietly painted every language's keywords
+    with Python's.
     """
     x0, y0, x1, y1 = box
     if wrap_w is None:
         wrap_w = _editor_wrap_chars(code_font)
+    # Expand before both the row layout and the highlighter, so the two agree on
+    # every column. wrap_code_rows would expand anyway; doing it here makes the
+    # string the lexer sees the same one.
+    code, cursor = _expand_code_tabs(code, cursor)
     rows = _cell_code_rows(code, cursor, wrap_w)
     max_lines = max(1, (y1 - y0 - CELL_PAD_Y * 2) // line_h)
     first = max(0, len(rows) - max_lines)
 
     source = code or ""
+    lexer_file = filename or "cell.txt"
     if cursor:
         split_idx = source.rfind("\n") + 1
-        spans_by_line = highlight_source(source[:split_idx], "cell.py")
+        spans_by_line = highlight_source(source[:split_idx], lexer_file, lang)
     else:
-        spans_by_line = highlight_source(source, "cell.py")
+        spans_by_line = highlight_source(source, lexer_file, lang)
 
     display_rows_with_spans = _map_spans_to_display_rows(rows, spans_by_line, text_color)
     visible = display_rows_with_spans[first: first + max_lines]
@@ -1431,7 +1506,7 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
 def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
                 term_font, term_line_h, wrap_w, prompt_x, code_box_x0, cell_x1,
                 small_font, clip_top, clip_bottom,
-                text_color, muted, accent, green):
+                text_color, muted, accent, green, filename=""):
     """Draw one notebook cell (In box + optional Out box) at `cell_top`.
 
     Every coordinate is offset from `cell_top`, so the same call renders into
@@ -1468,7 +1543,7 @@ def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
             (code_box_x0, box_y0, cell_x1, box_y1),
             code_font, line_h, active=is_active,
             text_color=text_color, muted=muted, accent=accent,
-            min_y=clip_top, max_y=clip_bottom,
+            min_y=clip_top, max_y=clip_bottom, filename=filename,
         )
 
     out_text = cell.get("output")
@@ -1514,6 +1589,7 @@ def _cell_sprite(sprite_key):
         {"code": spec["code"], "cursor": spec["cursor"],
          "output": spec["output"], "n": spec["n"]},
         0, False,
+        filename=spec.get("filename", ""),
         code_font=code_font,
         line_h=int(spec["code_font_size"] * 1.45),
         term_font=load_mono_font(TERM_FONT_SIZE),
@@ -1612,6 +1688,9 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                     "n": cell.get("n"),
                     "h_block": h_block,
                     "code_font_size": code_font_size,
+                    # In the key because it picks the lexer: the same source
+                    # coloured as Go and as Python is not the same pixels.
+                    "filename": active_file or "",
                 }, sort_keys=True, ensure_ascii=False)),
                 (0, cell_top),
             )
@@ -1625,6 +1704,7 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
             code_box_x0=code_box_x0, cell_x1=cell_x1, small_font=small_font,
             clip_top=avail_top, clip_bottom=avail_bottom,
             text_color=text_color, muted=muted, accent=accent, green=green,
+            filename=active_file or "",
         )
         y += h_block
 
@@ -1715,7 +1795,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
     # ---- breadcrumb (enclosing class/def) ----
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
-    chain = _scope_chain(active_source, max(1, _line_count(active_source)))
+    chain = _scope_chain(active_source, max(1, _line_count(active_source)), active_file or "")
     crumb_x = sidebar_w + 16
     _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
                      active_file)
@@ -1736,7 +1816,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
         (box_x0, editor_y0, box_x1, editor_y1),
         code_font, line_h, wrap_w=wrap_w,
         active=True, text_color=text_color, muted=muted, accent=accent,
-        min_y=editor_y0, max_y=editor_y1,
+        min_y=editor_y0, max_y=editor_y1, filename=active_file or "",
     )
 
     # ---- terminal panel ----
@@ -2713,6 +2793,8 @@ def main():
                         real_output = code_runner.condense_traceback(real_output)
                     if result.timed_out:
                         real_output = result.stderr
+                else:
+                    _note_execute_fallback(result, cmd)
 
             cell_output, full_output = _resolve_run_output(
                 prev_full_output, real_output or "", output or "",
@@ -2806,6 +2888,8 @@ def main():
                                 real_output = code_runner.condense_traceback(real_output)
                             if result.timed_out:
                                 real_output = result.stderr
+                        else:
+                            _note_execute_fallback(result, cmd)
 
                     cell_output, _ = _resolve_run_output(
                         prev_full_output, real_output or "", output or "",

@@ -25,6 +25,7 @@ import re
 from pathlib import Path
 
 import catalog
+import languages
 import paths
 import script_model as sm
 import validate_script as vs
@@ -33,8 +34,23 @@ import validate_script as vs
 # Topic intent + domain
 # ---------------------------------------------------------------------------
 
+#: Every language the pipeline can actually run, plus the spellings people use
+#: for them. Built from the registry so a new `Language(...)` entry makes
+#: "write me a zig tutorial" read as a code topic without editing this file.
+_LANG_NAMES = re.compile(
+    r"\b(" + "|".join(
+        sorted(
+            set(languages.executable_names())
+            | {"c\\+\\+", "cpp", "golang", "js", "ts", "node", "c#", "csharp",
+               "kotlin", "scala", "dart", "sql", "shell", "bash"},
+            key=len, reverse=True,
+        )
+    ) + r")\b",
+    re.I,
+)
+
 _CODE_HINTS = re.compile(
-    r"\b(code|coding|implement|implementation|python|javascript|java|typescript|"
+    r"\b(code|coding|implement|implementation|"
     r"program|script|function|class|debug|refactor|api|project|run|terminal|"
     r"vs\s*code|ide)\b",
     re.I,
@@ -47,7 +63,9 @@ _THEORY_HINTS = re.compile(
 
 
 def detect_intent(topic: str) -> str:
-    has_code = bool(_CODE_HINTS.search(topic))
+    # Naming a language is a code hint on its own: "explain go channels" is a
+    # mixed topic, not a theory-only one.
+    has_code = bool(_CODE_HINTS.search(topic) or _LANG_NAMES.search(topic))
     has_theory = bool(_THEORY_HINTS.search(topic))
     if has_theory and not has_code:
         return "theory"
@@ -83,7 +101,7 @@ def detect_domain(topic: str) -> str:
     if re.search(r"\b(neural|gradient|backprop|regression|ml|machine\s*learning|"
                  r"deep\s*learning|perceptron|transformer)\b", t):
         return "ml"
-    if re.search(r"\b(python|javascript|java|code|program|function|class|api)\b", t):
+    if re.search(r"\b(code|program|function|class|api)\b", t) or _LANG_NAMES.search(t):
         return "programming"
     return "general"
 
@@ -207,6 +225,19 @@ ACTION RULES:
 - "type"/"run"/"open"/"create" -> real code only, never LaTeX.
 - "run".output MUST be exactly what the code TYPED SO FAR would really print. Never
   describe output for a function/variable that a LATER step introduces.
+
+LANGUAGE:
+- Default to Python. If the topic names another language, use it: give every file
+  that language's extension ("main.go", "app.js", "Main.java") and set
+  "active_file" to match. There is no language field -- the extension IS the
+  declaration.
+- "run".cmd must be the idiomatic launcher for one existing file:
+  python main.py | go run main.go | node app.js | java Main.java | ruby app.rb |
+  php index.php | perl x.pl | bash demo.sh | Rscript a.R | lua a.lua |
+  elixir a.exs | julia a.jl | swift a.swift | zig run a.zig | runghc a.hs |
+  tsx a.ts. For c/cpp/rust, use two steps: "gcc main.c -o app" then "./app".
+- No shell operators in cmd -- no pipes, redirects, &&, or $(...). One file per cmd.
+- Tab-indented languages (Go) use real \\t in "add".
 
 QUALITY:
 - Narration teaches; do not just read bullets. Narrate what's on screen THIS step.

@@ -2,11 +2,12 @@
 name: tutorial-video
 description: >
   Author or fix a tutorial script JSON for the code-tutorial-video-gen
-  pipeline — Python tutorials with explanation and computer-science tutorials
-  with explanation, rendered as narrated VS-Code typing, real terminal
-  output, and Manim diagrams/slides/whiteboards. Use when the user asks to
-  make, plan, script, or fix a tutorial video, a lesson script, a tutorial
-  script JSON, or a video about a Python or CS topic.
+  pipeline — programming tutorials with explanation (Python and CS are the
+  worked tracks; Go, JavaScript, Rust, C and 15 more execute for real too) and
+  computer-science tutorials with explanation, rendered as narrated VS-Code
+  typing, real terminal output, and Manim diagrams/slides/whiteboards. Use when
+  the user asks to make, plan, script, or fix a tutorial video, a lesson
+  script, a tutorial script JSON, or a video about a programming or CS topic.
 ---
 
 # Tutorial video script authoring
@@ -86,6 +87,36 @@ See `references/step-schema.md` for the full field table. Actions:
 `slide`, `diagram`, `math`, `whiteboard`, `listing` (all render via Manim —
 `references/shapes.md` has the diagram shape catalog) and `type`, `open`,
 `create`, `run` (the VS Code-style IDE, real code execution on `run`).
+
+## Languages other than Python
+
+The tracks below are Python and CS because that's what most videos are. The
+pipeline itself is not Python-only: name the file with the right extension and
+highlighting, icons, tabs and the breadcrumb all follow. There is no `lang`
+field — the extension *is* the declaration.
+
+`run` steps really execute in 19 languages (bash, c, cpp, elixir, go, haskell,
+java, javascript, julia, lua, perl, php, python, r, ruby, rust, swift,
+typescript, zig). Write the idiomatic command:
+
+```json
+{"action": "run", "cmd": "go run main.go", "output": "[1 2 3 4] 4"}
+{"action": "run", "cmd": "node app.js",    "output": "[ 2, 4, 6 ]"}
+{"action": "run", "cmd": "gcc main.c -o app", "output": ""}
+{"action": "run", "cmd": "./app",          "output": "42"}
+```
+
+R1 still applies, and now bites in every one of those languages: `--execute`
+compares your `output` against what the code really prints. Two cases to know:
+
+* A language with **no** runner (`.cs`, `.kt`, `.sql`, `.dart`) renders fine but
+  its output can't be verified — you are hand-writing it, so check it yourself.
+* A language whose toolchain isn't installed here reports
+  `W-EXEC-UNAVAILABLE`. That is a real gap in verification, not noise: say so
+  rather than waving it through.
+
+Go and other tab-indented languages: use real tabs in `add`; they are expanded
+to 4 columns for display.
 
 ## Track A — Python tutorial with explanation (priority #1)
 
