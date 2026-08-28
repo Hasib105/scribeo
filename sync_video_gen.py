@@ -582,126 +582,90 @@ def _notebook_output_lines(terminal_lines):
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# File-type icons. A column of identical dots reads as "some files"; what
-# makes a real explorer scannable is that .py, .json and .md are told apart in
-# peripheral vision. Each family gets a drawn glyph, or a one/two-character
-# symbol where the symbol *is* the icon ({} for JSON, TS for TypeScript).
-# Everything is drawn inside a square box of side ICON_W.
+# File-type icons: the real Material Icon Theme set VS Code shows, vendored as
+# PNGs under icons/ (see icons/README.md for provenance and how to regenerate).
+# Drawing them by hand was the previous approach and it never got past
+# "geometric approximation"; these are the actual icons, alpha-composited into
+# the frame, so a .py, a .json and a .md are recognizable at a glance.
 # ---------------------------------------------------------------------------
 
-ICON_W = 18
-ICON_BLUE = (124, 165, 196)
-ICON_AQUA = (127, 187, 179)
-FOLDER_FG = (139, 160, 172)     # folder glyph — cool, so it reads as chrome
+ICON_W = 20
+FOLDER_ICON = "folder-base"
+FALLBACK_ICON = "document"
 TREE_FG = (186, 183, 168)       # row labels: between TEXT and MUTED
 INDENT_GUIDE = (48, 54, 52)
 
+_ICON_BY_EXT = {
+    ".py": "python", ".pyi": "python", ".pyw": "python",
+    ".ipynb": "jupyter",
+    ".json": "json", ".jsonc": "json",
+    ".md": "markdown", ".markdown": "markdown",
+    ".html": "html", ".htm": "html",
+    ".css": "css",
+    ".scss": "sass", ".sass": "sass",
+    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+    ".jsx": "react", ".tsx": "react",
+    ".ts": "typescript",
+    ".xml": "xml",
+    ".yml": "yaml", ".yaml": "yaml",
+    ".toml": "toml",
+    ".ini": "settings", ".cfg": "settings", ".conf": "settings",
+    ".lock": "lock",
+    ".csv": "table", ".tsv": "table",
+    ".sql": "database", ".db": "database", ".sqlite": "database",
+    ".sh": "console", ".bash": "console", ".zsh": "console",
+    ".bat": "console", ".cmd": "console",
+    ".ps1": "powershell",
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image",
+    ".webp": "image", ".ico": "image", ".svg": "image",
+    ".log": "log",
+    ".txt": "document", ".rst": "document",
+}
 
-def _icon_spec(path):
-    """(kind, color, text) for one path; `text` is used only by kind "text"."""
+# Whole filenames that outrank the extension, the way the theme does it.
+_ICON_BY_NAME = {
+    "readme.md": "readme",
+    "license": "license", "license.md": "license", "license.txt": "license",
+    "dockerfile": "docker", "docker-compose.yml": "docker",
+}
+
+
+def _icon_name(path):
+    """Material icon name for `path` — the filename wins over the extension."""
     name = os.path.basename(path).lower()
-    ext = os.path.splitext(name)[1]
+    if name in _ICON_BY_NAME:
+        return _ICON_BY_NAME[name]
     if name.startswith(".git"):
-        return "git", ORANGE, ""
+        return "git"
     if name.startswith(".env"):
-        return "gear", YELLOW, ""
-    if ext in (".py", ".pyi", ".pyw"):
-        return "python", None, ""
-    if ext == ".ipynb":
-        return "text", ORANGE, "[]"
-    if ext == ".md":
-        return "text", ICON_BLUE, "M↓"
-    if ext == ".json":
-        return "text", YELLOW, "{}"
-    if ext in (".js", ".jsx", ".mjs"):
-        return "text", YELLOW, "JS"
-    if ext in (".ts", ".tsx"):
-        return "text", ICON_BLUE, "TS"
-    if ext in (".html", ".htm", ".xml"):
-        return "text", ORANGE, "<>"
-    if ext in (".css", ".scss", ".sass"):
-        return "text", PURPLE, "#"
-    if ext in (".yml", ".yaml", ".toml", ".ini", ".cfg"):
-        return "gear", ORANGE, ""
-    if ext == ".lock":
-        return "lock", MUTED, ""
-    if ext in (".csv", ".tsv"):
-        return "grid", GREEN, ""
-    if ext in (".sh", ".bash", ".ps1", ".bat"):
-        return "text", GREEN, "$_"
-    if ext in (".sql", ".db", ".sqlite"):
-        return "db", ICON_AQUA, ""
-    return "page", MUTED, ""
+        return "tune"
+    return _ICON_BY_EXT.get(os.path.splitext(name)[1], FALLBACK_ICON)
 
 
-@lru_cache(maxsize=64)
-def _icon_font(text):
-    """Largest bold UI font whose `text` still fits the ICON_W box."""
-    for size in (14, 13, 12, 11, 10, 9):
-        font = load_font(size, bold=True)
-        if font.getlength(text) <= ICON_W:
-            return font
-    return load_font(9, bold=True)
+@lru_cache(maxsize=128)
+def _icon_image(name, size):
+    """The icon PNG at `size`, or None when it isn't vendored.
+
+    Cached per (name, size): a frame pastes ~20 of these, and decoding plus
+    resampling a PNG per row per frame would show up in the render budget.
+    """
+    path = paths.ICONS_DIR / f"{name}.png"
+    if not path.exists():
+        if name == FALLBACK_ICON:
+            return None
+        return _icon_image(FALLBACK_ICON, size)
+    with Image.open(path) as src:
+        return src.convert("RGBA").resize((size, size), Image.LANCZOS)
 
 
-def _draw_icon_text(draw, x, y, text, color):
-    font = _icon_font(text)
-    l, t, r, b = font.getbbox(text)
-    draw.text((x + (ICON_W - (r - l)) / 2 - l, y + (ICON_W - (b - t)) / 2 - t),
-              text, fill=color, font=font)
+def _paste_icon(img, x, y, name, size=ICON_W):
+    icon = _icon_image(name, size)
+    if icon is not None:
+        img.paste(icon, (int(x), int(y)), icon)
 
 
-def _draw_file_icon(draw, x, y, path, bg=SIDEBAR):
-    """File-type glyph for `path`, in the ICON_W box with top-left (x, y)."""
-    kind, color, text = _icon_spec(path)
-    s = ICON_W
-    if kind == "python":
-        # Two interlocking rounded squares with a counter-dot each: the Python
-        # logo reduced to what still reads at 18px.
-        half = int(s * 0.66)
-        _rounded_rect(draw, [(x, y), (x + half, y + half)], fill=ICON_BLUE, radius=2)
-        _rounded_rect(draw, [(x + s - half, y + s - half), (x + s, y + s)],
-                      fill=YELLOW, radius=2)
-        draw.rectangle([(x + 2, y + 2), (x + 4, y + 4)], fill=bg)
-        draw.rectangle([(x + s - 5, y + s - 5), (x + s - 3, y + s - 3)], fill=bg)
-    elif kind == "gear":
-        # Sliders, not a cog: at 18px a cog's teeth collapse into a blob,
-        # while two knobbed rails still read as "settings".
-        for row, knob in ((6, 12), (12, 6)):
-            draw.line([(x + 2, y + row), (x + s - 2, y + row)], fill=color, width=1)
-            draw.ellipse([(x + knob - 3, y + row - 3), (x + knob + 3, y + row + 3)],
-                         fill=bg, outline=color, width=1)
-    elif kind == "lock":
-        draw.arc([(x + 4, y + 2), (x + s - 4, y + 12)], 180, 360, fill=color, width=2)
-        _rounded_rect(draw, [(x + 2, y + 8), (x + s - 2, y + s - 2)], fill=color, radius=2)
-    elif kind == "grid":
-        draw.rectangle([(x + 1, y + 3), (x + s - 2, y + s - 3)], outline=color, width=1)
-        draw.line([(x + 1, y + s // 2), (x + s - 2, y + s // 2)], fill=color, width=1)
-        draw.line([(x + s // 2, y + 3), (x + s // 2, y + s - 3)], fill=color, width=1)
-    elif kind == "db":
-        draw.ellipse([(x + 2, y + 2), (x + s - 2, y + 7)], outline=color, width=1)
-        draw.ellipse([(x + 2, y + s - 8), (x + s - 2, y + s - 3)], outline=color, width=1)
-        draw.line([(x + 2, y + 4), (x + 2, y + s - 5)], fill=color, width=1)
-        draw.line([(x + s - 2, y + 4), (x + s - 2, y + s - 5)], fill=color, width=1)
-    elif kind == "git":
-        cx, cy = x + s // 2, y + s // 2
-        draw.line([(x + 1, cy), (x + s - 1, cy)], fill=color, width=1)
-        draw.ellipse([(cx - 4, cy - 4), (cx + 4, cy + 4)], outline=color, width=2)
-    elif kind == "text":
-        _draw_icon_text(draw, x, y, text, color)
-    else:
-        # Generic page with a folded corner.
-        fold = 5
-        draw.polygon([(x + 3, y + 1), (x + s - 4 - fold, y + 1), (x + s - 4, y + 1 + fold),
-                      (x + s - 4, y + s - 1), (x + 3, y + s - 1)], outline=color)
-        draw.line([(x + s - 4 - fold, y + 1), (x + s - 4 - fold, y + 1 + fold),
-                   (x + s - 4, y + 1 + fold)], fill=color, width=1)
-
-
-def _draw_folder_icon(draw, x, y, color=FOLDER_FG):
-    s = ICON_W
-    draw.polygon([(x + 1, y + 4), (x + 7, y + 4), (x + 9, y + 6), (x + s - 1, y + 6),
-                  (x + s - 1, y + s - 3), (x + 1, y + s - 3)], fill=color)
+def _paste_file_icon(img, x, y, path, size=ICON_W):
+    _paste_icon(img, x, y, _icon_name(path), size)
 
 
 def _draw_chevron(draw, x, cy, color, expanded=True):
@@ -771,7 +735,7 @@ TREE_INDENT = 15
 EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 
-def _draw_explorer(draw, files, active_file, workspace, x1, y0, y1,
+def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
                    font, bold_font, tiny_font):
     """The left pane: EXPLORER title bar, workspace root, indented file tree.
 
@@ -823,10 +787,9 @@ def _draw_explorer(draw, files, active_file, workspace, x1, y0, y1,
             draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
         if kind == "dir":
             _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
-            _draw_folder_icon(draw, icon_x, cy - ICON_W // 2)
+            _paste_icon(img, icon_x, cy - ICON_W // 2, FOLDER_ICON)
         else:
-            _draw_file_icon(draw, icon_x, cy - ICON_W // 2, path,
-                            bg=ACTIVE_ROW if is_active else SIDEBAR)
+            _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
         label_x = icon_x + ICON_W + 7
         draw.text((label_x, ty + 4),
                   _truncate_right(label, font, x1 - label_x - 10),
@@ -1021,7 +984,7 @@ def _tab_labels(open_files):
             for p in open_files}
 
 
-def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
+def _draw_tab_strip(img, draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
     """Render every open file (`files` dict insertion order) as a tab pill —
     file-type icon, name, close affordance — windowing around the active tab
     (by summed pixel width, not a fixed count — tab labels vary a lot in
@@ -1078,8 +1041,7 @@ def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail,
         if is_active:
             draw.rectangle([(x, y0), (x + w, y0 + h)], fill=active_row)
             draw.rectangle([(x, y0), (x + w, y0 + 3)], fill=accent)
-        _draw_file_icon(draw, x + pad, y0 + h // 2 - ICON_W // 2, path,
-                        bg=active_row if is_active else panel)
+        _paste_file_icon(img, x + pad, y0 + h // 2 - ICON_W // 2, path)
         draw.text((x + pad + icon_gap, y0 + h // 2 - 9), labels[path],
                   fill=(TEXT if is_active else muted), font=font)
         if is_active:
@@ -1612,14 +1574,14 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.text((VS_PAD + 90, 9), title or "VS Code", fill=text_color, font=title_font)
 
     # ---- explorer sidebar ----
-    _draw_explorer(draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
+    _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
                    small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
     run_w = _run_button_width(small_font)
     _draw_tab_strip(
-        draw, list(files.keys()), active_file, small_font,
+        img, draw, list(files.keys()), active_file, small_font,
         sidebar_w, tabs_y0, VS_TAB_H, WIDTH - sidebar_w - run_w - 24,
         panel, muted, accent, ACTIVE_ROW,
     )
@@ -1630,8 +1592,8 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
     chain = _scope_chain(active_source, max(1, _line_count(active_source)))
     crumb_x = sidebar_w + 16
-    _draw_file_icon(draw, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
-                    active_file, bg=bg)
+    _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
+                     active_file)
     crumb_x += ICON_W + 8
     crumb = " › ".join(list(active_file.split("/")) + list(chain))
     crumb = _truncate_left(crumb, tiny_font, WIDTH - crumb_x - 16)

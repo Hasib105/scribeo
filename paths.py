@@ -37,6 +37,9 @@ CACHE_DIR = Path(os.environ.get("SYNC_VIDEO_CACHE") or (ROOT / ".cache"))
 MANIM_CACHE_DIR = CACHE_DIR / "manim"
 RUNS_CACHE_DIR = CACHE_DIR / "runs"
 
+#: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
+ICONS_DIR = ROOT / "icons"
+
 #: project used when the caller names no project — keeps ad-hoc renders out of root
 DEFAULT_PROJECT = "scratch"
 #: script name used when the caller names no script
