@@ -30,7 +30,10 @@ def _stable_seed(*parts) -> int:
 from canvas import THEME, mono_font_family
 
 
-ASSETS_MANIM_DIR = os.path.join("assets", "manim")
+from paths import MANIM_CACHE_DIR
+
+# Shared, content-hashed Manim clip cache — see paths.py for the repo layout.
+ASSETS_MANIM_DIR = str(MANIM_CACHE_DIR)
 # PIXEL_W, PIXEL_H = 1080, 1920
 # FRAME_W, FRAME_H = 8.0, 14.222  # 9:16 — vertical shorts format
 PIXEL_W, PIXEL_H = 1920, 1080

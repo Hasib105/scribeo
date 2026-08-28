@@ -5,16 +5,40 @@ description: >
   pipeline — Python tutorials with explanation and computer-science tutorials
   with explanation, rendered as narrated VS-Code typing, real terminal
   output, and Manim diagrams/slides/whiteboards. Use when the user asks to
-  make, plan, script, or fix a tutorial video, a lesson script,
-  script_sync.json, or a video about a Python or CS topic.
+  make, plan, script, or fix a tutorial video, a lesson script, a tutorial
+  script JSON, or a video about a Python or CS topic.
 ---
 
 # Tutorial video script authoring
 
-This pipeline turns one JSON script into a narrated video: `python
-sync_video_gen.py` reads `script_sync.json`, generates TTS per step, renders
-each step to a clip (VS Code-style IDE, or a Manim view), and concatenates
-them into `output_sync.mp4`. Every step's `say` sets that clip's duration.
+This pipeline turns one JSON script into a narrated video: `uv run render.py
+<slug>/<stem>` reads `projects/<slug>/scripts/<stem>.json`, generates TTS per
+step, renders each step to a clip (VS Code-style IDE, or a Manim view), and
+concatenates them into `projects/<slug>/videos/<stem>.mp4`. Every step's `say`
+sets that clip's duration.
+
+## Where files go — read this before creating anything
+
+Every script, video and audio file lives under `projects/<slug>/`. Nothing
+goes in the repo root, and no new top-level folder is ever created for a
+series.
+
+```
+projects/<slug>/
+  scripts/<stem>.json    author the script HERE
+  videos/<stem>.mp4      render lands here automatically
+  assets/<stem>/         that script's TTS audio
+  build/                 one-off generator scripts, notes, metadata JSON
+```
+
+* New series → `uv run render.py --new <slug>` first, then author into
+  `projects/<slug>/scripts/`.
+* Existing series → `uv run render.py --list` to see the slugs.
+* Non-script JSON (metadata, notes) belongs in `build/`, never in
+  `scripts/` — anything in `scripts/` is treated as renderable.
+* Never pass an explicit output path. `paths.py` derives the video and
+  assets directory from the script path; overriding it is how files ended up
+  scattered.
 
 ## Why this skill exists — the three real bugs it prevents
 
@@ -36,7 +60,7 @@ them into `output_sync.mp4`. Every step's `say` sets that clip's duration.
 - **R1 — Never invent terminal output.** A `run` step's `output` must be
   exactly what the code typed *so far* prints. If unsure, don't guess —
   leave it and let `validate_script.py --execute` tell you the real value,
-  or run the accumulated file yourself with `.venv/Scripts/python.exe`.
+  or run the accumulated file yourself with `uv run python <file>`.
   Never write output for code that appears in a *later* step.
 - **R2 — One idea per step; narrate what's on screen.** `say` must name the
   identifiers *this* step's `add` introduces, and must not talk about
@@ -105,7 +129,7 @@ diagram. Always set `x, y, w, h`.
 ## Validation gate — mandatory before calling a script done
 
 ```bash
-.venv/Scripts/python.exe validate_script.py <path> --execute
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 ```
 
 Fix every **ERROR**. For each **WARNING**, either fix it or be able to say
@@ -118,10 +142,12 @@ See `references/validator-codes.md` for what each code means and how to fix it.
 
 ## Generating with gen_script.py (Groq path)
 
-`python gen_script.py "<topic>"` detects intent/domain, builds a prompt from
-the same `catalog.py` shape reference this skill uses, calls Groq, validates
-the result, and does one automatic repair round-trip on errors. It refuses
-to write `script_sync.json` if validation still fails (`--force` overrides).
+`uv run gen_script.py "<topic>" --out projects/<slug>/scripts/<stem>.json`
+detects intent/domain, builds a prompt from the same `catalog.py` shape
+reference this skill uses, calls Groq, validates the result, and does one
+automatic repair round-trip on errors. It refuses to write the file if
+validation still fails (`--force` overrides). Always pass `--out` with a
+path inside a project — the default writes to the repo root.
 Prefer authoring directly with this skill for anything on the priority
 tracks — a 70B model via `gen_script.py` is a reasonable fallback for
 system-design/math topics.
@@ -129,10 +155,12 @@ system-design/math topics.
 ## Build
 
 ```bash
-.venv/Scripts/python.exe sync_video_gen.py
+uv run render.py <slug>/<stem>     # one script
+uv run render.py <slug>            # the whole project
 ```
 
-Reads `script_sync.json`, writes `output_sync.mp4`. Real code execution is
+Reads `projects/<slug>/scripts/<stem>.json`, writes
+`projects/<slug>/videos/<stem>.mp4`. Real code execution is
 on by default (`SYNC_VIDEO_EXECUTE=0` to disable) — a `run` step's terminal
 shows the actual output/traceback of the accumulated file, not the scripted
 `output`, unless execution is refused by the safety gate in `code_runner.py`.

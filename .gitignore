@@ -1,26 +1,27 @@
+# --- Secrets --------------------------------------------------------------
 .env
-assets/
-media/
-tmp/
-output_sync.mp4
-temp-audio.m4a
-*.temp-audio.m4a
-script_sync.json
+
+# --- Generated content ----------------------------------------------------
+# Everything authored or produced by the pipeline lives under projects/
+# (see paths.py) and stays out of git: scripts, videos, TTS audio, notebooks,
+# scratch generators. Git holds the engine only.
+projects/
+
+# Shared content-hashed caches (Manim clips, code-run results).
+.cache/
+
+# --- Python ---------------------------------------------------------------
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
 
-# Remotion (remotion/package-lock.json IS committed for reproducible renders)
+# --- Render temporaries ---------------------------------------------------
+media/
+*.temp-audio*.m4a
+temp-audio.m4a
+
+# --- Remotion (package-lock.json IS committed for reproducible renders) ---
 remotion/node_modules/
 remotion/out/
 remotion/.remotion/
-
-*remotion/
-python_tutorial/
-shorts/
-py/*.mp4
-py/assets_*/
-
-
-voice_tests/
-python_none_course/
-imgs/

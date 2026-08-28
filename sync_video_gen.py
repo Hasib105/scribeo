@@ -24,7 +24,9 @@ from pygments.token import Token
 from pygments.util import ClassNotFound
 
 import code_runner
+import paths
 import script_model as sm
+from paths import MANIM_CACHE_DIR
 from canvas import (
     WIDTH, HEIGHT, load_font, load_mono_font,
     BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
@@ -35,6 +37,10 @@ from canvas import (
 NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
 USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
 
+
+# Completed-cell sprite cache (see _cell_sprite). Escape hatch for A/B
+# measurement and for bisecting if a frame ever looks wrong.
+SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
 
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "en-US-AndrewNeural"
@@ -575,46 +581,220 @@ def _notebook_output_lines(terminal_lines):
 # a literal "app/models.py" string in a flat list.
 # ---------------------------------------------------------------------------
 
-_EXT_COLORS = {
-    ".py": ACCENT,
-    ".js": YELLOW, ".jsx": YELLOW, ".ts": YELLOW, ".tsx": YELLOW,
-    ".json": ORANGE,
-    ".md": MUTED,
-    ".html": ORANGE,
-    ".css": PURPLE,
-    ".txt": MUTED,
-    ".yml": ORANGE, ".yaml": ORANGE,
+# ---------------------------------------------------------------------------
+# File-type icons: the real Material Icon Theme set VS Code shows, vendored as
+# PNGs under icons/ (see icons/README.md for provenance and how to regenerate).
+# Drawing them by hand was the previous approach and it never got past
+# "geometric approximation"; these are the actual icons, alpha-composited into
+# the frame, so a .py, a .json and a .md are recognizable at a glance.
+# ---------------------------------------------------------------------------
+
+ICON_W = 20
+FOLDER_ICON = "folder-base"
+FALLBACK_ICON = "document"
+TREE_FG = (186, 183, 168)       # row labels: between TEXT and MUTED
+INDENT_GUIDE = (48, 54, 52)
+
+_ICON_BY_EXT = {
+    ".py": "python", ".pyi": "python", ".pyw": "python",
+    ".ipynb": "jupyter",
+    ".json": "json", ".jsonc": "json",
+    ".md": "markdown", ".markdown": "markdown",
+    ".html": "html", ".htm": "html",
+    ".css": "css",
+    ".scss": "sass", ".sass": "sass",
+    ".js": "javascript", ".mjs": "javascript", ".cjs": "javascript",
+    ".jsx": "react", ".tsx": "react",
+    ".ts": "typescript",
+    ".xml": "xml",
+    ".yml": "yaml", ".yaml": "yaml",
+    ".toml": "toml",
+    ".ini": "settings", ".cfg": "settings", ".conf": "settings",
+    ".lock": "lock",
+    ".csv": "table", ".tsv": "table",
+    ".sql": "database", ".db": "database", ".sqlite": "database",
+    ".sh": "console", ".bash": "console", ".zsh": "console",
+    ".bat": "console", ".cmd": "console",
+    ".ps1": "powershell",
+    ".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image",
+    ".webp": "image", ".ico": "image", ".svg": "image",
+    ".log": "log",
+    ".txt": "document", ".rst": "document",
+}
+
+# Whole filenames that outrank the extension, the way the theme does it.
+_ICON_BY_NAME = {
+    "readme.md": "readme",
+    "license": "license", "license.md": "license", "license.txt": "license",
+    "dockerfile": "docker", "docker-compose.yml": "docker",
 }
 
 
-def _ext_color(path):
-    _, ext = os.path.splitext(path)
-    return _EXT_COLORS.get(ext.lower(), GREEN)
+def _icon_name(path):
+    """Material icon name for `path` — the filename wins over the extension."""
+    name = os.path.basename(path).lower()
+    if name in _ICON_BY_NAME:
+        return _ICON_BY_NAME[name]
+    if name.startswith(".git"):
+        return "git"
+    if name.startswith(".env"):
+        return "tune"
+    return _ICON_BY_EXT.get(os.path.splitext(name)[1], FALLBACK_ICON)
+
+
+@lru_cache(maxsize=128)
+def _icon_image(name, size):
+    """The icon PNG at `size`, or None when it isn't vendored.
+
+    Cached per (name, size): a frame pastes ~20 of these, and decoding plus
+    resampling a PNG per row per frame would show up in the render budget.
+    """
+    path = paths.ICONS_DIR / f"{name}.png"
+    if not path.exists():
+        if name == FALLBACK_ICON:
+            return None
+        return _icon_image(FALLBACK_ICON, size)
+    with Image.open(path) as src:
+        return src.convert("RGBA").resize((size, size), Image.LANCZOS)
+
+
+def _paste_icon(img, x, y, name, size=ICON_W):
+    icon = _icon_image(name, size)
+    if icon is not None:
+        img.paste(icon, (int(x), int(y)), icon)
+
+
+def _paste_file_icon(img, x, y, path, size=ICON_W):
+    _paste_icon(img, x, y, _icon_name(path), size)
+
+
+def _draw_chevron(draw, x, cy, color, expanded=True):
+    """Twistie: filled triangle, down when expanded, right when collapsed."""
+    if expanded:
+        draw.polygon([(x, cy - 2), (x + 8, cy - 2), (x + 4, cy + 3)], fill=color)
+    else:
+        draw.polygon([(x + 1, cy - 4), (x + 6, cy), (x + 1, cy + 4)], fill=color)
+
+
+def _draw_explorer_action(draw, x, y, glyph, color):
+    """One title-bar action: new file / new folder / refresh / collapse-all."""
+    if glyph == "newfile":
+        draw.rectangle([(x + 1, y), (x + 8, y + 11)], outline=color, width=1)
+        draw.line([(x + 11, y + 4), (x + 11, y + 10)], fill=color, width=1)
+        draw.line([(x + 8, y + 7), (x + 14, y + 7)], fill=color, width=1)
+    elif glyph == "newfolder":
+        draw.polygon([(x, y + 2), (x + 4, y + 2), (x + 5, y + 4), (x + 9, y + 4),
+                      (x + 9, y + 11), (x, y + 11)], outline=color)
+        draw.line([(x + 12, y + 4), (x + 12, y + 10)], fill=color, width=1)
+        draw.line([(x + 9, y + 7), (x + 15, y + 7)], fill=color, width=1)
+    elif glyph == "refresh":
+        draw.arc([(x + 1, y + 1), (x + 12, y + 12)], 30, 320, fill=color, width=1)
+        draw.polygon([(x + 9, y - 1), (x + 14, y + 2), (x + 9, y + 4)], fill=color)
+    else:  # collapse-all
+        draw.rectangle([(x + 1, y + 1), (x + 12, y + 11)], outline=color, width=1)
+        draw.line([(x + 4, y + 6), (x + 9, y + 6)], fill=color, width=1)
 
 
 def _build_file_tree(files):
-    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row
-    the first time a directory is seen, one 'file' row per leaf."""
-    rows = []
-    seen_dirs = set()
+    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row per
+    directory, one 'file' row per leaf.
+
+    Ordering is an explorer's, not the dict's: folders before files, each
+    group case-insensitively alphabetical, at every level. (Insertion order
+    doesn't survive the render cache — `frame_from_state` round-trips `files`
+    through a sorted JSON key — so ordering has to be decided here anyway.)
+    """
+    root = {}
     for path in files:
-        parts = path.split("/")
-        for depth, part in enumerate(parts[:-1]):
-            dir_path = "/".join(parts[:depth + 1])
-            if dir_path not in seen_dirs:
-                seen_dirs.add(dir_path)
-                rows.append((depth, "dir", part, dir_path))
-        rows.append((len(parts) - 1, "file", parts[-1], path))
+        node = root
+        for part in path.split("/")[:-1]:
+            node = node.setdefault(part, {})
+        node[path.split("/")[-1]] = path
+
+    rows = []
+
+    def walk(node, depth, prefix):
+        entries = sorted(node.items(), key=lambda kv: (isinstance(kv[1], str), kv[0].lower()))
+        for name, child in entries:
+            if isinstance(child, str):
+                rows.append((depth, "file", name, child))
+            else:
+                dir_path = f"{prefix}{name}"
+                rows.append((depth, "dir", name, dir_path))
+                walk(child, depth + 1, f"{dir_path}/")
+
+    walk(root, 0, "")
     return rows
 
 
-def _draw_folder_glyph(draw, x, y, color):
-    draw.rectangle([(x, y + 3), (x + 12, y + 11)], outline=color, width=1)
-    draw.rectangle([(x, y), (x + 6, y + 4)], outline=color, width=1)
+# Explorer chrome: section title bar, workspace root row, then the tree.
+EXPLORER_HEADER_H = 30
+EXPLORER_ROOT_H = 30
+TREE_ROW_H = 30
+TREE_INDENT = 15
+EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 
-def _draw_file_dot(draw, x, y, color):
-    draw.ellipse([(x, y + 4), (x + 6, y + 10)], fill=color)
+def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
+                   font, bold_font, tiny_font):
+    """The left pane: EXPLORER title bar, workspace root, indented file tree.
+
+    Rows are windowed around the active file the same way the editor windows
+    its lines, so a long tree scrolls to keep the open file on screen.
+    """
+    draw.rectangle([(0, y0), (x1, y1)], fill=SIDEBAR)
+
+    # ---- section title bar: EXPLORER + the four view actions ----
+    _draw_tracked_text(draw, (16, y0 + 8), "EXPLORER", tiny_font, MUTED, tracking=1.4)
+    ax = x1 - 12
+    for glyph in ("collapse", "refresh", "newfolder", "newfile"):
+        ax -= 20
+        _draw_explorer_action(draw, ax, y0 + 9, glyph, MUTED)
+
+    # ---- workspace root (always expanded) ----
+    ry = y0 + EXPLORER_HEADER_H
+    _draw_chevron(draw, 9, ry + EXPLORER_ROOT_H // 2, TREE_FG, expanded=True)
+    root = (workspace or "workspace").strip() or "workspace"
+    draw.text((24, ry + 4), _truncate_right(root, bold_font, x1 - 36),
+              fill=TEXT, font=bold_font)
+
+    # ---- collapsed sections docked at the bottom, as in a real explorer ----
+    sect_y0 = y1 - EXPLORER_HEADER_H * len(EXPLORER_SECTIONS)
+    for i, name in enumerate(EXPLORER_SECTIONS):
+        sy = sect_y0 + i * EXPLORER_HEADER_H
+        draw.line([(0, sy), (x1, sy)], fill=CELL_BORDER, width=1)
+        _draw_chevron(draw, 9, sy + EXPLORER_HEADER_H // 2, MUTED, expanded=False)
+        _draw_tracked_text(draw, (24, sy + 7), name, tiny_font, MUTED, tracking=1.4)
+
+    # ---- tree ----
+    rows = _build_file_tree(files)
+    tree_y0 = ry + EXPLORER_ROOT_H
+    max_visible = max(1, (sect_y0 - tree_y0 - 6) // TREE_ROW_H)
+    active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
+    first, last = _centered_window(len(rows), active_idx, max_visible)
+
+    ty = tree_y0
+    for depth, kind, label, path in rows[first:last]:
+        cy = ty + TREE_ROW_H // 2
+        chev_x = 10 + depth * TREE_INDENT
+        icon_x = chev_x + 12
+        is_active = kind == "file" and path == active_file
+        if is_active:
+            draw.rectangle([(0, ty), (x1, ty + TREE_ROW_H - 1)], fill=ACTIVE_ROW)
+            draw.rectangle([(0, ty), (2, ty + TREE_ROW_H - 1)], fill=ACCENT)
+        for d in range(1, depth + 1):
+            gx = 14 + (d - 1) * TREE_INDENT
+            draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
+        if kind == "dir":
+            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
+            _paste_icon(img, icon_x, cy - ICON_W // 2, FOLDER_ICON)
+        else:
+            _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
+        label_x = icon_x + ICON_W + 7
+        draw.text((label_x, ty + 4),
+                  _truncate_right(label, font, x1 - label_x - 10),
+                  fill=(TEXT if is_active else TREE_FG), font=font)
+        ty += TREE_ROW_H
 
 
 def _centered_window(n_items, active_idx, max_visible):
@@ -768,15 +948,59 @@ def _truncate_left(text, font, max_px, ellipsis="..."):
     return ellipsis + text[len(text) - lo:] if lo > 0 else ellipsis
 
 
-def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
-    """Render every open file (`files` dict insertion order) as a tab pill,
-    windowing around the active tab (by summed pixel width, not a fixed
-    count — tab labels vary a lot in length) when they don't all fit."""
+def _truncate_right(text, font, max_px, ellipsis="…"):
+    """Truncate from the right (keep the head) — how a file explorer clips a
+    name too long for its pane."""
+    if max_px <= 0:
+        return ""
+    if font.getlength(text) <= max_px:
+        return text
+    lo, hi = 0, len(text)
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if font.getlength(text[:mid] + ellipsis) <= max_px:
+            lo = mid
+        else:
+            hi = mid - 1
+    return text[:lo] + ellipsis if lo > 0 else ""
+
+
+def _draw_tracked_text(draw, xy, text, font, fill, tracking=1.0):
+    """Letter-spaced text — the small-caps section labels of an IDE's chrome
+    ("EXPLORER") are tracked out, and drawing them solid looks wrong."""
+    x, y = xy
+    for ch in text:
+        draw.text((x, y), ch, fill=fill, font=font)
+        x += font.getlength(ch) + tracking
+
+
+def _tab_labels(open_files):
+    """Basename per tab, falling back to the full path when two open files
+    share one (exactly what VS Code does to keep tabs unambiguous)."""
+    counts = {}
+    for path in open_files:
+        counts[os.path.basename(path)] = counts.get(os.path.basename(path), 0) + 1
+    return {p: (os.path.basename(p) if counts[os.path.basename(p)] == 1 else p)
+            for p in open_files}
+
+
+def _draw_tab_strip(img, draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
+    """Render every open file (`files` dict insertion order) as a tab pill —
+    file-type icon, name, close affordance — windowing around the active tab
+    (by summed pixel width, not a fixed count — tab labels vary a lot in
+    length) when they don't all fit."""
     if not open_files:
         return
-    pad = 18
-    widths = [int(font.getlength(f)) + pad * 2 for f in open_files]
+    pad = 16
+    icon_gap = ICON_W + 8
+    close_w = 22
+    labels = _tab_labels(open_files)
+    widths = [int(font.getlength(labels[f])) + pad * 2 + icon_gap + close_w
+              for f in open_files]
     active_i = open_files.index(active_file) if active_file in open_files else 0
+
+    def marker_w(n):
+        return int(font.getlength(f"+{n}")) + pad * 2 if n > 0 else 0
 
     first, last = 0, len(open_files)
     if sum(widths) > width_avail and len(open_files) > 1:
@@ -786,14 +1010,23 @@ def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail,
         grew = True
         while grew:
             grew = False
-            if last < len(open_files) and used + widths[last] <= width_avail - 70:
-                used += widths[last]
-                last += 1
-                grew = True
-            if first > 0 and used + widths[first - 1] <= width_avail - 70:
-                first -= 1
-                used += widths[first]
-                grew = True
+            # Budget the "+N" overflow markers as tabs are added, not with a
+            # flat reserve: underestimating them ran the strip into the Run
+            # button.
+            if last < len(open_files):
+                fits = (used + widths[last] + marker_w(first)
+                        + marker_w(len(open_files) - last - 1) <= width_avail)
+                if fits:
+                    used += widths[last]
+                    last += 1
+                    grew = True
+            if first > 0:
+                fits = (used + widths[first - 1] + marker_w(first - 1)
+                        + marker_w(len(open_files) - last) <= width_avail)
+                if fits:
+                    first -= 1
+                    used += widths[first]
+                    grew = True
 
     x = x0
     if first > 0:
@@ -802,13 +1035,20 @@ def _draw_tab_strip(draw, open_files, active_file, font, x0, y0, h, width_avail,
         x += int(font.getlength(label)) + pad * 2
 
     for i in range(first, last):
-        name = open_files[i]
+        path = open_files[i]
         w = widths[i]
         is_active = i == active_i
         if is_active:
             draw.rectangle([(x, y0), (x + w, y0 + h)], fill=active_row)
             draw.rectangle([(x, y0), (x + w, y0 + 3)], fill=accent)
-        draw.text((x + pad, y0 + h // 2 - 9), name, fill=(accent if is_active else muted), font=font)
+        _paste_file_icon(img, x + pad, y0 + h // 2 - ICON_W // 2, path)
+        draw.text((x + pad + icon_gap, y0 + h // 2 - 9), labels[path],
+                  fill=(TEXT if is_active else muted), font=font)
+        if is_active:
+            # Close affordance — only the focused tab shows one when idle.
+            cx, cy, r = x + w - pad - 5, y0 + h // 2, 4
+            draw.line([(cx - r, cy - r), (cx + r, cy + r)], fill=muted, width=1)
+            draw.line([(cx - r, cy + r), (cx + r, cy - r)], fill=muted, width=1)
         draw.line([(x + w, y0 + 6), (x + w, y0 + h - 6)], fill=panel, width=1)
         x += w
 
@@ -1063,6 +1303,107 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
         y += line_h
 
 
+def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
+                term_font, term_line_h, wrap_w, prompt_x, code_box_x0, cell_x1,
+                small_font, clip_top, clip_bottom,
+                text_color, muted, accent, green):
+    """Draw one notebook cell (In box + optional Out box) at `cell_top`.
+
+    Every coordinate is offset from `cell_top`, so the same call renders into
+    the page at an absolute y or into a sprite at y=0. That position
+    independence is what lets `_cell_sprite` be pixel-exact.
+    """
+    code = cell.get("code") or ""
+    cursor_c = cell.get("cursor") or ""
+    n = cell.get("n")
+
+    rows = _cell_code_rows(code, cursor_c, wrap_w)
+    n_code = min(MAX_CODE_LINES, max(1, len(rows)))
+    h_in = CELL_PAD_Y * 2 + n_code * line_h
+
+    in_label = f"In [{n}]:" if n else "In [ ]:"
+
+    box_y0 = cell_top
+    box_y1 = cell_top + h_in
+    if box_y1 > clip_top and box_y0 < clip_bottom:
+        if box_y0 >= clip_top - 8:
+            draw.text((prompt_x, box_y0 + 4), in_label,
+                      fill=accent if is_active else muted, font=small_font)
+        _rounded_rect(
+            draw, [(code_box_x0, max(box_y0, clip_top)), (cell_x1, min(box_y1, clip_bottom))],
+            fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
+        )
+        if is_active:
+            draw.rectangle(
+                [(code_box_x0, max(box_y0, clip_top) + 4), (code_box_x0 + 4, min(box_y1, clip_bottom) - 4)],
+                fill=CELL_SELECTED,
+            )
+        _draw_code_in_cell(
+            draw, code, cursor_c,
+            (code_box_x0, box_y0, cell_x1, box_y1),
+            code_font, line_h, active=is_active,
+            text_color=text_color, muted=muted, accent=accent,
+            min_y=clip_top, max_y=clip_bottom,
+        )
+
+    out_text = cell.get("output")
+    if out_text is not None:
+        raw = (out_text or "").splitlines() or [""]
+        wrapped = wrap_terminal_lines(
+            raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+        )
+        n_out = max(1, len(wrapped))
+        h_out = CELL_PAD_Y * 2 + n_out * term_line_h
+        out_y0 = box_y1 + 8
+        out_y1 = out_y0 + h_out
+        out_label = f"Out[{n}]:" if n else "Out[ ]:"
+        if out_y1 > clip_top and out_y0 < clip_bottom:
+            if out_y0 >= clip_top - 8:
+                draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
+            _rounded_rect(
+                draw, [(code_box_x0, max(out_y0, clip_top)), (cell_x1, min(out_y1, clip_bottom))],
+                fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
+            )
+            ty = out_y0 + CELL_PAD_Y
+            for text, _ in wrapped:
+                if ty + term_line_h > clip_bottom:
+                    break
+                if ty >= clip_top:
+                    draw.text((code_box_x0 + CELL_PAD_X, ty), text,
+                              fill=text_color, font=term_font)
+                ty += term_line_h
+
+
+# Sprites are full-canvas-width strips. The page is solid BG on either side of
+# a cell, so pasting the whole strip reproduces the page exactly and saves
+# tracking a sub-rectangle. Capped low: each strip is WIDTH x h_block x 3 bytes.
+@lru_cache(maxsize=48)
+def _cell_sprite(sprite_key):
+    spec = json.loads(sprite_key)
+    h_block = spec["h_block"]
+    code_font = load_mono_font(spec["code_font_size"])
+
+    strip = Image.new("RGB", (WIDTH, h_block), BG)
+    _paint_cell(
+        ImageDraw.Draw(strip),
+        {"code": spec["code"], "cursor": spec["cursor"],
+         "output": spec["output"], "n": spec["n"]},
+        0, False,
+        code_font=code_font,
+        line_h=int(spec["code_font_size"] * 1.45),
+        term_font=load_mono_font(TERM_FONT_SIZE),
+        term_line_h=int(TERM_FONT_SIZE * 1.35),
+        wrap_w=_editor_wrap_chars(code_font),
+        prompt_x=_nb_content_x0(),
+        code_box_x0=_nb_content_x0() + PROMPT_COL_W,
+        cell_x1=_nb_content_x1(),
+        small_font=load_font(UI_FONT_SMALL),
+        clip_top=0, clip_bottom=h_block,
+        text_color=TEXT, muted=MUTED, accent=ACCENT, green=GREEN,
+    )
+    return strip
+
+
 def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                      focus=None, run_pressed=False, cells=None):
     """Jupyter cell page only: stacked In[]/Out[] shrink-wrapped to content.
@@ -1124,70 +1465,42 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
         if cell_top > avail_bottom:
             break
 
-        code = cell.get("code") or ""
-        cursor_c = cell.get("cursor") or ""
-        n = cell.get("n")
         is_active = bool(cell.get("active")) or idx == len(cells) - 1
 
-        rows = _cell_code_rows(code, cursor_c, wrap_w)
-        n_code = min(MAX_CODE_LINES, max(1, len(rows)))
-        h_in = CELL_PAD_Y * 2 + n_code * line_h
-
-        if n:
-            in_label = f"In [{n}]:"
-        else:
-            in_label = "In [ ]:"
-
-        box_y0 = cell_top
-        box_y1 = cell_top + h_in
-        if box_y1 > avail_top and box_y0 < avail_bottom:
-            if box_y0 >= avail_top - 8:
-                draw.text((prompt_x, box_y0 + 4), in_label,
-                          fill=accent if is_active else muted, font=small_font)
-            _rounded_rect(
-                draw, [(code_box_x0, max(box_y0, avail_top)), (cell_x1, min(box_y1, avail_bottom))],
-                fill=CELL_FILL, outline=CELL_BORDER, width=1, radius=CELL_RADIUS,
+        # A completed cell wholly inside the viewport draws identical pixels on
+        # every frame while the active cell is typed - only its y position
+        # moves as the notebook scrolls. Render it once, then paste.
+        #
+        # Partially scrolled-off cells are deliberately NOT cacheable: the clip
+        # is applied *while drawing*, so the rounded corners land on the clip
+        # edge. Cropping a full sprite would put square corners there instead,
+        # which would not be pixel-identical.
+        if (SPRITE_CACHE
+                and not is_active
+                and cell_top >= avail_top
+                and cell_top + h_block <= avail_bottom):
+            img.paste(
+                _cell_sprite(json.dumps({
+                    "code": cell.get("code") or "",
+                    "cursor": cell.get("cursor") or "",
+                    "output": cell.get("output"),
+                    "n": cell.get("n"),
+                    "h_block": h_block,
+                    "code_font_size": code_font_size,
+                }, sort_keys=True, ensure_ascii=False)),
+                (0, cell_top),
             )
-            if is_active:
-                draw.rectangle(
-                    [(code_box_x0, max(box_y0, avail_top) + 4), (code_box_x0 + 4, min(box_y1, avail_bottom) - 4)],
-                    fill=CELL_SELECTED,
-                )
-            _draw_code_in_cell(
-                draw, code, cursor_c,
-                (code_box_x0, box_y0, cell_x1, box_y1),
-                code_font, line_h, active=is_active,
-                text_color=text_color, muted=muted, accent=accent,
-                min_y=avail_top, max_y=avail_bottom,
-            )
+            y += h_block
+            continue
 
-        out_text = cell.get("output")
-        if out_text is not None:
-            raw = (out_text or "").splitlines() or [""]
-            wrapped = wrap_terminal_lines(
-                raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
-            )
-            n_out = max(1, len(wrapped))
-            h_out = CELL_PAD_Y * 2 + n_out * term_line_h
-            out_y0 = box_y1 + 8
-            out_y1 = out_y0 + h_out
-            out_label = f"Out[{n}]:" if n else "Out[ ]:"
-            if out_y1 > avail_top and out_y0 < avail_bottom:
-                if out_y0 >= avail_top - 8:
-                    draw.text((prompt_x, out_y0 + 4), out_label, fill=green, font=small_font)
-                _rounded_rect(
-                    draw, [(code_box_x0, max(out_y0, avail_top)), (cell_x1, min(out_y1, avail_bottom))],
-                    fill=OUT_FILL, outline=OUT_BORDER, width=1, radius=CELL_RADIUS,
-                )
-                ty = out_y0 + CELL_PAD_Y
-                for text, _ in wrapped:
-                    if ty + term_line_h > avail_bottom:
-                        break
-                    if ty >= avail_top:
-                        draw.text((code_box_x0 + CELL_PAD_X, ty), text,
-                                  fill=text_color, font=term_font)
-                    ty += term_line_h
-
+        _paint_cell(
+            draw, cell, cell_top, is_active,
+            code_font=code_font, line_h=line_h, term_font=term_font,
+            term_line_h=term_line_h, wrap_w=wrap_w, prompt_x=prompt_x,
+            code_box_x0=code_box_x0, cell_x1=cell_x1, small_font=small_font,
+            clip_top=avail_top, clip_bottom=avail_bottom,
+            text_color=text_color, muted=muted, accent=accent, green=green,
+        )
         y += h_block
 
     # Clean banner for earlier cells above when scrolled
@@ -1246,7 +1559,9 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     term_font = load_mono_font(TERM_FONT_SIZE)
     term_line_h = int(TERM_FONT_SIZE * 1.35)
 
-    sidebar_w = min(260, int(WIDTH * 0.22))
+    # Wide enough for an icon + twistie + a real filename at UI_FONT_SMALL;
+    # still capped as a fraction so vertical/shorts frames keep their editor.
+    sidebar_w = min(310, int(WIDTH * 0.22))
     tabs_y0 = VS_HEADER_H
     bc_y0 = tabs_y0 + VS_TAB_H
     editor_y0 = bc_y0 + VS_BREADCRUMB_H
@@ -1258,33 +1573,15 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.text((VS_PAD, 9), "● ● ●", fill=accent, font=title_font)
     draw.text((VS_PAD + 90, 9), title or "VS Code", fill=text_color, font=title_font)
 
-    # ---- sidebar file tree ----
-    draw.rectangle([(0, VS_HEADER_H), (sidebar_w, HEIGHT)], fill=sidebar_bg)
-    rows = _build_file_tree(files)
-    active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
-    row_h = 28
-    max_visible = max(1, (HEIGHT - VS_HEADER_H - 16) // row_h)
-    first, last = _centered_window(len(rows), active_idx, max_visible)
-    ty = VS_HEADER_H + 16
-    for depth, kind, label, path in rows[first:last]:
-        x = 16 + depth * 16
-        if kind == "dir":
-            _draw_folder_glyph(draw, x, ty, muted)
-            draw.text((x + 18, ty - 2), label, fill=muted, font=small_font)
-        else:
-            is_active = path == active_file
-            if is_active:
-                draw.rectangle([(0, ty - 4), (sidebar_w, ty + row_h - 8)], fill=ACTIVE_ROW)
-            _draw_file_dot(draw, x, ty, _ext_color(path))
-            draw.text((x + 14, ty - 2), label,
-                      fill=(accent if is_active else text_color), font=small_font)
-        ty += row_h
+    # ---- explorer sidebar ----
+    _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
+                   small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
     run_w = _run_button_width(small_font)
     _draw_tab_strip(
-        draw, list(files.keys()), active_file, small_font,
+        img, draw, list(files.keys()), active_file, small_font,
         sidebar_w, tabs_y0, VS_TAB_H, WIDTH - sidebar_w - run_w - 24,
         panel, muted, accent, ACTIVE_ROW,
     )
@@ -1294,9 +1591,13 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     # ---- breadcrumb (enclosing class/def) ----
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
     chain = _scope_chain(active_source, max(1, _line_count(active_source)))
-    crumb = " > ".join([active_file] + list(chain))
-    crumb = _truncate_left(crumb, tiny_font, WIDTH - sidebar_w - 32)
-    draw.text((sidebar_w + 16, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
+    crumb_x = sidebar_w + 16
+    _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
+                     active_file)
+    crumb_x += ICON_W + 8
+    crumb = " › ".join(list(active_file.split("/")) + list(chain))
+    crumb = _truncate_left(crumb, tiny_font, WIDTH - crumb_x - 16)
+    draw.text((crumb_x, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
     draw.line([(sidebar_w, editor_y0), (WIDTH, editor_y0)], fill=CELL_BORDER, width=1)
 
     # ---- editor pane ----
@@ -1367,7 +1668,12 @@ def _render_ide_cached(state_key):
             run_pressed=state.get("run_pressed", False),
             cells=state.get("cells"),
         )
-    return np.array(img)
+    # asarray, not array: np.array() adds a second full-frame copy on top of
+    # PIL's own tobytes() pack — ~3ms per 1920x1080 frame, 16% of frame time,
+    # for bytes that are already fresh. The result is read-only, which is what
+    # we want: this function is lru_cached, so every caller shares one array
+    # and a mutation would silently poison the cache for later frames.
+    return np.asarray(img)
 
 
 def snap_duration(seconds, fps=FPS):
@@ -1564,7 +1870,7 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
 
     dtitle = resolved.get("title") or title
     key = _cache_key(resolved, dur, dtitle, FPS)
-    out_mp4 = os.path.join("assets", "manim", f"diagram_{key}.mp4")
+    out_mp4 = os.path.join(MANIM_CACHE_DIR, f"diagram_{key}.mp4")
     os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
     ok = render_manim_diagram(
         resolved, duration=dur, out_mp4=out_mp4, title=dtitle, fps=FPS,
@@ -1593,7 +1899,7 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
     )
     import hashlib
     key_hash = hashlib.sha1(key.encode("utf-8")).hexdigest()[:16]
-    out_mp4 = os.path.join("assets", "manim", f"view_{canonical_kind}_{key_hash}.mp4")
+    out_mp4 = os.path.join(MANIM_CACHE_DIR, f"view_{canonical_kind}_{key_hash}.mp4")
     os.makedirs(os.path.dirname(out_mp4), exist_ok=True)
     ok = render_manim_view(kind, payload or {}, dur, out_mp4, title=title, fps=FPS)
     if not ok or not os.path.exists(out_mp4):
@@ -1965,7 +2271,7 @@ def prefetch_all_views(steps, durations=None):
 
     ok = 0
     for kind, payload, title, dur, i in jobs:
-        tmp_out = os.path.join("assets", "manim", f"_prefetch_tmp_{i}.mp4")
+        tmp_out = os.path.join(MANIM_CACHE_DIR, f"_prefetch_tmp_{i}.mp4")
         try:
             if kind == "diagram":
                 success = render_manim_diagram(payload, dur, tmp_out, title=title, fps=FPS)
@@ -2144,30 +2450,37 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 
 def main():
     import sys
-    # Paths: defaults for a single render; override via env or CLI args
-    script_path = os.environ.get("SYNC_VIDEO_SCRIPT", "script_sync.json")
-    out_path = os.environ.get("SYNC_VIDEO_OUT", "output_sync.mp4")
-    assets_dir = os.environ.get("SYNC_VIDEO_ASSETS", "assets")
+    # Paths: everything lives under projects/<slug>/ — see paths.py. Naming the
+    # script is enough; its video and assets directory are derived from it.
+    script_arg = os.environ.get("SYNC_VIDEO_SCRIPT")
+    out_arg = os.environ.get("SYNC_VIDEO_OUT")
+    assets_arg = os.environ.get("SYNC_VIDEO_ASSETS")
 
-    # CLI override support: python sync_video_gen.py [out_path] [script_path]
-    args = [a for a in sys.argv[1:] if not a.startswith("-")]
-    if args:
-        if args[0].endswith(".mp4"):
-            out_path = args[0]
-            if len(args) > 1 and args[1].endswith(".json"):
-                script_path = args[1]
-        elif args[0].endswith(".json"):
-            script_path = args[0]
-            if len(args) > 1 and args[1].endswith(".mp4"):
-                out_path = args[1]
+    # CLI overrides: [<slug>/<stem> | *.json] [*.mp4] / --script / --out
+    positional = [a for a in sys.argv[1:] if not a.startswith("-")]
+    for a in positional:
+        if a.endswith(".mp4"):
+            out_arg = a
+        else:
+            script_arg = a
 
     for i, a in enumerate(sys.argv[1:]):
         if a in ("--out", "-o") and i + 1 < len(sys.argv) - 1:
-            out_path = sys.argv[i + 2]
-        elif a in ("--script", "-s") and i + 1 < len(sys.argv) - 1:
-            script_path = sys.argv[i + 2]
+            out_arg = sys.argv[i + 2]
+        elif a in ("--script", "-s", "--project", "-p") and i + 1 < len(sys.argv) - 1:
+            script_arg = sys.argv[i + 2]
+
+    script_path, out_path, assets_dir = paths.resolve(script_arg, out_arg, assets_arg)
+    if not script_path.exists():
+        known = ", ".join(p.slug for p in paths.list_projects()) or "(none yet)"
+        raise SystemExit(
+            f"Script not found: {script_path}\n"
+            f"Pass a script as <project-slug>/<script-stem>. Projects: {known}"
+        )
+    script_path, out_path, assets_dir = str(script_path), str(out_path), str(assets_dir)
 
     os.makedirs(assets_dir, exist_ok=True)
+    paths.ensure_caches()
 
     with open(script_path, "r", encoding="utf-8") as f:
         data = normalize_script(json.load(f))
@@ -2218,8 +2531,21 @@ def main():
             durations.append(None)
     prefetch_all_views(steps, durations=durations)
 
-    # Generate clips in parallel for better performance
-    print(f"Generating {len(steps)} clips with {NUM_WORKERS} workers...")
+    # Clip generation is serial. Frame rendering dominates it, and measurement
+    # shows it cannot be moved off-thread or off-process at this frame size:
+    #   - threads: 1.3x only. PIL holds the GIL through most of a frame (the
+    #     cost is many small draw calls, not one long C call).
+    #   - processes: 0.6x, i.e. SLOWER, and not because of worker startup
+    #     (1.3s, amortized). A 1920x1080 RGB frame is 6.2 MB; shipping it back
+    #     through pickle costs more than rendering it (~27ms vs ~12ms). Sending
+    #     lossless PNG instead does not help either — the parent's decode is
+    #     serial and as expensive as the render it replaced.
+    # If you want this parallel, workers must never return pixels: each would
+    # have to encode its own segment and the parent concatenate with stream
+    # copy. That is a quality decision (per-segment rate control, forced
+    # keyframes) and touches the per-clip audio attachment that exists to stop
+    # voice drift — so it is deliberately not done here.
+    print(f"Generating {len(steps)} clips...")
     
     # Prepare clip generation tasks
     clip_tasks = []

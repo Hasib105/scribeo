@@ -1,0 +1,54 @@
+[project]
+name = "code-tutorial-video-gen"
+version = "0.1.0"
+description = "Turns one JSON tutorial script into a narrated video (TTS + VS Code-style typing + Manim views)."
+readme = "README.md"
+requires-python = ">=3.12"
+
+# Everything a plain render needs: default TTS, video assembly, the IDE
+# canvas, and the Manim view renderer.
+dependencies = [
+    "edge-tts>=7.2",
+    "imageio-ffmpeg>=0.6",
+    "manim>=0.19",
+    "matplotlib>=3.9",
+    "moviepy>=2.0",
+    "numpy>=2.0",
+    "pillow>=10.4",
+    "pydantic>=2.9",
+    "pygments>=2.18",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# gen_script.py — LLM script generation.
+llm = ["groq>=1.5"]
+
+# Alternative hosted TTS voices (Deepgram, Gemini). Keys go in .env.
+tts-cloud = [
+    "deepgram-sdk>=7.0",
+    "google-genai>=2.0",
+    "requests>=2.32",
+]
+
+# Local Kokoro TTS — large (pulls torch), only needed for offline voices.
+tts-local = [
+    "kokoro>=0.7",
+    "soundfile>=0.13",
+    "torch>=2.4",
+]
+
+# Optional: black is preferred for formatting typed code when present.
+fmt = ["black>=24.0"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.uv]
+# Flat engine modules in the repo root — there is nothing to build or install,
+# uv just manages the environment. Without this, `uv sync` tries to build a
+# wheel and fails.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

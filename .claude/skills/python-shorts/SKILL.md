@@ -143,12 +143,17 @@ Then:
 
 ## Rendering
 
+Shorts live in the `python-shorts` project — author into
+`projects/python-shorts/scripts/XX_topic.json`, never into a new top-level
+folder. `render.py` derives the video and assets paths from the script path.
+
 ```powershell
-$env:SYNC_VIDEO_SCRIPT = 'shorts/XX_topic.json'
-$env:SYNC_VIDEO_OUT = 'shorts/outputs/XX_topic_9_16.mp4'
 $env:SYNC_VIDEO_RATIO = '9:16'
-python sync_video_gen.py
+uv run render.py python-shorts/XX_topic
 ```
+
+See the "Where files go" section of the `tutorial-video` skill for the full
+layout.
 
 ## Example: Python Enum
 
