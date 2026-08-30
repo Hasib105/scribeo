@@ -66,13 +66,10 @@ When they are asked for:
 ## Pace and audio sync
 
 - `add` chunks stay tiny: 2-5 lines, 6 maximum.
-- The renderer types at a human pace (~19-32 chars/sec, bursting along a line
-  and pausing at the end of one), leaning toward the narration but never
-  crawling to fill it. Long narration over a short block finishes the code and
-  holds, which is fine — keep talking about what is on screen.
-- Give each `add` enough `say` to cover it, though: a 300-character block under
-  a four-word line overruns the audio and holds in silence.
-- `SYNC_VIDEO_TYPE_CPS` moves the target (default 22) when a script needs it.
+- The renderer types at ~24 chars/sec, speeding up to at most 38 for a long
+  block, and holds once the code is done while the narration finishes.
+- Give each `add` enough `say` to cover it: a 300-character block under a
+  four-word line overruns the audio and holds in silence.
 - Narrate the current moment only. Never describe a result before it is on
   screen.
 - Separate concepts go in separate files so terminal output stays clean.

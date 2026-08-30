@@ -1,5 +1,4 @@
 import asyncio
-import bisect
 import json
 import os
 import re
@@ -57,20 +56,6 @@ SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
 
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "en-US-AndrewNeural"
-
-# Typing speed, in characters per second, averaged over a whole block. Typing
-# leans toward the narration but is never stretched past TYPE_STRETCH times its
-# natural pace, because an evenly-spread crawl is the one thing that does not
-# read as a person at a keyboard. SYNC_VIDEO_TYPE_CPS moves the target.
-TYPE_CPS = float(os.environ.get("SYNC_VIDEO_TYPE_CPS", "22"))
-TYPE_CPS_MAX = TYPE_CPS * 1.45   # hard ceiling when the narration is short
-TYPE_STRETCH = 1.15              # slowest allowed: TYPE_CPS / TYPE_STRETCH
-
-# Within that average, keys land unevenly: bursts along a line, a beat at the
-# end of one, and indentation that flies by. Weights are in keystroke units.
-_TICK_NEWLINE = 6.0    # end of a line — think, reposition
-_TICK_INDENT = 0.15    # leading whitespace is one motion, not N keys
-_TICK_AFTER_PUNCT = 1.4
 
 
 def _check_gpu_available():
@@ -2571,38 +2556,6 @@ def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_
     return cells
 
 
-def _keystroke_ticks(text: str) -> list[float]:
-    """Cumulative keystroke-time before each character, in keystroke units.
-
-    A person does not type code at a constant rate: they run along a line,
-    stop at the end of it, and never tap out leading indentation one space at
-    a time. Spreading characters evenly across the window is what reads as a
-    machine, so the clip maps wall-clock through these weights instead.
-
-    Returns len(text) + 1 offsets — the last is the total, used to scale the
-    whole block into whatever window the narration allows.
-    """
-    ticks = []
-    t = 0.0
-    prev = ""
-    at_indent = True
-    for ch in text:
-        if ch == "\n":
-            step = _TICK_NEWLINE
-        elif ch in " \t" and at_indent:
-            step = _TICK_INDENT
-        elif prev in ".,:=()[]{}":
-            step = _TICK_AFTER_PUNCT
-        else:
-            step = 1.0
-        ticks.append(t)
-        t += step
-        at_indent = ch in " \t" if at_indent else ch == "\n"
-        prev = ch
-    ticks.append(t)
-    return ticks
-
-
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
                    focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
@@ -2621,11 +2574,9 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
     new_len = len(add_code)
     completed_snap = [dict(c) for c in (completed_cells or [])]
 
-    # Typing pacing — type at a human pace first, sync second:
-    # 1. Natural time for this block is new_len / TYPE_CPS.
-    # 2. Lean toward the narration, but never slower than TYPE_STRETCH times
-    #    natural. Filling every last second is what made it crawl.
-    # 3. Leave a reading hold after the last character before the clip cuts.
+    # Typing pacing:
+    # 1. Natural typing speed target: 20-28 chars/sec
+    # 2. Leave comfortable reading hold after typing finishes before clip cut.
     HOLD_AFTER = max(0.50, min(1.20, audio_dur * 0.18))
     MIN_TYPE_WINDOW = 0.80
 
@@ -2633,25 +2584,28 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
         type_window = 0.0
         duration = audio_dur
     else:
+        # Available room while narrator is speaking
         room = max(MIN_TYPE_WINDOW, audio_dur - HOLD_AFTER)
-        natural = new_len / TYPE_CPS
-        fastest = new_len / TYPE_CPS_MAX      # shortest allowed window
-        slowest = natural * TYPE_STRETCH      # longest allowed window
-        # Short narration over a long block pushes the clip past the audio
-        # rather than speed-typing; long narration over a short block finishes
-        # the code and holds, rather than dragging one line across 20 seconds.
-        type_window = max(fastest, min(room, slowest))
+        # Natural typing time at ~24 chars/sec
+        natural_time = new_len / 24.0
+        # Fit smoothly inside available room without sluggish stretching
+        type_window = min(room, max(natural_time, MIN_TYPE_WINDOW))
+        # Cap max typing speed for long blocks
+        min_window = new_len / 38.0
+        type_window = max(type_window, min_window)
         duration = snap_duration(max(audio_dur, type_window + HOLD_AFTER))
 
-    ticks = _keystroke_ticks(add_code)
-    total_ticks = ticks[-1] or 1.0
-
     def chars_at(t: float) -> int:
-        """Characters visible at `t`, paced by the per-keystroke weights."""
-        if new_len == 0 or type_window <= 0 or t >= type_window:
+        """Smooth char progress over the whole voice window (not line jumps)."""
+        if new_len == 0 or type_window <= 0:
             return new_len
-        want = (t / type_window) * total_ticks
-        return max(0, min(new_len, bisect.bisect_right(ticks, want) - 1))
+        if t >= type_window:
+            return new_len
+        # Ease-in slightly so the first moments lag with speech, not ahead.
+        p = max(0.0, min(1.0, t / type_window))
+        # Gentle ease-out: more characters mid-speech, settle at the end.
+        p = p * p * (3.0 - 2.0 * p)  # smoothstep
+        return min(new_len, int(p * new_len + 1e-6))
 
     def make_frame(t):
         chars = chars_at(t)
