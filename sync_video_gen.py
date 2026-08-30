@@ -1335,11 +1335,14 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
         ) or [""]
         out.extend((w, is_cmd) for w in wrapped)
     if len(out) > max_rows:
-        keep_head = out[:1]
-        keep_tail = out[-(max_rows - 2):]
-        omitted = len(out) - len(keep_head) - len(keep_tail)
+        # Tail only, marker on top — the way a real scrollback reads. Keeping
+        # the first line instead pinned the oldest `$ cmd` above the newest
+        # output, so in a multi-file lesson one file's command captioned
+        # another file's result.
+        keep_tail = out[-(max_rows - 1):]
+        omitted = len(out) - len(keep_tail)
         marker = (f"… {omitted} more line(s) …", False)
-        out = [*keep_head, marker, *keep_tail]
+        out = [marker, *keep_tail]
     return out
 
 
