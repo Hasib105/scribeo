@@ -123,7 +123,7 @@ class Step(BaseModel):
 
 class Script(BaseModel):
     title: str = ""
-    ide: Literal["jupyter", "vscode"] = "jupyter"
+    ide: Literal["jupyter", "vscode"] = "vscode"
     files: dict[str, str] = Field(default_factory=dict)
     active_file: str = "main.py"
     voice: str = ""

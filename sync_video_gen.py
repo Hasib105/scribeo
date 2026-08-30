@@ -57,6 +57,13 @@ SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "en-US-AndrewNeural"
 
+# Typing speed band, in characters per second. Typing stretches to fill the
+# narration and is then clamped here, so the code lands with the voice instead
+# of finishing in a burst. SYNC_VIDEO_TYPE_CPS sets the ceiling (the floor
+# follows it) for a script that genuinely needs faster keys.
+TYPE_CPS_MAX = float(os.environ.get("SYNC_VIDEO_TYPE_CPS", "16"))
+TYPE_CPS_MIN = max(1.0, TYPE_CPS_MAX * 0.35)
+
 
 def _check_gpu_available():
     """Check if NVIDIA GPU is available for hardware encoding."""
@@ -152,8 +159,11 @@ def _note_execute_fallback(result, cmd):
     label = "refused" if result.source == "refused" else "not runnable here"
     print(f"[run] {label}: {cmd} — {result.reason}; using the script's written output.")
 
-# IDE layout — Jupyter notebook cells (default; no file sidebar). Scripts can
-# opt into the classic sidebar/tabs/editor/terminal layout via {"ide": "vscode"}
+# IDE layout — classic VS Code style is the default. Scripts can opt into
+# notebook cells via {"ide": "jupyter"}, which only applies to all-Python
+# scripts; anything else is normalized back to vscode.
+DEFAULT_IDE = "vscode"
+
 # — see render_ide_image_vscode below. These geometry constants size the
 # notebook page only; the vscode layout has its own VS_* constants.
 # Full-width cell page: thin top bar, then In[]/Out[] stack.
@@ -1058,11 +1068,22 @@ def coerce_view_fields(step):
 HANDLED_ACTIONS = {"type", "open", "create", "run", "switch_scene"} | VIEW_ACTIONS
 
 
+def _is_python_only(files) -> bool:
+    """True when every authored file is Python — the only notebook-able case."""
+    names = [n for n in (files or {})]
+    return all(languages.language_id(n) == "python" for n in names)
+
+
 def normalize_script(data):
     """Accept legacy, new multi-file, view-mode, and multi-scene scripts."""
-    ide = (data.get("ide") or "jupyter").strip().lower()
+    ide = (data.get("ide") or DEFAULT_IDE).strip().lower()
     if ide not in ("jupyter", "vscode"):
         raise ValueError(f"unknown ide {ide!r}; must be 'jupyter' or 'vscode'.")
+    if ide == "jupyter" and not _is_python_only(data.get("files")):
+        # Notebook cells only make sense for Python; anything else gets the
+        # editor chrome rather than a Jupyter page running a C file.
+        print("[ide] jupyter is Python-only — falling back to the vscode layout.")
+        ide = "vscode"
     data["ide"] = ide
 
     steps = data.get("steps", [])
@@ -1851,7 +1872,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
 
 def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
-                     focus=None, run_pressed=False, cells=None, ide="jupyter"):
+                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE):
     """Single JSON cache key covering every parameter."""
     # Normalize types MoviePy/numpy sometimes inject (bool_, int64, …)
     # so the JSON cache key always serializes cleanly.
@@ -2540,7 +2561,7 @@ def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_
 
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide="jupyter"):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
 
     `completed_cells` are prior problems already run (each with its own Out[]).
@@ -2557,9 +2578,11 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
     new_len = len(add_code)
     completed_snap = [dict(c) for c in (completed_cells or [])]
 
-    # Typing pacing:
-    # 1. Natural typing speed target: 20-28 chars/sec
-    # 2. Leave comfortable reading hold after typing finishes before clip cut.
+    # Typing pacing — the keys follow the voice rather than racing ahead:
+    # 1. Stretch typing across the narration so code and audio land together.
+    # 2. Clamp between TYPE_CPS_MIN and TYPE_CPS_MAX so it is neither a crawl
+    #    nor an unreadable burst.
+    # 3. Leave a reading hold after the last character before the clip cuts.
     HOLD_AFTER = max(0.50, min(1.20, audio_dur * 0.18))
     MIN_TYPE_WINDOW = 0.80
 
@@ -2567,15 +2590,15 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
         type_window = 0.0
         duration = audio_dur
     else:
-        # Available room while narrator is speaking
+        # Room while the narrator is still speaking — the window we aim to fill.
         room = max(MIN_TYPE_WINDOW, audio_dur - HOLD_AFTER)
-        # Natural typing time at ~24 chars/sec
-        natural_time = new_len / 24.0
-        # Fit smoothly inside available room without sluggish stretching
-        type_window = min(room, max(natural_time, MIN_TYPE_WINDOW))
-        # Cap max typing speed for long blocks
-        min_window = new_len / 38.0
-        type_window = max(type_window, min_window)
+        fastest = new_len / TYPE_CPS_MAX   # shortest allowed window
+        slowest = new_len / TYPE_CPS_MIN   # longest allowed window
+        # Fill the narration, then clamp to the readable speed band. Short
+        # narration + long block pushes the clip past the audio (silent tail)
+        # instead of speed-typing; long narration + short block finishes the
+        # code early and holds, instead of dragging one line over 20 seconds.
+        type_window = max(fastest, min(room, slowest))
         duration = snap_duration(max(audio_dur, type_window + HOLD_AFTER))
 
     def chars_at(t: float) -> int:
@@ -2610,7 +2633,7 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
 
 
 def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide="jupyter"):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
     duration = snap_duration(audio_clip.duration or 0.5)
     cells = _notebook_view(completed_cells or [], active_code if active_code is not None else "")
     frame = frame_from_state(
@@ -2625,7 +2648,7 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
-                  focus=None, completed_cells=None, active_code="", exec_n=1, ide="jupyter"):
+                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE):
     """Run the active cell: Out[n] appears immediately (no running… delay)."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
@@ -2712,7 +2735,7 @@ def main():
     prev_full_output = ""
     next_exec = 1
     voice = data.get("voice", DEFAULT_VOICE)
-    ide = data.get("ide", "jupyter")
+    ide = data.get("ide", DEFAULT_IDE)
     steps = data.get("steps", [])
 
     if not steps:

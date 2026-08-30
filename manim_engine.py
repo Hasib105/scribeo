@@ -14,7 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
+from canvas import HEIGHT as CANVAS_H
 from canvas import THEME, mono_font_family
+from canvas import WIDTH as CANVAS_W
 from paths import MANIM_CACHE_DIR
 
 
@@ -32,10 +34,14 @@ def _stable_seed(*parts) -> int:
 
 # Shared, content-hashed Manim clip cache — see paths.py for the repo layout.
 ASSETS_MANIM_DIR = str(MANIM_CACHE_DIR)
-# PIXEL_W, PIXEL_H = 1080, 1920
-# FRAME_W, FRAME_H = 8.0, 14.222  # 9:16 — vertical shorts format
-PIXEL_W, PIXEL_H = 1920, 1080
-FRAME_W, FRAME_H = 14.222, 8.0  # 16:9 — unchanged: pixel density only, same frame
+# Frame size follows canvas.WIDTH/HEIGHT, which SYNC_VIDEO_RATIO drives — so a
+# 9:16 render produces 1080x1920 Manim clips instead of letterboxed 16:9 ones.
+# The short side is always 8.0 Manim units (Manim's own default frame height),
+# so a diagram authored in pixel coordinates keeps the same on-screen scale in
+# either orientation.
+PIXEL_W, PIXEL_H = CANVAS_W, CANVAS_H
+_UNITS_PER_PX = 8.0 / min(PIXEL_W, PIXEL_H)
+FRAME_W, FRAME_H = PIXEL_W * _UNITS_PER_PX, PIXEL_H * _UNITS_PER_PX
 
 # IDE warm-charcoal palette (shared with canvas.py / the editor frames).
 BG = THEME["bg"]
@@ -287,9 +293,15 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
 RENDERER_VERSION = 8
 
 
+# Only stamped into a cache key when it isn't the historic 16:9 default, so
+# adding orientation support doesn't invalidate every clip already cached.
+_PX_KEY = None if (PIXEL_W, PIXEL_H) == (1920, 1080) else [PIXEL_W, PIXEL_H]
+
+
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
-        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title, "fps": fps},
+        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title,
+         "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {})},
         sort_keys=True,
         ensure_ascii=False,
     )

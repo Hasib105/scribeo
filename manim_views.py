@@ -19,6 +19,7 @@ import os
 
 from canvas import _sanitize_mathtext, looks_like_math, render_latex_to_image, resolve_math_reveal
 from manim_engine import (
+    _PX_KEY,
     ASSETS_MANIM_DIR,
     BG,
     FRAME_W,
@@ -43,7 +44,8 @@ RENDERER_VERSION = 5
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
     payload_json = json.dumps(
-        {"v": RENDERER_VERSION, "kind": kind, "p": payload, "t": round(duration, 2), "title": title, "fps": fps},
+        {"v": RENDERER_VERSION, "kind": kind, "p": payload, "t": round(duration, 2),
+         "title": title, "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {})},
         sort_keys=True, ensure_ascii=False,
     )
     return hashlib.sha1(payload_json.encode("utf-8")).hexdigest()[:16]

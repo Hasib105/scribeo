@@ -161,32 +161,61 @@ def build_prompt(topic: str, intent: str, domain: str) -> str:
 
     if intent == "theory":
         structure = """STRUCTURE (THEORY / EXPLAIN -- NO CODE unless essential):
-1. slide -- title + 3-4 bullets introducing the idea
-2. diagram -- Manim neon icon architecture / flow (REQUIRED for system design)
-3. whiteboard -- intuition / a short derivation
-4. math -- key equation(s) when relevant
-5. slide -- takeaways
+1. slide -- human intro hook: visible bullets match the scenario, never "welcome" text
+2. slide -- roadmap with honest coverage and boundaries; narration names the visible items
+3. diagram -- mental model / architecture / flow (REQUIRED for system design)
+4. whiteboard -- intuition, invariant, or short derivation
+5. math -- key equation(s) when relevant
+6. slide -- takeaways and what comes next if this is part of a broad topic
 Do NOT use type/open/create/run. files may be {}.
 Actions only: slide | diagram | math | whiteboard | listing."""
     elif intent == "mixed":
         structure = """STRUCTURE (EXPLAIN + CODE):
-1. slide + Manim diagram + whiteboard as needed
-2. Then create/type/run to implement, one small step at a time"""
+1. slide -- human intro hook using a real scenario, not a definition; visible bullets match the scenario
+2. slide -- roadmap: visible bullets match what will be covered and what is left for another part
+3. diagram/whiteboard -- mental model before syntax
+4. create/type -- naive or first-pass code from the real scenario
+5. run -- real output, including the bug/limitation if there is one
+6. whiteboard -- explain why that result happened
+7. create/type -- improved code
+8. run -- real output proving the fix
+9. slide/whiteboard -- rule of thumb and real-world uses"""
     else:
         structure = """STRUCTURE (CODE PRIMARY -- top priority track):
-1. slide -- what this concept is and why it matters (no syntax yet)
-2. create/type -- a MINIMAL snippet (1-6 lines), narration names the new identifiers
-3. run -- with REAL output for exactly the code typed so far
-4. whiteboard -- the rule generalized in 1-3 short lines
-5. Repeat for the next concept in a new file
-6. slide -- takeaways"""
+1. slide -- human intro hook: real problem -> pain -> promise, under 30 seconds; visible bullets match the audio
+2. slide -- roadmap with honest topic coverage; narration names the visible roadmap items
+3. whiteboard/diagram -- mental model before syntax
+4. create/type -- naive or first-pass code from the scenario
+5. run -- REAL output for exactly the code typed so far
+6. whiteboard -- why the result happened
+7. create/type -- improved code or next concept, one small step at a time
+8. run -- REAL output proving the point
+9. Repeat for each major concept using fresh files when terminal output would get noisy
+10. slide -- takeaways, common mistakes, and next part if the topic is broad"""
 
-    return f"""Write a clear educational tutorial as micro-steps for topic: {topic}
+    return f"""Write a deep, human-teacher educational tutorial as micro-steps for topic: {topic}
 
 Detected intent: {intent}
 Detected domain: {domain}
 
 {domain_guide}
+
+DEPTH AND SCOPE:
+- First classify the topic as narrow, medium, or broad.
+- Narrow topics can be one focused 5-8 minute lesson.
+- Medium topics need a complete 10-18 minute lesson or clear multi-part split.
+- Broad topics like OOP, Python basics, DSA, system design, or machine learning
+  MUST NOT be compressed into a shallow 6 minute video. Either create a
+  roadmap-style Part 1 script with honest boundaries, or split into multiple
+  scripts if the caller requested a series.
+- If the topic is OOP, do not stop at class Dog. Include the real map:
+  dictionary/function pain point, classes, instances, self, __init__, methods,
+  class vs instance state, encapsulation, inheritance vs composition,
+  polymorphism, dunder methods, and a real refactor. If that cannot fit, make
+  this script Part 1 and say what later parts cover.
+- If the topic is Python lists, cover real usage, order, indexing, slicing,
+  mutation, loops, comprehensions, copying vs aliasing, nested lists, common
+  bugs, and when not to use a list. If that cannot fit, make this script Part 1.
 
 {structure}
 
@@ -239,7 +268,30 @@ LANGUAGE:
 - Tab-indented languages (Go) use real \\t in "add".
 
 QUALITY:
-- Narration teaches; do not just read bullets. Narrate what's on screen THIS step.
+- Narration teaches like a human; do not just read bullets. Narrate what's on screen THIS step.
+- If the user asks for IDE-only or no Manim, use only create/type/open/run.
+  Do not emit slide, diagram, whiteboard, math, or listing steps.
+- Never start with: "Welcome", "Welcome back", "Today we will learn",
+  "In this masterclass", "I am your instructor", or "Let's dive in".
+- Start with a concrete scenario: cart, invoice, user, timeout, cache, request,
+  payment, ticket queue, bank account, or another realistic anchor.
+- Use plain teacher language: "notice", "watch", "this is the bug",
+  "here is the fix", "what should this print?"
+- Avoid AI filler: "production-grade", "robust", "scalable",
+  "architectural pitfalls", "mastering these nuances",
+  "modern software engineering", "foundational best practice".
+- Every major concept needs: scenario -> naive code or mental model -> result
+  -> explanation -> fix or rule of thumb.
+- Slide narration MUST match the slide title, bullets, and highlight. Do not
+  narrate an intro story while showing roadmap bullets, or narrate roadmap
+  bullets while showing a problem story.
+- Do not create many unrelated cells in one growing file. Use fresh files for
+  independent subtopics so terminal output stays clean.
+- Do not emit an "ide" field. The renderer defaults to the VS Code layout;
+  notebook cells are Python-only and opt-in.
+- Keep "add" to 2-5 lines (6 maximum) and give each one enough "say" to cover
+  the typing. The renderer paces keys to the narration at a readable speed, so
+  a long block under a short line will run past the audio.
 - Each diagram should use 2-4 DIFFERENT shapes for visual variety.
 - NEVER put LaTeX into type/add.
 """

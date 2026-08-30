@@ -291,6 +291,15 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         err("E-SCHEMA", None, "steps", f"schema validation failed: {exc}")
         return Report(issues)  # can't safely simulate a malformed script
 
+    if data.get("ide") == "jupyter":
+        non_py = [n for n in (data.get("files") or {})
+                  if languages.language_id(n) != "python"]
+        if non_py:
+            warn("W-IDE-JUPYTER", None, "ide",
+                 f"ide is 'jupyter' but {non_py[0]!r} isn't Python — the renderer "
+                 f"will fall back to the vscode layout.",
+                 "drop the \"ide\" field to get the vscode default.")
+
     steps = data.get("steps") or []
     for i, step in enumerate(steps):
         action = step.get("action", "type")
