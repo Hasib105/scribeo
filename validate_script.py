@@ -32,6 +32,33 @@ import code_runner
 import languages
 import script_model as sm
 
+#: LaTeX commands worth catching in typed code (rule R6: math belongs in a
+#: `math` step). This is an explicit vocabulary rather than the older
+#: `\[a-zA-Z]{2,}` catch-all, which fired on every ordinary Python escape
+#: followed by letters — `print("a\nb")` and `io.StringIO("x\nsecond")` both
+#: read as LaTeX. Some overlap is unavoidable (`\times` is also tab + "imes"),
+#: but LaTeX is much the likelier reading for a name on this list.
+_LATEX_COMMANDS = (
+    "frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|exp|"
+    "alpha|beta|gamma|delta|epsilon|varepsilon|zeta|theta|vartheta|iota|kappa|"
+    "lambda|sigma|tau|upsilon|varphi|chi|omega|"
+    "Gamma|Delta|Theta|Lambda|Sigma|Upsilon|Phi|Psi|Omega|"
+    "cdot|times|div|pm|mp|leq|geq|neq|equiv|propto|approx|"
+    "infty|partial|nabla|forall|exists|emptyset|subset|supset|cup|cap|"
+    "rightarrow|leftarrow|Rightarrow|Leftarrow|mapsto|"
+    "begin|end|textbf|textit|mathbb|mathbf|mathrm|mathcal|"
+    "hat|bar|vec|tilde|overline|underline|binom|matrix|quad|qquad"
+)
+#: The lookahead is letters-only, not `\b`: `\sum_{i=0}` and `\frac{a}{b}` are
+#: LaTeX, but `_` and `{` are word/boundary characters that `\b` gets wrong.
+#: `$...$` stays on one line, and its body must carry a superscript, subscript
+#: or command for the pair to count as math — otherwise two unrelated dollar
+#: signs in one string (`"$name owes $amount"`, `"$5 and $7"`) read as a formula.
+_LATEX_RE = re.compile(
+    rf"\\({_LATEX_COMMANDS})(?![a-zA-Z])"
+    r"|\$(?=[^$\n]*[\^_\\])[^$\n]+\$"
+)
+
 _STOPWORDS = {
     "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in",
     "on", "for", "and", "or", "so", "we", "it", "this", "that", "then", "now",
@@ -362,7 +389,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             add = step.get("add") or ""
             if not add.strip():
                 err("E-NO-PAYLOAD", i, "add", f"{action!r} step has empty add.")
-            if re.search(r"\\[a-zA-Z]{2,}|\\frac|\\sum|\\sigma|\$[^$]+\$", add):
+            if _LATEX_RE.search(add):
                 err("E-LATEX-IN-CODE", i, "add",
                     "typed code looks like it contains LaTeX — put math in a 'math' step instead.")
             for line in add.splitlines():
