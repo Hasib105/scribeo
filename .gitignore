@@ -25,7 +25,3 @@ temp-audio.m4a
 remotion/node_modules/
 remotion/out/
 remotion/.remotion/
-
-# --- Local scratch / exports (not engine) ---------------------------------
-tmp/
-tutorials_bangla.zip
