@@ -25,6 +25,7 @@ import code_runner
 import languages
 import paths
 import script_model as sm
+import speech
 from canvas import (
     ACCENT,
     ACTIVE_ROW,
@@ -2167,52 +2168,58 @@ def generate_voice_silent(out_path, duration=3.5, sample_rate=44100):
     return mp3_path
 
 
-def voice_ext(voice) -> str:
-    """Audio container for a given voice engine (.wav for Groq Orpheus/Gemini, .mp3 for Piper/Deepgram/edge/silent)."""
-    if str(voice).startswith("groq:") or str(voice).startswith("gemini:"):
-        return ".wav"
-    return ".mp3"
+def voice_ext(voice, language=None) -> str:
+    """Audio container for a voice: .wav for Groq/Gemini, .mp3 for the rest.
+
+    Routed through `speech.plan_voice` so the extension matches the provider
+    that will actually speak. A script asking for `deepgram:` in a language
+    Deepgram cannot serve is narrated by edge_tts, and its clip is an .mp3 —
+    guessing from the authored spec alone would name it .wav and the muxer
+    would look for a file nobody wrote.
+    """
+    plan = speech.plan_voice(str(voice), language)
+    return ".wav" if plan.provider in ("groq", "gemini") else ".mp3"
 
 
-async def generate_voice(text, voice, out_path, duration=3.5):
-    """Groq Orpheus for `groq:<name>`, Gemini for `gemini:<name>`, Deepgram for `deepgram:<name>`, Kokoro for `kokoro:<name>`, 'none'/'silent' for silence, else edge_tts."""
-    if str(voice).lower() in ("none", "silent", "no_audio", "null", "false", "0") or os.environ.get("SYNC_VIDEO_NO_AUDIO") == "1":
-        return generate_voice_silent(out_path, duration=duration)
-    if str(voice).startswith("groq:"):
-        orpheus_voice = voice.split(":", 1)[1] or "troy"
-        return generate_voice_groq(text, out_path, voice=orpheus_voice)
-    if str(voice).startswith("gemini:"):
-        gemini_voice = voice.split(":", 1)[1] or "Charon"
-        try:
-            return generate_voice_gemini(text, out_path, voice=gemini_voice)
-        except Exception as e:
-            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    if str(voice).startswith("deepgram:"):
-        deepgram_voice = voice.split(":", 1)[1] or "aura-2-odysseus-en"
-        try:
-            return generate_voice_deepgram(text, out_path, voice=deepgram_voice)
-        except Exception as e:
-            print(f"Deepgram TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    if str(voice).startswith("kokoro:"):
-        kokoro_voice = voice.split(":", 1)[1] or "af_heart"
-        return generate_voice_kokoro(text, out_path, voice=kokoro_voice)
-    if voice == "bangla":
-        try:
-            return generate_voice_gemini(text, out_path, voice="Charon")
-        except Exception as e:
-            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    communicate = edge_tts.Communicate(text, voice, rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
+async def _edge_voice(text, edge_voice, out_path):
+    communicate = edge_tts.Communicate(text, edge_voice, rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
     await communicate.save(out_path)
     return out_path
+
+
+async def generate_voice(text, voice, out_path, duration=3.5, language=None):
+    """Narrate `text` with the provider `speech.plan_voice` selects.
+
+    `language` defaults to English and falls back to English when unrecognised;
+    a known language whose provider cannot speak it is narrated by edge_tts in
+    that language rather than being read aloud in the wrong one. Any provider
+    failure also falls back to edge_tts *in the script's language*, which is the
+    bug this replaced: every fallback used to hardcode an English voice, so a
+    Bangla course that hit a Gemini quota switched to an English narrator
+    mid-render.
+    """
+    plan = speech.plan_voice(str(voice), language)
+    if plan.note:
+        print(f"  voice: {plan.note}")
+    if plan.is_silent:
+        return generate_voice_silent(out_path, duration=duration)
+
+    if plan.provider == "groq":
+        return generate_voice_groq(text, out_path, voice=plan.voice)
+    if plan.provider == "kokoro":
+        return generate_voice_kokoro(text, out_path, voice=plan.voice)
+    if plan.provider in ("gemini", "deepgram"):
+        fn = generate_voice_gemini if plan.provider == "gemini" else generate_voice_deepgram
+        try:
+            return fn(text, out_path, voice=plan.voice)
+        except Exception as e:
+            print(
+                f"{plan.provider} TTS failed ({e}), falling back to edge_tts "
+                f"({plan.fallback_voice})"
+            )
+            return await _edge_voice(text, plan.fallback_voice, out_path)
+
+    return await _edge_voice(text, plan.voice or plan.fallback_voice, out_path)
 
 
 def generate_voice_groq(text, out_path, voice="troy"):
@@ -2235,13 +2242,22 @@ def generate_voice_groq(text, out_path, voice="troy"):
 
 
 def generate_voice_gemini(text, out_path, voice="Charon"):
-    """Generate TTS using Gemini API. Returns wav file path."""
+    """Generate TTS using the Gemini API. Returns a wav file path.
+
+    Rotates over however many keys the environment offers (see `speech.KeyRing`
+    and `.env.example`). A course of ~50 scripts is thousands of calls, so a
+    single key hitting its quota partway through is routine; a quota error moves
+    to the next key, while any other error is raised at once rather than being
+    replayed against every remaining key.
+    """
+    ring = speech.key_ring("gemini")
+    return ring.run(lambda api_key: _gemini_tts_once(text, out_path, voice, api_key))
+
+
+def _gemini_tts_once(text, out_path, voice, api_key):
+    """One Gemini TTS attempt on one key. Raises so `KeyRing` can rotate."""
     from google import genai
     from google.genai import types
-
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY not set in environment")
 
     client = genai.Client(api_key=api_key)
     model = "gemini-3.1-flash-tts-preview"
@@ -2417,19 +2433,23 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
     return mp3_path
 
 
-async def prefetch_all_voices(steps, voice, assets_dir="assets"):
-    """Generate every step's TTS in parallel (same files/quality as sequential)."""
+async def prefetch_all_voices(steps, voice, assets_dir="assets", language=None):
+    """Generate every step's TTS in parallel (same files/quality as sequential).
+
+    `language` rides along so a provider failure mid-render falls back to
+    edge_tts *in the script's language* rather than in English.
+    """
     os.makedirs(assets_dir, exist_ok=True)
     sem = asyncio.Semaphore(8)  # cap concurrent Edge TTS connections
 
     async def one(i, step):
-        path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+        path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice, language)}")
         say = (step.get("say") or "").strip() or " "
         dur = float(step.get("duration", 0))
         if dur <= 0:
             dur = max(3.0, min(10.0, len(say or step.get("add", "") or "     ") / 14.0))
         async with sem:
-            await generate_voice(say, voice, path, duration=dur)
+            await generate_voice(say, voice, path, duration=dur, language=language)
         return path
 
     paths = await asyncio.gather(*[one(i, s) for i, s in enumerate(steps)])
@@ -2728,7 +2748,13 @@ def main():
     active_cell_code = ""
     prev_full_output = ""
     next_exec = 1
-    voice = data.get("voice", DEFAULT_VOICE)
+    # Resolve the narration language and provider once, here, and pass the
+    # concrete spec downstream. Everything after this point — the clip-task
+    # tuples, `voice_ext`, the muxer — sees a spec that is already routed, so
+    # the audio filenames and the files TTS actually writes cannot disagree.
+    plan = speech.plan_voice(data.get("voice", DEFAULT_VOICE), data.get("language"))
+    voice = plan.spec
+    language = plan.language.code
     ide = data.get("ide", DEFAULT_IDE)
     steps = data.get("steps", [])
 
@@ -2739,6 +2765,9 @@ def main():
     print(f"Output:  {out_path}")
     print(f"Assets:  {assets_dir}")
     print(f"IDE:     {ide}")
+    print(f"Voice:   {voice} ({plan.language.name})")
+    if plan.note:
+        print(f"         note: {plan.note}")
     print(f"Workers: {NUM_WORKERS}")
     print(f"GPU:     {'Enabled' if USE_GPU and _check_gpu_available() else 'Disabled'}")
 
@@ -2753,10 +2782,10 @@ def main():
 
     # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
     print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
-    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir))
+    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir, language=language))
     durations = []
     for i in range(len(steps)):
-        p = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+        p = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice, language)}")
         try:
             durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
         except Exception:

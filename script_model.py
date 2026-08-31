@@ -132,6 +132,10 @@ class Script(BaseModel):
     files: dict[str, str] = Field(default_factory=dict)
     active_file: str = "main.py"
     voice: str = ""
+    #: narration language: a code, name or alias from `speech.LANGUAGES`
+    #: ("bn", "bangla", "Hindi"). Blank means English, and an unrecognised
+    #: value falls back to English rather than failing the render.
+    language: str = ""
     intent: str = ""
     domain: str = ""
     steps: list[Step] = Field(default_factory=list)

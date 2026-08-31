@@ -141,6 +141,48 @@ Specify the voice in the top-level script config `"voice"`:
 | **Edge-TTS** | `en-GB-RyanNeural` | British male narrator |
 | **Gemini** | `gemini:Puck` | Gemini Cloud TTS voice |
 
+### Narration language
+
+Narration is English unless the script says otherwise. To narrate in another
+language, set the top-level `"language"` field — a code, name or alias from
+`speech.LANGUAGES` (`bn`/`bangla`/`bengali`, `hi`, `es`, `ja`, …):
+
+```json
+{
+  "title": "Module 01 - Variables (Bangla)",
+  "voice": "gemini:Achird",
+  "language": "bn",
+  "steps": []
+}
+```
+
+Three rules, all handled by `speech.plan_voice`:
+
+- **An unrecognised language falls back to English** rather than failing the
+  render, so a typo costs you a note in the log, not a run.
+- **A provider that cannot speak the language hands off to edge_tts**, which
+  covers every language in the table. Groq and Deepgram are English-only;
+  Gemini is multilingual and is what to use for non-English narration. Keeping
+  the language matters more than keeping the provider — the narration text is
+  already written in that language.
+- **A missing API key also hands off to edge_tts**, so no credential means a
+  plainer voice, not a crash.
+
+### API keys and rotation
+
+Keys live in `.env` (gitignored) or the environment — never in a script. See
+`.env.example`. One variable takes one key or many, comma-separated:
+
+```bash
+GEMINI_API_KEY=key_one,key_two,key_three
+```
+
+Extra keys are rotated when one hits its quota, which a full course will do:
+a rate-limit error moves to the next key immediately, and only once every key
+is spent does the ring back off. Any other error (bad request, revoked key)
+fails at once instead of being replayed against every remaining key.
+Duplicates are dropped, so a repeated key cannot fake rotation headroom.
+
 ---
 
 ## Visual View Modes Reference
