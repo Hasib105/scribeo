@@ -92,8 +92,13 @@ class Whiteboard(BaseModel):
 
 class Slide(BaseModel):
     title: str = ""
+    subtitle: str = ""
     bullets: list[str] = Field(default_factory=list)
     highlight: str = ""
+    centered: bool = False
+    style: str = "bullet"
+
+    model_config = ConfigDict(extra="ignore")
 
 
 class Listing(BaseModel):

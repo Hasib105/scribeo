@@ -38,8 +38,8 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # for unchanged scene content, so old cache entries must not be reused.
 # v4: slide view drops the "Notes" kicker label and the highlight footer
 # pill — same payload, different pixels.
-# v5: IDE warm palette + monospace (Consolas) matching the code editor.
-RENDERER_VERSION = 5
+# v6: Centered chapter title cards + non-dimmed slide bullets.
+RENDERER_VERSION = 6
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -201,7 +201,7 @@ def _typeset_line(line: str, *, font_size: int, color_hex: str):
 # listing / whiteboard — numbered or bulleted progressive reveal
 # ---------------------------------------------------------------------------
 
-def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None):
+def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None, dim_previous: bool = True):
     """Numbered or bulleted progressive reveal. `payload["footer"]` (used by
     the slide builder) adds a highlighted pill after the last line.
 
@@ -252,7 +252,10 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                 content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
                 content.align_to(group_marker, direction=__import__("numpy").array([0, 1, 0]))
                 row = _wrap_row(group_marker, content)
-                steps.append(("dim_write", (row, prev_mob), weight_each))
+                if dim_previous:
+                    steps.append(("dim_write", (row, prev_mob), weight_each))
+                else:
+                    steps.append(("write", row, weight_each))
                 prev_mob = row
                 y -= row_h
 
@@ -336,9 +339,35 @@ def build_math_scene(payload: dict, title: str, duration: float):
 
 def build_slide_scene(payload: dict, title: str, duration: float):
     slide_title = payload.get("title") or title or ""
+    subtitle = payload.get("subtitle") or ""
     bullets = [str(x) for x in (payload.get("bullets") or [])]
-    listing_payload = {"lines": bullets, "style": "bullet"}
-    return build_listing_scene(listing_payload, slide_title, duration, mode_label="")
+    centered = payload.get("centered", False) or (not bullets and bool(slide_title))
+    style = payload.get("style", "bullet")
+
+    if centered or (not bullets and bool(slide_title)):
+        from manim import FadeIn, Scene, VGroup
+
+        class CenteredTitleScene(Scene):
+            def construct(self):
+                title_mob = _text(slide_title.upper()[:64], font_size=46, color=_color("orange"), weight="BOLD")
+                if subtitle:
+                    sub_mob = _text(subtitle[:80], font_size=28, color=_color("cyan"), weight="NORMAL")
+                    sub_mob.next_to(title_mob, __import__("numpy").array([0, -1, 0]), buff=0.45)
+                    group = VGroup(title_mob, sub_mob)
+                else:
+                    group = VGroup(title_mob)
+                group.move_to(_to_manim(PIXEL_W / 2, PIXEL_H / 2))
+
+                # Snappy entrance so it is centered and immediately visible
+                enter_rt = min(0.6, max(0.25, duration * 0.25))
+                self.play(FadeIn(group), run_time=enter_rt)
+                hold_time = max(0.1, duration - enter_rt)
+                self.wait(hold_time)
+
+        return CenteredTitleScene
+
+    listing_payload = {"lines": bullets, "style": style}
+    return build_listing_scene(listing_payload, slide_title, duration, mode_label="", dim_previous=False)
 
 
 # ---------------------------------------------------------------------------

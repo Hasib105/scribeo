@@ -1,115 +1,180 @@
 ---
 name: tutorial-video
-description: >
-  Author or fix human-teacher tutorial JSON scripts for code-tutorial-video-gen:
-  scoped lessons, a real intro, slide/IDE/diagram only when asked, readable
-  typing pace, and real terminal output.
+description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for code-tutorial-video-gen with slides, diagrams, real code execution, and synced narration.
 ---
 
-# Tutorial Video Script Authoring
+# Tutorial Video & Masterclass Script Authoring
 
-`uv run render.py <slug>/<stem>` reads `projects/<slug>/scripts/<stem>.json`
-and writes `projects/<slug>/videos/<stem>.mp4`.
-
-Scaffold with `uv run render.py --new <slug>`. Renderable JSON goes in
-`scripts/`, everything else (notes, generators, scratch) in `build/`. Never
-write a script or video to the repo root.
+`code-tutorial-video-gen` transforms a structured JSON tutorial script into a high-quality, synchronized video with natural neural voiceover (TTS), animated typing in a VS Code or Jupyter editor, terminal execution, and Manim visual slides and diagrams.
 
 ## Scope
 
-- Narrow topic → one focused 5-8 minute video.
-- Medium topic → one 10-18 minute video, or 2-4 parts.
-- Broad topic (OOP, DSA, system design) → outline the series first, script one
-  part, and say what the other parts cover. Don't pretend 6 minutes covers it.
-
-## Intro — always
-
-Every video opens with a short intro, IDE-only ones included. Keep it under
-~30 seconds and never open with "Welcome", "Today we will learn", "In this
-masterclass", "I am your instructor", or "Let's dive in".
-
-Pattern: **real situation → the pain → what this lesson will prove.**
-
-With slides allowed, the intro is a `slide` whose bullets match the audio.
-IDE-only, it is the first code scene's narration over a tiny matching snippet:
-
-```json
-{
-  "action": "create",
-  "file": "01_intro.py",
-  "say": "A cart snapshot should not change after checkout. This shows the bug first, then the fix.",
-  "add": "# Cart snapshot bug: reference, not copy\ncart = [\"book\"]\nsnapshot = cart\n"
-}
-```
+- **Narrow topic** → one focused 5–8 minute video.
+- **Medium topic** → one 10–18 minute video, or 2–4 parts.
+- **Broad topic (OOP, DSA, system design)** → outline the series first, script one part, and say what the other parts cover. Don't pretend 6 minutes covers it.
 
 ## Visual mode — only what was asked for
 
-Use `slide`, `diagram`, `whiteboard`, `math`, and `listing` **only when the
-user asks for them**. Default to the IDE alone (`create`, `type`, `open`,
-`run`).
+Use `slide`, `diagram`, `whiteboard`, `math`, and `listing` **only when the user asks for them**. Default to the IDE alone (`create`, `type`, `open`, `run`).
 
 When they are asked for:
 
-- `slide` — intro, roadmap, section title, recap, comparison. Narration must
-  match the visible title, bullets, and highlight.
-- `diagram` — only when a mental model needs structure: relationships, memory
-  references, architecture, data movement.
+- `slide` — intro, roadmap, section title (`"centered": true`), recap, comparison. Narration must match the visible title, bullets, and highlight.
+- `diagram` — only when a mental model needs structure: relationships, memory references, architecture, data movement (referencing the 120-shape catalog in `references/shapes.md`).
 - `whiteboard` / `math` / `listing` — only when explicitly useful or requested.
 
 ## Which IDE
 
-- Default is VS Code style. Omit `"ide"`, or set `"ide": "vscode"`.
-- `"ide": "jupyter"` is for **Python only**, and only for notebook-style
-  lessons or when the user asks. A non-Python script asking for jupyter is
-  forced back to vscode by the renderer.
+- **Default is VS Code style**. Omit `"ide"`, or set `"ide": "vscode"`.
+- **`"ide": "jupyter"` is for Python only**, and only for notebook-style lessons or when the user asks. A non-Python script asking for jupyter is forced back to vscode by the renderer.
 
-## Pace and audio sync
+## Core Commands
 
-- `add` chunks stay tiny: 2-5 lines, 6 maximum.
-- The renderer types at ~24 chars/sec, speeding up to at most 38 for a long
-  block, and holds once the code is done while the narration finishes.
-- Give each `add` enough `say` to cover it: a 300-character block under a
-  four-word line overruns the audio and holds in silence.
-- Narrate the current moment only. Never describe a result before it is on
-  screen.
-- Separate concepts go in separate files so terminal output stays clean.
+```bash
+uv run render.py --new <slug>                                           # Scaffold a new project under projects/<slug>/
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute  # Validate script schema, grounding, and code execution
+uv run render.py <slug>/<stem>                                          # Render script to projects/<slug>/videos/<stem>.mp4
+uv run render.py <slug>                                                 # Render all scripts in a project
+```
 
-## Terminal
+Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem>.json`**. Never write scripts or outputs to the repository root.
 
-- Never invent output. `run.output` must match exactly what the code typed so
-  far prints.
-- Sets are unordered — print `sorted(my_set)`.
+---
 
-## Validate
+## Masterclass & Tutorial Architecture
+
+When full masterclasses or multi-chapter deep dives are requested, follow a structured progression:
+
+```
+[ Roadmap Slide ]  →  [ Chapter 1 Card ]  →  [ Code 01 + Run ]  →  [ Code 02 + Run ]  →  [ Chapter 2 Card ]  →  ...
+```
+
+### 1. Opening Roadmap Slide
+For masterclasses and multi-topic deep dives, open with a roadmap slide establishing the curriculum:
+```json
+{
+  "action": "slide",
+  "say": "Welcome to the definitive guide on Python Object-Oriented Programming. In this deep dive, we explore classes, inheritance, encapsulation, and magic methods. Here is the full roadmap of everything we will cover.",
+  "reveal": "all",
+  "slide": {
+    "title": "Python OOP Masterclass",
+    "bullets": [
+      "Classes vs Objects (The Blueprint)",
+      "The Constructor & Self in Depth",
+      "Instance Variables vs Class Variables",
+      "Class Methods & Static Methods",
+      "Inheritance & the Super Function",
+      "Polymorphism & Multiple Inheritance",
+      "Encapsulation, Getters, and Setters",
+      "Advanced Magic (Dunder) Methods"
+    ],
+    "style": "numbered"
+  }
+}
+```
+
+### 2. Chapter Title Slides
+Before introducing a new conceptual section, use a centered chapter title slide to create a clean visual transition:
+```json
+{
+  "action": "slide",
+  "say": "Let's start at the absolute foundation. What exactly is a class, and how does it differ from an object?",
+  "reveal": "all",
+  "slide": {
+    "title": "Chapter 1: The Blueprint",
+    "subtitle": "Classes vs Objects",
+    "centered": true
+  }
+}
+```
+
+### 3. Modular File Progression
+For multi-part concepts, create sequential, focused files (`01_empty_class.py`, `02_type_check.py`, etc.) or structured multi-file modules (`main.py`, `models.py`, `service.py`). Modular files keep terminal output clean and make each concept distinct.
+
+### 4. Paired Code & Run Actions
+Every code addition (`create` or `type`) must be paired with a corresponding `run` step that executes the code and displays the real terminal output:
+```json
+{
+  "action": "create",
+  "file": "01_empty_class.py",
+  "say": "A class is a blueprint. Creating a User class and instantiating user1 creates a unique object in memory.",
+  "add": "class User:\n    pass\n\nuser1 = User()\nprint(user1.__class__.__name__)\n"
+},
+{
+  "action": "run",
+  "file": "01_empty_class.py",
+  "cmd": "python 01_empty_class.py",
+  "output": "User",
+  "say": "Printing the class name confirms that user1 was instantiated directly from our User blueprint."
+}
+```
+
+---
+
+## Instructor Narration & Grounding Rules
+
+### 1. Grounding (Crucial for `validate_script.py`)
+`validate_script.py` checks that narration and output match the visible code:
+- **Mention declared names**: When a step declares a class (`class BankAccount`), function (`def deposit`), or variable (`total_count`), the `say` string **must mention that identifier** (e.g. "In BankAccount, we define deposit...") to avoid `W-SAY-CODE-MISMATCH`.
+- **Never narrate ahead**: Do not mention classes or functions that haven't been typed yet (`E-SAY-WRONG-STEP`).
+- **Authentic terminal output**: `run.output` must match what the command actually prints. Never fabricate output tokens (`E-OUTPUT-UNGROUNDED`).
+
+### 2. Narration Pacing & Balance
+- **Typing speed**: The engine types at ~24 to 38 characters per second.
+- **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
+
+---
+
+## Voices
+
+Specify the voice in the top-level script config `"voice"`:
+
+| Provider | Voice Identifier | Description |
+|---|---|---|
+| **Deepgram** | `deepgram:aura-2-odysseus-en` | Authoritative, clear male voice (recommended for masterclasses) |
+| **Deepgram** | `deepgram:aura-2-arcas-en` | Professional, natural male voice |
+| **Deepgram** | `deepgram:aura-2-orpheus-en` | Expressive, engaging voice |
+| **Kokoro** | `kokoro:am_puck` | Clear, crisp British English narrator |
+| **Kokoro** | `kokoro:af_heart` | Warm, clear female narrator |
+| **Edge-TTS** | `en-US-GuyNeural` | Standard American male tech narrator (default) |
+| **Edge-TTS** | `en-US-AriaNeural` | Expressive American female narrator |
+| **Edge-TTS** | `en-GB-RyanNeural` | British male narrator |
+| **Gemini** | `gemini:Puck` | Gemini Cloud TTS voice |
+
+---
+
+## Visual View Modes Reference
+
+| Action | Purpose | Key Fields |
+|---|---|---|
+| `create` | Create a new file (or overwrite existing) and type code | `file`, `add`, `say` |
+| `type` | Append code to the active file | `file`, `add`, `say` |
+| `open` | Switch the active editor tab to another file | `file`, `say` |
+| `run` | Execute code in the terminal and display output | `file`, `cmd`, `output`, `say` |
+| `slide` | Title slide, chapter card, roadmap, recap | `slide: { title, subtitle, bullets, highlight, centered, style }` |
+| `diagram` | Neon architecture / system design diagram | `diagram: { title, nodes, edges, annotations }` |
+| `whiteboard`| Progressive bullet/numbered point-by-point reveal | `whiteboard: { lines }` |
+| `math` | LaTeX mathematical equation (matplotlib mathtext) | `math: { formula, parts, caption }` |
+| `listing` | Visual code listing outside editor | `listing: { lines, language }` |
+
+For diagrams, reference the 120-shape catalog in `references/shapes.md` (`phone`, `load_balancer`, `server`, `servers`, `database`, `redis`, `dns`, `table`, etc.).
+
+---
+
+## Formatting Constraints
+
+- **Line length**: Keep code lines <= 72 characters. Longer lines wrap and desynchronize the editor gutter (`W-CODE-WIDTH`).
+- **Slide bullets**: Keep each bullet <= 70 characters to fit on screen without clipping (`W-SAY-LENGTH`).
+
+---
+
+## Validation Workflow
+
+Always validate scripts with execution enabled before generating videos:
 
 ```bash
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 ```
 
-0 errors before a script is done. For each warning, fix it or know why it's fine.
-
-## Skeleton
-
-```json
-{
-  "title": "Title",
-  "files": {"main.py": ""},
-  "active_file": "main.py",
-  "voice": "kokoro:am_puck",
-  "steps": [
-    {
-      "action": "create",
-      "file": "main.py",
-      "say": "A short human intro that matches this code scene.",
-      "add": "# tiny setup that matches the intro\n"
-    },
-    {
-      "action": "run",
-      "file": "main.py",
-      "cmd": "python main.py",
-      "output": "",
-      "say": "Explain only the output now visible."
-    }
-  ]
-}
-```
+- **0 errors required**. Fix every `[ERROR]`.
+- For `[WARNING]`, ensure declared identifiers are mentioned in `say` and line widths stay within limits. See `references/validator-codes.md` for details.
