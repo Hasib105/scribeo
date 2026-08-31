@@ -115,6 +115,10 @@ LANGUAGES: tuple[SpokenLanguage, ...] = (
 #: Providers that speak through an explicit `provider:voice` spec.
 PROVIDERS: tuple[str, ...] = ("gemini", "deepgram", "kokoro", "groq")
 
+#: Of those, the ones that need a credential. Kokoro runs locally, so absent
+#: keys must not push it to edge_tts the way a missing Gemini key does.
+KEYED_PROVIDERS: tuple[str, ...] = ("gemini", "deepgram", "groq")
+
 _SILENT = ("none", "silent", "no_audio", "null", "false", "0")
 
 
@@ -235,7 +239,7 @@ def plan_voice(
                 f"{provider} has no {lang.name} voice — narrating {lang.name} with edge_tts"
             )
             provider, name = "edge", lang.edge_voice
-        elif not has_keys(provider, env):
+        elif provider in KEYED_PROVIDERS and not has_keys(provider, env):
             notes.append(f"no API key for {provider} — narrating with edge_tts")
             provider, name = "edge", lang.edge_voice
         elif not name:

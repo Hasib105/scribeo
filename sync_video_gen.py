@@ -2204,12 +2204,18 @@ async def generate_voice(text, voice, out_path, duration=3.5, language=None):
     if plan.is_silent:
         return generate_voice_silent(out_path, duration=duration)
 
-    if plan.provider == "groq":
-        return generate_voice_groq(text, out_path, voice=plan.voice)
-    if plan.provider == "kokoro":
-        return generate_voice_kokoro(text, out_path, voice=plan.voice)
-    if plan.provider in ("gemini", "deepgram"):
-        fn = generate_voice_gemini if plan.provider == "gemini" else generate_voice_deepgram
+    # Every hosted provider degrades the same way: if the call fails for any
+    # reason — quota exhausted on all keys, network, a bad voice name — the step
+    # is narrated by edge_tts in the script's language rather than aborting a
+    # render that is otherwise minutes from done.
+    hosted = {
+        "gemini": generate_voice_gemini,
+        "deepgram": generate_voice_deepgram,
+        "groq": generate_voice_groq,
+        "kokoro": generate_voice_kokoro,
+    }
+    fn = hosted.get(plan.provider)
+    if fn is not None:
         try:
             return fn(text, out_path, voice=plan.voice)
         except Exception as e:
@@ -2223,12 +2229,18 @@ async def generate_voice(text, voice, out_path, duration=3.5, language=None):
 
 
 def generate_voice_groq(text, out_path, voice="troy"):
-    """Generate TTS using the Groq Orpheus API. Returns a wav file path."""
-    from groq import Groq
+    """Generate TTS using the Groq Orpheus API. Returns a wav file path.
 
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("GROQ_API_KEY not set in environment")
+    Key rotation works here exactly as it does for Gemini — see
+    `speech.KeyRing` — so `GROQ_API_KEY` accepts a comma-separated list.
+    """
+    ring = speech.key_ring("groq")
+    return ring.run(lambda api_key: _groq_tts_once(text, out_path, voice, api_key))
+
+
+def _groq_tts_once(text, out_path, voice, api_key):
+    """One Groq TTS attempt on one key. Raises so `KeyRing` can rotate."""
+    from groq import Groq
 
     client = Groq(api_key=api_key)
     response = client.audio.speech.create(
@@ -2327,12 +2339,21 @@ def _gemini_tts_once(text, out_path, voice, api_key):
 
 
 def generate_voice_deepgram(text, out_path, voice="aura-2-odysseus-en"):
-    """Generate TTS using Deepgram API. Returns mp3 file path."""
-    import requests
+    """Generate TTS using Deepgram API. Returns mp3 file path.
 
-    api_key = os.environ.get("DEEPGRAM_API_KEY")
-    if not api_key:
-        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
+    Key rotation works here as it does for Gemini — see `speech.KeyRing` — so
+    `DEEPGRAM_API_KEY` accepts a comma-separated list. Deepgram reports a quota
+    as an HTTP status rather than an exception, and `_deepgram_tts_once` puts
+    that status into the error text, which is what `speech.is_rate_limited`
+    reads to decide whether rotating is worth it.
+    """
+    ring = speech.key_ring("deepgram")
+    return ring.run(lambda api_key: _deepgram_tts_once(text, out_path, voice, api_key))
+
+
+def _deepgram_tts_once(text, out_path, voice, api_key):
+    """One Deepgram TTS attempt on one key. Raises so `KeyRing` can rotate."""
+    import requests
 
     url = f"https://api.deepgram.com/v1/speak?model={voice}"
     headers = {

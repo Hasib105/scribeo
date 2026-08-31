@@ -120,6 +120,19 @@ def test_provider_without_a_key_hands_off_to_edge():
     assert "no API key" in plan.note
 
 
+def test_local_provider_is_not_gated_on_a_key():
+    """Kokoro runs locally. Absent keys must not push it to edge_tts."""
+    plan = speech.plan_voice("kokoro:af_heart", "en", env={})
+    assert plan.provider == "kokoro", f"kokoro needs no credential, got {plan.provider}"
+    assert plan.note == "", f"nothing to report, got {plan.note!r}"
+
+
+def test_every_keyed_provider_is_a_known_provider():
+    for provider in speech.KEYED_PROVIDERS:
+        assert provider in speech.PROVIDERS, f"{provider} is not a known provider"
+    assert "kokoro" not in speech.KEYED_PROVIDERS, "kokoro is local, not keyed"
+
+
 def test_gemini_serves_any_language_in_the_table():
     for lang in speech.LANGUAGES:
         assert lang.voice_for("gemini"), f"gemini should cover {lang.code}"
