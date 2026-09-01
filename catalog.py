@@ -253,6 +253,53 @@ def shapes_for_topics(topics) -> list[ShapeSpec]:
     return [s for s in SHAPES if wanted & set(s.topics)]
 
 
+@dataclass(frozen=True)
+class LayoutSpec:
+    """One diagram archetype: what kind of picture it is, and when to reach for it."""
+
+    name: str
+    use_for: str
+
+
+#: The arrangements `diagram_layout` can build. This is the vocabulary that
+#: replaced hand-computed x/y coordinates in a script: an author says what the
+#: picture IS and the renderer places it. Kept here beside the shapes because
+#: both are things a prompt has to enumerate accurately or the LLM invents.
+LAYOUTS: tuple[LayoutSpec, ...] = (
+    LayoutSpec("auto", "Default. Ranks nodes by following the edges — sources "
+                       "first, then each hop downstream. Right for most diagrams."),
+    LayoutSpec("flow", "Left-to-right pipeline: request path, ETL stages, a "
+                       "compiler's phases."),
+    LayoutSpec("layers", "Stacked bands, top to bottom: network layers, a tech "
+                         "stack, memory hierarchy."),
+    LayoutSpec("tree", "Hierarchy branching downward: class inheritance, a "
+                       "binary tree, a directory, recursion."),
+    LayoutSpec("cycle", "A ring: an event loop, a state machine, a feedback "
+                        "loop, the CPU fetch-decode-execute cycle."),
+    LayoutSpec("hub", "First node centered, the rest around it: a scheduler and "
+                      "its workers, a broker and its clients."),
+    LayoutSpec("grid", "Even rows and columns for peers with no flow between "
+                       "them: a cache's slots, a matrix, a comparison of many."),
+    LayoutSpec("compare", "Two columns, side by side. Set node.side to 'left' or "
+                          "'right' — before vs after, list vs tuple."),
+    LayoutSpec("timeline", "One row read left to right as elapsed time: a "
+                           "sequence of events, a schedule."),
+)
+
+LAYOUT_NAMES: tuple[str, ...] = tuple(spec.name for spec in LAYOUTS)
+
+
+def layout_prompt_block() -> str:
+    """The layout vocabulary, for an LLM prompt."""
+    lines = [
+        "DIAGRAM LAYOUTS — set diagram.layout to one of these and DO NOT emit "
+        "x/y/w/h. The renderer places every node, sizes it to its label, routes "
+        "the arrows around obstacles and keeps the title clear.",
+    ]
+    lines.extend(f"  {spec.name} — {spec.use_for}" for spec in LAYOUTS)
+    return "\n".join(lines)
+
+
 def catalog_prompt_block(topics=(), max_chars: int = 6000) -> str:
     """Compact shape reference for an LLM prompt, optionally filtered by topic."""
     lines = ["MANIM SHAPES — use the exact `name` below in node.shape. Never invent a name."]

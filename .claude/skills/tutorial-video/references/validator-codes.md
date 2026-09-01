@@ -16,7 +16,8 @@
 | `E-OUTPUT-UNGROUNDED` | `output` contains words or identifiers that were never printed or created in the code so far. | Ensure the code actually computes or prints what is written in `output`. |
 | `E-OUTPUT-EXCEEDS-PRINTS` | `output` contains more output lines than `print()` calls in non-looping code. | Ensure every printed line corresponds to actual code execution. |
 | `E-SAY-WRONG-STEP` | Narration mentions an identifier (class/function/variable) before it has been typed. | Only narrate concepts and identifiers that are on screen in this step or preceding steps. |
-| `E-DIAGRAM-EMPTY` | `diagram` step has an empty `nodes` list. | Add at least one node with `id`, `shape`, and coordinates to the diagram. |
+| `E-DIAGRAM-EMPTY` | `diagram` step has an empty `nodes` list. | Add at least one node with `id`, `shape` and `label`. Coordinates are not needed — set `diagram.layout`. |
+| `E-LAYOUT` | `diagram.layout` is not a known arrangement. | Use one of: `auto`, `flow`, `layers`, `tree`, `cycle`, `hub`, `grid`, `compare`, `timeline`. |
 | `E-NODE-ID` | Node is missing `id`, contains duplicate `id`, or an edge references a non-existent node `id`. | Assign unique string IDs to each node and match `from`/`to` edge pointers. |
 | `E-SHAPE` / `E-SHAPE-DEAD` | Node specifies an unrecognized shape or a dead/deprecated shape. | Refer to `references/shapes.md` for valid shapes. |
 | `E-PAYLOAD-MISSING` | `slide`, `math`, `whiteboard`, or `listing` action missing required payload. | Add `slide: { "title": "...", "bullets": [...] }` or equivalent payload. |
@@ -30,3 +31,5 @@
 | `W-SAY-LENGTH` | Slide bullet exceeds 70 characters, or narration is under 4 words or over 70 words. | Keep bullets concise (<= 70 chars) and maintain natural, balanced narration pacing. |
 | `W-OUTPUT-NO-PRINT` | `run` step specifies a command but empty output. | If the command produces output, provide it in `output`. If silent (e.g. exit code 0 without stdout), this warning can be ignored. |
 | `W-IDE-JUPYTER` | Script sets `"ide": "jupyter"` on non-Python files. | Jupyter is Python-only. For multi-language tutorials, omit `ide` or use `"ide": "vscode"`. |
+| `W-DIAGRAM-PINNED` | Every node carries explicit `x`/`y`, bypassing the layout engine. | Drop the coordinates and set `diagram.layout`; nodes then size to their labels and arrows route around them. |
+| `W-DIAGRAM-PARTIAL-XY` | Some nodes are pinned and some are not, so auto-placed nodes may land on the pinned ones. | Pin all of them or none. |

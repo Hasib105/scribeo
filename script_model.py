@@ -34,10 +34,17 @@ class DiagramNode(BaseModel):
     id: str = ""
     label: str = ""
     label_color: str = ""
-    x: int = 100
-    y: int = 300
-    w: int = 140
-    h: int = 70
+    #: Optional on purpose. Absent means "the renderer places this", which is
+    #: the normal case — see `Diagram.layout`. A concrete int pins the node
+    #: exactly where the author put it. These used to default to 100/300, which
+    #: read as "every node is pinned to the same spot".
+    x: int | None = None
+    y: int | None = None
+    #: Size floors, not fixed sizes: a node always grows to fit its own label.
+    w: int | None = None
+    h: int | None = None
+    #: `compare` layout only — which column this node belongs to.
+    side: str = ""
     shape: str = "box"
     color: str = "blue"
     code: str = ""
@@ -74,6 +81,11 @@ class Annotation(BaseModel):
 
 class Diagram(BaseModel):
     title: str = ""
+    #: What KIND of picture this is. The renderer owns placement from here, so
+    #: an author describes the idea and never computes a pixel — see
+    #: `diagram_layout` for why asking for coordinates produced the same row of
+    #: boxes every time.
+    layout: str = "auto"
     direction: str = "LR"
     nodes: list[DiagramNode] = Field(default_factory=list)
     edges: list[DiagramEdge] = Field(default_factory=list)

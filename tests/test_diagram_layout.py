@@ -187,3 +187,55 @@ def test_path_midpoint_follows_the_curve_not_the_endpoints():
     pts = [(0.0, 0.0), (50.0, 100.0), (100.0, 0.0)]
     _, my = dl.path_midpoint(pts)
     assert my > 50, "midpoint ignored the bow"
+
+
+# ---------------------------------------------------------------------------
+# Catalog sync
+# ---------------------------------------------------------------------------
+
+def test_catalog_layouts_all_exist_in_the_renderer():
+    """The prompt advertises these names; an unimplemented one silently falls
+    back to `auto`, so the LLM would be told about an arrangement it can't get.
+    """
+    import catalog
+    unknown = [n for n in catalog.LAYOUT_NAMES if n not in dl.LAYOUTS]
+    assert not unknown, f"catalog advertises layouts diagram_layout lacks: {unknown}"
+
+
+def test_every_advertised_layout_actually_arranges_differently():
+    """Two layouts that place nodes identically are one layout with two names.
+
+    The graph has to BRANCH to tell them apart: on a straight chain a tree is a
+    degenerate one-node-per-level tree, which is genuinely the same picture as
+    `layers`, and the two agreeing there is correct rather than a defect.
+    """
+    import catalog
+    nodes = [{"id": f"n{i}", "label": f"N{i}"} for i in range(5)]
+    edges = [{"from": "n0", "to": "n1"}, {"from": "n0", "to": "n2"},
+             {"from": "n1", "to": "n3"}, {"from": "n1", "to": "n4"}]
+    seen: dict[tuple, str] = {}
+    for name in catalog.LAYOUT_NAMES:
+        placed = dl.layout_nodes(nodes, edges, name)
+        key = tuple(sorted((n["x"], n["y"]) for n in placed))
+        if key in seen and seen[key] != "auto" and name != "auto":
+            raise AssertionError(f"{name!r} places identically to {seen[key]!r}")
+        seen.setdefault(key, name)
+
+
+def test_round_shapes_get_a_bigger_box_than_a_rectangle_for_the_same_label():
+    """A circle only offers its full width along the center line, so sizing it
+    like a rectangle spilled the label out over the outline on both sides."""
+    lines = dl.wrap_label("Callbacks")
+    box_w, _ = dl.auto_size(lines, "box")
+    for shape in ("circle", "diamond", "triangle"):
+        w, _h = dl.auto_size(lines, shape)
+        assert w > box_w, f"{shape} sized like a rectangle"
+
+
+def test_a_circle_box_is_square_so_its_diameter_covers_the_label():
+    """The renderer takes a circle's radius from min(w, h), so a wide-but-short
+    box draws a small circle and the label overflows it on both sides."""
+    w, h = dl.auto_size(dl.wrap_label("Callbacks"), "circle")
+    assert w == h, "circle box is not square"
+    # min(w, h) is the diameter, and it has to clear the text it contains.
+    assert min(w, h) > len("Callbacks") * dl.CHAR_W

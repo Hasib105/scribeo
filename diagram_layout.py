@@ -157,8 +157,27 @@ def wrap_label(text, width: int = WRAP_CHARS, max_lines: int = MAX_LINES) -> lis
     return out
 
 
+#: How much bigger than its text a shape has to be for the text to fit INSIDE
+#: it. A rectangle needs almost nothing; a circle only offers its full width
+#: along the center line, and a diamond or triangle less again. Sizing every
+#: shape like a rectangle is why a circle node's label spilled out over the
+#: outline on both sides.
+_SHAPE_PAD = {
+    "circle": (1.15, 1.15), "ellipse": (1.30, 1.30), "ring": (1.15, 1.15),
+    "diamond": (1.55, 1.55), "decision": (1.55, 1.55), "rhombus": (1.55, 1.55),
+    "triangle": (1.85, 1.55), "star": (1.30, 1.30), "blob": (1.30, 1.30),
+    "hexagon": (1.18, 1.10), "pentagon": (1.30, 1.25), "octagon": (1.12, 1.12),
+    "cloud": (1.35, 1.35),
+}
+
+#: Shapes the renderer draws from `min(width, height)` — a circle's radius is
+#: half the SMALLER side, so widening its box alone does nothing and the label
+#: keeps spilling out. These get a square box sized by whichever side is larger.
+_SQUARE_SHAPES = {"circle", "ring", "star", "octagon"}
+
+
 def auto_size(label_lines: list[str], shape: str = "box") -> tuple[float, float]:
-    """A box big enough for its own label."""
+    """A box big enough for its own label, in this shape."""
     if shape in ICONISH:
         return float(ICON_W), float(ICON_H)
     if not label_lines:
@@ -166,6 +185,10 @@ def auto_size(label_lines: list[str], shape: str = "box") -> tuple[float, float]
     longest = max(len(ln) for ln in label_lines)
     w = max(MIN_W, longest * CHAR_W + 56)
     h = max(MIN_H, len(label_lines) * LINE_H + 46)
+    pad_w, pad_h = _SHAPE_PAD.get(shape, (1.0, 1.0))
+    w, h = w * pad_w, h * pad_h
+    if shape in _SQUARE_SHAPES:
+        w = h = max(w, h)
     return float(w), float(h)
 
 

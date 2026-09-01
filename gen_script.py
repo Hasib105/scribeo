@@ -119,7 +119,8 @@ _DOMAIN_TOPICS = {
 DOMAIN_GUIDES = {
     "system_design": """DOMAIN = SYSTEM DESIGN:
 - Diagrams MUST use Manim icon nodes (NOT Mermaid, NOT Excalidraw boxes).
-- Always set x,y,w,h for layout. Labels under icons in ALL CAPS when shown.
+- Set diagram.layout ("flow" for a request path, "hub" for a broker and its
+  clients, "layers" for a stack). Never set x/y/w/h.
 - Use diverse shapes: phone -> LB -> servers -> database -> redis.
 - Use whiteboard for tradeoffs. Avoid fake code unless implementing.""",
     "physics": """DOMAIN = PHYSICS:
@@ -158,6 +159,7 @@ DOMAIN_GUIDES = {
 def build_prompt(topic: str, intent: str, domain: str) -> str:
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
     shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
+    layout_reference = catalog.layout_prompt_block()
 
     if intent == "theory":
         structure = """STRUCTURE (THEORY / EXPLAIN -- NO CODE unless essential):
@@ -233,7 +235,7 @@ Return ONLY a JSON object:
       "add": "code lines ending in \\n",
       "cmd": "",
       "output": "",
-      "diagram": {{"title": "STATELESS", "nodes": [...], "edges": [...], "annotations": []}},
+      "diagram": {{"layout": "flow", "title": "STATELESS", "nodes": [...], "edges": [...], "annotations": []}},
       "math": {{"formula":"matplotlib mathtext", "parts":[], "caption":""}},
       "whiteboard": {{"lines":["...", "..."]}},
       "slide": {{"title":"...", "bullets":["...", "..."], "highlight":""}}
@@ -243,9 +245,21 @@ Return ONLY a JSON object:
 
 {shape_reference}
 
+{layout_reference}
+
 ACTION RULES:
-- "diagram" -> nodes[] using ONLY shape names from the reference above. Never invent a name.
-  Always set x,y,w,h. VARY shapes across diagrams -- 2-4 different shapes per diagram.
+- "diagram" -> FIRST decide what kind of picture the idea needs, then set
+  "layout" to it (see DIAGRAM LAYOUTS below) and describe the content:
+  nodes[] with id/shape/label, edges[] with from/to/label. Never emit x, y, w or
+  h -- the renderer places and sizes everything. Use ONLY shape names from the
+  reference above; never invent one.
+  Pick the layout from the IDEA, not from habit: a pipeline is "flow", a
+  hierarchy is "tree", a loop is "cycle", two options are "compare" (with
+  node.side), a stack of levels is "layers". Reaching for the same layout in
+  every diagram is the single thing that makes a course look repetitive.
+  VARY shapes too -- 2-4 different shapes per diagram.
+  Edges may set "style": "dashed" for an implied or optional relationship, and
+  "from" == "to" draws a self-loop (a retry, a recursive call).
 - "math" -> one equation. formula = matplotlib mathtext WITHOUT $...$.
 - "whiteboard" -> ALWAYS {{"lines":[...]}}. Each line mathtext or plain -- do not mix a math
   symbol into an otherwise-English sentence, it renders wrong; keep math-only lines separate.

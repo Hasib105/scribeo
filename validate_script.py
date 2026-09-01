@@ -343,6 +343,28 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             nodes = diagram.get("nodes") or []
             if not nodes:
                 err("E-DIAGRAM-EMPTY", i, "diagram.nodes", "diagram has no nodes.")
+
+            layout = str(diagram.get("layout") or "auto").lower()
+            if layout not in catalog.LAYOUT_NAMES:
+                err("E-LAYOUT", i, "diagram.layout",
+                    f"unknown layout {layout!r}.",
+                    f"use one of: {', '.join(catalog.LAYOUT_NAMES)}")
+            # Pinning is legal but almost never what an author wants now: the
+            # renderer sizes nodes to their labels and routes arrows around
+            # them, and it can do neither for coordinates it was handed.
+            pinned = [n for n in nodes if n.get("x") is not None and n.get("y") is not None]
+            if pinned and len(pinned) == len(nodes) and len(nodes) > 1:
+                warn("W-DIAGRAM-PINNED", i, "diagram.nodes[].x",
+                     f"all {len(nodes)} nodes carry explicit x/y, so the layout "
+                     f"engine is bypassed entirely.",
+                     "drop x/y and set diagram.layout instead unless this "
+                     "diagram genuinely needs hand placement")
+            elif pinned:
+                warn("W-DIAGRAM-PARTIAL-XY", i, "diagram.nodes[].x",
+                     f"{len(pinned)} of {len(nodes)} nodes carry x/y — the rest "
+                     f"are auto-placed and may land on top of them.",
+                     "pin all of them or none")
+
             seen_ids = set()
             for node in nodes:
                 shape = node.get("shape", "box")

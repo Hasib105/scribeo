@@ -20,7 +20,7 @@ Use `slide`, `diagram`, `whiteboard`, `math`, and `listing` **only when the user
 When they are asked for:
 
 - `slide` — intro, roadmap, section title (`"centered": true`), recap, comparison. Narration must match the visible title, bullets, and highlight.
-- `diagram` — only when a mental model needs structure: relationships, memory references, architecture, data movement (referencing the 120-shape catalog in `references/shapes.md`).
+- `diagram` — only when a mental model needs structure: relationships, memory references, architecture, data movement. Pick a `layout` that matches the idea and never write coordinates (see "Diagrams" below); shapes come from the catalog in `references/shapes.md`.
 - `whiteboard` / `math` / `listing` — only when explicitly useful or requested.
 
 ## Which IDE
@@ -194,12 +194,52 @@ Duplicates are dropped, so a repeated key cannot fake rotation headroom.
 | `open` | Switch the active editor tab to another file | `file`, `say` |
 | `run` | Execute code in the terminal and display output | `file`, `cmd`, `output`, `say` |
 | `slide` | Title slide, chapter card, roadmap, recap | `slide: { title, subtitle, bullets, highlight, centered, style }` |
-| `diagram` | Neon architecture / system design diagram | `diagram: { title, nodes, edges, annotations }` |
+| `diagram` | Neon architecture / system design diagram | `diagram: { layout, title, nodes, edges, annotations }` |
 | `whiteboard`| Progressive bullet/numbered point-by-point reveal | `whiteboard: { lines }` |
 | `math` | LaTeX mathematical equation (matplotlib mathtext) | `math: { formula, parts, caption }` |
 | `listing` | Visual code listing outside editor | `listing: { lines, language }` |
 
 For diagrams, reference the 120-shape catalog in `references/shapes.md` (`phone`, `load_balancer`, `server`, `servers`, `database`, `redis`, `dns`, `table`, etc.).
+
+---
+
+## Diagrams: say what the picture IS, never where things go
+
+**Do not write `x`, `y`, `w` or `h`.** Set `diagram.layout` and describe the
+content; the renderer places every node, sizes it to its own label, routes the
+arrows around whatever is in the way, and keeps the title clear.
+
+| `layout` | The picture | Reach for it when |
+|---|---|---|
+| `auto` | Ranks nodes by following the edges | Default. Right for most diagrams. |
+| `flow` | Left-to-right pipeline | Request path, ETL stages, compiler phases |
+| `layers` | Stacked bands, top to bottom | Network layers, a tech stack, memory hierarchy |
+| `tree` | Hierarchy branching downward | Inheritance, a binary tree, a directory, recursion |
+| `cycle` | A ring | Event loop, state machine, feedback loop |
+| `hub` | First node centered, rest around it | Scheduler and workers, broker and clients |
+| `grid` | Even rows and columns | Peers with no flow: cache slots, a matrix |
+| `compare` | Two columns (set `node.side`) | Before vs after, list vs tuple |
+| `timeline` | One row read as elapsed time | A sequence of events, a schedule |
+
+**Choosing the layout from the idea is what stops a course looking
+repetitive.** Every diagram used to come out as the same horizontal row of
+boxes, because a row was the only thing the old engine could build and the only
+thing an LLM could reliably compute coordinates for.
+
+```json
+{"action": "diagram", "say": "...",
+ "diagram": {"layout": "tree", "title": "CLASS HIERARCHY",
+   "nodes": [{"id": "s", "shape": "box", "label": "Shape"},
+             {"id": "p", "shape": "box", "label": "Polygon"}],
+   "edges": [{"from": "s", "to": "p", "label": "extends"}]}}
+```
+
+Edges also take `"style": "dashed"` for an implied or optional relationship,
+and `"from" == "to"` draws a self-loop (a retry, a recursive call).
+
+Explicit `x`/`y` still works and is still honoured exactly, for the rare
+diagram that genuinely needs hand placement — but pinning every node makes the
+validator warn (`W-DIAGRAM-PINNED`), because it turns the layout engine off.
 
 ---
 
