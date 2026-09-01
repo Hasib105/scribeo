@@ -315,3 +315,50 @@ def test_a_dashed_straight_edge_actually_renders_dashed():
             for target in getattr(anim, "animations", [anim])
             for m in walk(getattr(target, "mobject", target))]
     assert any(isinstance(m, DashedVMobject) for m in mobs), "edge rendered solid"
+
+
+# ---------------------------------------------------------------------------
+# Reveal order
+# ---------------------------------------------------------------------------
+
+def test_a_flow_reveals_stage_by_stage_not_all_nodes_then_all_arrows():
+    """The old order drew every box, then every arrow — so a pipeline's arrows
+    all arrived after its last stage, and the walk-through arrived last."""
+    nodes = [{"id": c} for c in "abc"]
+    edges = [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}]
+    nseq, eseq = dl.reveal_order(nodes, edges, "flow")
+    # Each arrow lands between the two nodes it joins.
+    assert nseq["a"] < eseq[0] < nseq["b"] < eseq[1] < nseq["c"]
+
+
+def test_a_fan_in_reveals_both_sources_together():
+    nodes = [{"id": c} for c in "abc"]
+    edges = [{"from": "a", "to": "c"}, {"from": "b", "to": "c"}]
+    nseq, _ = dl.reveal_order(nodes, edges, "auto")
+    assert nseq["a"] == nseq["b"] < nseq["c"]
+
+
+def test_a_cycle_reveals_around_the_ring():
+    nodes = [{"id": c} for c in "abcd"]
+    edges = [{"from": "a", "to": "b"}, {"from": "b", "to": "c"},
+             {"from": "c", "to": "d"}, {"from": "d", "to": "a"}]
+    nseq, _ = dl.reveal_order(nodes, edges, "cycle")
+    assert [nseq[c] for c in "abcd"] == sorted(nseq[c] for c in "abcd")
+    assert len(set(nseq.values())) == 4, "ring nodes should not share a beat"
+
+
+def test_a_layout_with_no_reading_order_stays_flat():
+    """A grid or an edgeless diagram has no path to walk, so nodes-then-edges
+    is still right and nothing should be interleaved."""
+    nodes = [{"id": f"n{i}"} for i in range(4)]
+    nseq, eseq = dl.reveal_order(nodes, [{"from": "n0", "to": "n1"}], "grid")
+    assert set(nseq.values()) == {0}
+    assert set(eseq.values()) == {1}
+
+
+def test_reveal_order_survives_an_empty_or_cyclic_diagram():
+    assert dl.reveal_order([], [], "flow") == ({}, {})
+    nodes = [{"id": c} for c in "ab"]
+    nseq, _ = dl.reveal_order(nodes, [{"from": "a", "to": "b"},
+                                      {"from": "b", "to": "a"}], "flow")
+    assert len(nseq) == 2

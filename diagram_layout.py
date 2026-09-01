@@ -630,6 +630,55 @@ def _fill_region(placed: dict, region: Region) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Reveal order
+# ---------------------------------------------------------------------------
+
+def reveal_order(nodes: list, edges: list, layout: str = "auto",
+                 ) -> tuple[dict[str, int], dict[int, int]]:
+    """A sequence number per node id and per edge index, for the animation.
+
+    Every diagram used to animate the same way — title, then every node in JSON
+    order, then every arrow, then the annotations — regardless of what the
+    picture was. That reads as a list being populated, not as an idea being
+    built: a pipeline's arrows all appeared after its last stage, so the thing
+    the viewer is being walked through arrived last.
+
+    Interleaving by the layout's own reading order fixes it, and costs nothing:
+    a flow builds stage by stage with each arrow arriving between the two boxes
+    it joins, a tree grows a level at a time, a cycle goes around the ring.
+
+    Returns `(node_seq, edge_seq)`; the caller stable-sorts its animation steps
+    by these, so anything not covered keeps the order it was built in.
+    """
+    ids = [str(n.get("id")) for n in nodes or [] if isinstance(n, dict)]
+    if not ids:
+        return {}, {}
+    index = {nid: i for i, nid in enumerate(ids)}
+    pairs = [(s, d) for s, d in edge_pairs(edges) if s in index and d in index]
+    kind = (layout or "auto").lower().strip()
+
+    if kind == "cycle":
+        # Around the ring: node, its outgoing edge, the next node, and so on.
+        rank_of = {nid: i for i, nid in enumerate(ids)}
+    elif kind in ("auto", "flow", "tree", "layers") and pairs:
+        levels = _rank_nodes(ids, pairs)
+        rank_of = {nid: r for r, level in enumerate(levels) for nid in level}
+    else:
+        # No reading order to speak of (grid, compare, timeline, an edgeless
+        # diagram): keep it flat, nodes then edges, as before.
+        return ({nid: 0 for nid in ids},
+                {i: 1 for i in range(len(edge_pairs(edges)))})
+
+    node_seq = {nid: rank_of.get(nid, 0) * 2 for nid in ids}
+    # An edge belongs to the beat between its two ranks, so it lands after the
+    # node it leaves and before the node it reaches.
+    edge_seq = {}
+    for i, (src, _dst) in enumerate(edge_pairs(edges)):
+        edge_seq[i] = rank_of.get(src, 0) * 2 + 1 if src in rank_of else 1
+    return node_seq, edge_seq
+
+
+# ---------------------------------------------------------------------------
 # Edge routing
 # ---------------------------------------------------------------------------
 

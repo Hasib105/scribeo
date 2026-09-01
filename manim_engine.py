@@ -358,6 +358,11 @@ def _beats(steps: list[tuple[str, object, float]],
         if not beats:
             beats.append([step])
             continue
+        # Never merge across the layout's reading order: the whole point of a
+        # sequence number is that rank N is on screen before rank N+1 starts.
+        if len(step) > 3 and len(beats[-1][-1]) > 3 and step[3] != beats[-1][-1][3]:
+            beats.append([step])
+            continue
         # A label ("fade"/"write") belongs with the arrow just before it.
         joinable = len(beats[-1]) < BEAT_MAX and not (
             len(beats) == 1 and len(beats[0]) == 1 and beats[0][0][0] == "write"
@@ -383,12 +388,14 @@ def _beats(steps: list[tuple[str, object, float]],
 # below the icon instead of centering the label on top of its own detail.
 # v8: edge labels avoid overlapping each other (a fan of edges into one
 # node no longer crowds every label into the same "above the arrow" spot).
+# v11: reveal follows the layout's reading order (a flow builds stage by
+# stage instead of every node then every arrow).
 # v10: provider-backed shapes (icon:* fetched glyphs, plot charts).
 # v9: real layout engine (diagram_layout) instead of one-row/one-column;
 # titles wrap and fit; arrows route around nodes, clip to the actual shape,
 # fan apart when parallel and draw a loop when self-referential; node labels
 # wrap; animations batch into staggered beats.
-RENDERER_VERSION = 10
+RENDERER_VERSION = 11
 
 
 # Only stamped into a cache key when it isn't the historic 16:9 default, so
@@ -489,8 +496,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
             draw_budget = max(0.5, duration * 0.82)
             hold = max(0.15, duration - draw_budget)
 
-            # Deferred anims: (kind, mobject, weight) — create Animation at play time
-            steps: list[tuple[str, object, float]] = []
+            # Deferred anims: (kind, mobject, weight, seq). `seq` is the
+            # layout's reading order (see dl.reveal_order) — the steps are
+            # stable-sorted by it before being grouped into beats, so a flow
+            # builds stage by stage instead of drawing every box and then every
+            # arrow. SEQ_TITLE/SEQ_LAST bracket everything else.
+            steps: list[tuple[str, object, float, int]] = []
+            node_seq, edge_seq = dl.reveal_order(nodes, edges, data.get("layout"))
+            SEQ_TITLE, SEQ_LAST = -1, 10_000
+
+            def add(kind, mob, weight, seq=SEQ_LAST):
+                steps.append((kind, mob, weight, seq))
 
             if show_title:
                 # Wrap, then fit. The title used to be a single unmeasured
@@ -506,7 +522,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                              pad=1.0)
                 t.move_to(_to_manim(PIXEL_W / 2, dl.MARGIN / 2 + dl.TITLE_BAND / 2))
                 _clamp_to_frame(t, margin=0.2)
-                steps.append(("write", t, 18.0))
+                add("write", t, 18.0, SEQ_TITLE)
 
             by_id = {}
             node_mobs = {}
@@ -551,7 +567,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                                      else Group)
                         group = container() if label else None
                         supplied.move_to([center[0], center[1] + mh * room / 2, 0])
-                        steps.append(("fade", supplied, 20.0))
+                        add("fade", supplied, 20.0, node_seq.get(nid, 0))
                         if label and group is not None:
                             lab = _stacked_text(
                                 _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
@@ -560,7 +576,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             _fit_mobject(lab, mw * 0.98, mh * room * 0.92)
                             lab.move_to([center[0],
                                          center[1] - mh / 2 + mh * room / 2, 0])
-                            steps.append(("write", lab, 12.0))
+                            add("write", lab, 12.0, node_seq.get(nid, 0))
                             group.add(supplied, lab)
                         node_mobs[nid] = group if group is not None else supplied
                         by_id[nid] = n
@@ -595,7 +611,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                                     s = 0.6
                                 icon.scale(s)
                             icon.move_to(center)
-                            steps.append(("create", icon, 22.0))
+                            add("create", icon, 22.0, node_seq.get(nid, 0))
                             node_mobs[nid] = icon
                             by_id[nid] = n
                             continue
@@ -607,7 +623,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             icon.scale_to_fit_width(mw * 1.0)
                         if icon.height > icon_area_h * 1.1:
                             icon.scale_to_fit_height(icon_area_h * 0.95)
-                        steps.append(("create", icon, 22.0))
+                        add("create", icon, 22.0, node_seq.get(nid, 0))
                         group = VGroup(icon)
                         if label:
                             lab = _stacked_text(
@@ -616,7 +632,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             )
                             _fit_mobject(lab, mw * 0.95, mh * max(label_room, 0.2) * 0.9)
                             lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
-                            steps.append(("write", lab, 12.0))
+                            add("write", lab, 12.0, node_seq.get(nid, 0))
                             group.add(lab)
                         node_mobs[nid] = group
                         by_id[nid] = n
@@ -631,8 +647,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     bar.move_to(center)
                     cross = Cross(bar, stroke_color=_color("red"), stroke_width=6)
-                    steps.append(("create", bar, 14.0))
-                    steps.append(("create", cross, 12.0))
+                    add("create", bar, 14.0, node_seq.get(nid, 0))
+                    add("create", cross, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(bar, cross)
                     by_id[nid] = n
                     continue
@@ -660,12 +676,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         for j in range(rows):
                             dots.add(Dot(point=[xs[i], ys[j], 0], radius=0.06, color=stroke))
                     group.add(lines, dots)
-                    steps.append(("create", lines, 16.0))
-                    steps.append(("fade", dots, 10.0))
+                    add("create", lines, 16.0, node_seq.get(nid, 0))
+                    add("fade", dots, 10.0, node_seq.get(nid, 0))
                     if label:
                         lab = _text(label, font_size=26, color=label_color)
                         lab.next_to(group, direction=np.array([0, -1, 0]), buff=0.15)
-                        steps.append(("write", lab, 10.0))
+                        add("write", lab, 10.0, node_seq.get(nid, 0))
                         group.add(lab)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -832,11 +848,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     lb.move_to([center[0] - mw * 0.3, center[1], 0])
                     rb.move_to([center[0] + mw * 0.3, center[1], 0])
                     mob = VGroup(lb, rb)
-                    steps.append(("write", mob, 12.0))
+                    add("write", mob, 12.0, node_seq.get(nid, 0))
                     if label:
                         lab = _text(label, font_size=18, color=label_color)
                         lab.move_to(center)
-                        steps.append(("write", lab, 10.0))
+                        add("write", lab, 10.0, node_seq.get(nid, 0))
                         mob = VGroup(mob, lab)
                     node_mobs[nid] = mob
                     by_id[nid] = n
@@ -882,12 +898,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(body_mob, mw * 0.9, body_h * 0.85)
                         body_mob.move_to([center[0], center[1] - header_h / 2 + 0.02, 0])
-                    steps.append(("create", outer, 14.0))
-                    steps.append(("create", divider, 6.0))
-                    steps.append(("write", name_mob, 10.0))
+                    add("create", outer, 14.0, node_seq.get(nid, 0))
+                    add("create", divider, 6.0, node_seq.get(nid, 0))
+                    add("write", name_mob, 10.0, node_seq.get(nid, 0))
                     group = VGroup(outer, divider, name_mob)
                     if body_mob is not None:
-                        steps.append(("write", body_mob, 12.0))
+                        add("write", body_mob, 12.0, node_seq.get(nid, 0))
                         group.add(body_mob)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -1055,10 +1071,10 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     _fit_mobject(name_mob, mw * 0.9, panes[0][1] * 0.75)
                     name_mob.move_to([center[0], panes[0][0], 0])
                     group.add(name_mob)
-                    steps.append(("create", group[0], 8.0))  # first pane frame
+                    add("create", group[0], 8.0, node_seq.get(nid, 0))  # first pane frame
                     for i in range(1, 3):
-                        steps.append(("create", group[i], 6.0))
-                    steps.append(("write", name_mob, 10.0))
+                        add("create", group[i], 6.0, node_seq.get(nid, 0))
+                    add("write", name_mob, 10.0, node_seq.get(nid, 0))
                     if attrs:
                         attr_mob = _stacked_text(
                             attrs[:5], font_size=15, color=_color("ink"),
@@ -1066,7 +1082,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(attr_mob, mw * 0.9, panes[1][1] * 0.8)
                         attr_mob.move_to([center[0], panes[1][0], 0])
-                        steps.append(("write", attr_mob, 10.0))
+                        add("write", attr_mob, 10.0, node_seq.get(nid, 0))
                         group.add(attr_mob)
                     if methods:
                         meth_mob = _stacked_text(
@@ -1075,7 +1091,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(meth_mob, mw * 0.9, panes[2][1] * 0.8)
                         meth_mob.move_to([center[0], panes[2][0], 0])
-                        steps.append(("write", meth_mob, 10.0))
+                        add("write", meth_mob, 10.0, node_seq.get(nid, 0))
                         group.add(meth_mob)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -1145,7 +1161,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     endpoints.arrange(buff=0.15)
                     endpoints.move_to([center[0], center[1] - mh * 0.15, 0])
-                    steps.append(("write", endpoints, 10.0))
+                    add("write", endpoints, 10.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, endpoints)
                     by_id[nid] = n
                     continue
@@ -1853,7 +1869,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
 
                 mob.move_to(center)
-                steps.append(("create", mob, max(14.0, (mw + mh) * 8)))
+                add("create", mob, max(14.0, (mw + mh) * 8), node_seq.get(nid, 0))
 
                 content = VGroup()
                 if shape == "code" or code:
@@ -1873,7 +1889,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     content.arrange(direction=np.array([0, -1, 0]), buff=0.12, aligned_edge=np.array([-1, 0, 0]))
                     content.move_to(center)
                     _fit_mobject(content, mw, mh, pad=0.88)
-                    steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
+                    add("write", content, 22.0 + 2.0 * len((code or "").splitlines()), node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, content)
                 elif label and shape not in CONTAINER_SHAPES:
                     # Detailed pictogram — caption below, not centered on
@@ -1890,7 +1906,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     _fit_mobject(lab, mw * 0.95, mh * label_room * 0.9)
                     lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
-                    steps.append(("write", lab, 12.0))
+                    add("write", lab, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, lab)
                 elif label:
                     lab = _stacked_text(
@@ -1898,7 +1914,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     _fit_mobject(lab, mw, mh, pad=0.85)
                     lab.move_to(center)
-                    steps.append(("write", lab, 12.0))
+                    add("write", lab, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, lab)
                 else:
                     node_mobs[nid] = mob
@@ -2002,7 +2018,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 dashed = str(e.get("style") or "").lower() in ("dashed", "dotted")
                 arrow, arrow_kind = _arrow_from(
                     points, col, float(e.get("width") or 4), dashed)
-                steps.append((arrow_kind, arrow, 16.0))
+                add(arrow_kind, arrow, 16.0, edge_seq.get(ei, 1))
 
                 if e.get("label"):
                     # Anchor to the midpoint OF THE ROUTED PATH. Using the two
@@ -2021,7 +2037,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         anchor=anchor,
                         prefer=anchor - chord,
                     )
-                    steps.append(("fade", badge, 12.0))
+                    add("fade", badge, 12.0, edge_seq.get(ei, 1))
                     obstacle_boxes.append(_box_of(badge))
 
                 if e.get("icon") == "cloud":
@@ -2033,11 +2049,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         Circle(radius=0.2, stroke_color=_color("white"), stroke_width=2, fill_opacity=0).shift([0.05, 0.15, 0]),
                     )
                     cloud.move_to(mid)
-                    steps.append(("create", cloud, 10.0))
+                    add("create", cloud, 10.0, edge_seq.get(ei, 1))
                     if e.get("icon_label"):
                         il = _text(str(e["icon_label"]), font_size=18, color=_color("white"))
                         il.next_to(cloud, direction=np.array([0, -1, 0]), buff=0.08)
-                        steps.append(("write", il, 8.0))
+                        add("write", il, 8.0, edge_seq.get(ei, 1))
 
             ann_margin = 0.12
 
@@ -2106,7 +2122,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
 
                 badge.move_to(pos)
                 _clamp_to_frame(badge)
-                steps.append(("write", badge, 12.0))
+                add("write", badge, 12.0, SEQ_LAST)
                 obstacle_boxes.append(_box_of(badge))
 
             # One self.play() per mobject meant one partial-movie file — and
@@ -2124,10 +2140,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     return GrowArrow(mob)
                 return FadeIn(mob)
 
-            total_w = sum(w for _, _, w in steps) or 1.0
-            for beat in _beats(steps, data.get("reveal") or "progressive"):
-                rt = max(0.18, draw_budget * (sum(w for _, _, w in beat) / total_w))
-                anims = [_anim(kind, mob) for kind, mob, _ in beat]
+            total_w = sum(st[2] for st in steps) or 1.0
+            ordered = sorted(steps, key=lambda st: st[3])  # stable
+            for beat in _beats(ordered, data.get("reveal") or "progressive"):
+                rt = max(0.18, draw_budget * (sum(st[2] for st in beat) / total_w))
+                anims = [_anim(st[0], st[1]) for st in beat]
                 if len(anims) == 1:
                     self.play(anims[0], run_time=rt)
                 else:
