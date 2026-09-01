@@ -25,11 +25,15 @@ cache cannot serve a diagram drawn with a glyph that has since changed.
 
 from __future__ import annotations
 
+import domain_visuals
 import icon_pack
 import plots
 
 #: Prefix -> provider. A shape with no prefix is a drawn primitive.
-PROVIDERS = ("icon", "plot")
+PROVIDERS = ("icon", "mol")
+#: Providers spelled as a bare word, because their argument is a dict that
+#: cannot fit in a shape string.
+PROVIDER_WORDS = ("plot", "circuit")
 
 #: A plot is a panel, not a glyph, so it gets a box sized like one.
 PLOT_W, PLOT_H = 620, 440
@@ -41,9 +45,16 @@ def split(shape) -> tuple[str, str]:
     A shape that names no provider returns `("", shape)`, which is every
     hand-drawn primitive.
     """
-    raw = str(shape or "").strip().lower()
-    if raw == "plot":
-        return "plot", ""
+    # A SMILES string is case-significant (`c` aromatic vs `C` aliphatic), so the
+    # argument is NOT lowercased for `mol:`.
+    raw = str(shape or "").strip()
+    lowered = raw.lower()
+    if lowered in PROVIDER_WORDS:
+        return lowered, ""
+    if lowered.startswith("mol:"):
+        arg = raw[4:].strip()
+        return ("mol", arg) if arg else ("", lowered)
+    raw = lowered
     for prefix in PROVIDERS:
         if raw.startswith(prefix + ":"):
             arg = raw[len(prefix) + 1:].strip()
@@ -72,7 +83,8 @@ def version_key() -> list:
     serving every cached clip drawn the old way — the same trap
     `RENDERER_VERSION` exists for.
     """
-    return [icon_pack.PACK_VERSION, plots.PLOT_VERSION, icon_pack.DEFAULT_SET]
+    return [icon_pack.PACK_VERSION, plots.PLOT_VERSION,
+            domain_visuals.DOMAIN_VERSION, icon_pack.DEFAULT_SET]
 
 
 def build(node: dict, mw: float, mh: float, stroke: str):
@@ -87,7 +99,28 @@ def build(node: dict, mw: float, mh: float, stroke: str):
         return _icon(arg, mw, mh, stroke)
     if provider == "plot":
         return _plot(node.get("plot") or {}, mw, mh)
+    if provider == "circuit":
+        return _from_png(
+            domain_visuals.render_circuit(node.get("circuit") or {}), mw, mh,
+            "a 'circuit' node has no 'circuit' spec"
+            if not node.get("circuit") else "")
+    if provider == "mol":
+        return _from_png(domain_visuals.render_mol(arg), mw, mh, "")
     return None
+
+
+def _from_png(path, mw: float, mh: float, complaint: str):
+    if path is None:
+        if complaint:
+            print(f"[visuals] {complaint}")
+        return None
+    try:
+        from manim import ImageMobject
+        mob = ImageMobject(str(path))
+    except Exception as exc:
+        print(f"[visuals] {path.name} did not load ({exc})")
+        return None
+    return _fit(mob, mw, mh)
 
 
 def _icon(name: str, mw: float, mh: float, stroke: str):

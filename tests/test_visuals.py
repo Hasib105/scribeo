@@ -172,3 +172,82 @@ def test_a_plot_renders_a_real_file():
     out = plots.render_plot({"kind": "function", "expr": "7 + 5*tanh((x-25)/2.2)",
                              "domain": [0, 50], "xlabel": "mL", "ylabel": "pH"})
     assert out is not None and out.is_file() and out.stat().st_size > 1000
+
+
+# ---------------------------------------------------------------------------
+# Domain generators — circuit and mol
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(("shape", "expect"), [
+    ("circuit", ("circuit", "")),
+    ("mol:c1ccccc1", ("mol", "c1ccccc1")),
+    ("mol:CC(=O)Oc1ccccc1C(=O)O", ("mol", "CC(=O)Oc1ccccc1C(=O)O")),
+    ("mol:", ("", "mol:")),
+])
+def test_split_recognises_the_domain_generators(shape, expect):
+    assert visuals.split(shape) == expect
+
+
+def test_a_smiles_string_keeps_its_case():
+    """`c1ccccc1` is aromatic benzene; `C1CCCCC1` is cyclohexane. Lowercasing a
+    shape name is right for every drawn primitive and wrong for a molecule."""
+    assert visuals.split("mol:C1CCCCC1")[1] == "C1CCCCC1"
+    assert dl.normalize_shape("mol:CC(=O)O") == "mol:CC(=O)O"
+
+
+def test_circuit_and_mol_get_panel_sized_boxes():
+    for shape in ("circuit", "mol:CCO"):
+        assert dl.auto_size([], shape) == (dl.PLOT_W, dl.PLOT_H)
+
+
+def test_version_key_covers_the_domain_generators(monkeypatch):
+    import domain_visuals
+    before = visuals.version_key()
+    monkeypatch.setattr(domain_visuals, "DOMAIN_VERSION", 99)
+    assert visuals.version_key() != before
+
+
+@pytest.mark.parametrize("smiles", ["c1ccccc1", "CCO", "CC(=O)Oc1ccccc1C(=O)O"])
+def test_real_smiles_parse(smiles):
+    import domain_visuals
+    pytest.importorskip("rdkit")
+    assert domain_visuals.parse_smiles(smiles) is not None
+
+
+@pytest.mark.parametrize("bad", ["not-a-molecule", "C(((", "", "   "])
+def test_a_bad_smiles_is_rejected_rather_than_drawn(bad):
+    import domain_visuals
+    pytest.importorskip("rdkit")
+    assert domain_visuals.parse_smiles(bad) is None
+    assert domain_visuals.render_mol(bad) is None
+
+
+def test_an_unknown_circuit_part_is_refused_not_guessed():
+    """The part map is explicit rather than `getattr(elm, name.title())`, which
+    would accept any attribute of the module — the same 'prompt advertises
+    fiction' failure catalog.py exists to prevent."""
+    import domain_visuals
+    pytest.importorskip("schemdraw")
+    assert domain_visuals.render_circuit({"parts": [{"type": "flux-capacitor"}]}) is None
+    assert domain_visuals.render_circuit({"parts": []}) is None
+    assert domain_visuals.render_circuit({}) is None
+
+
+def test_a_circuit_renders_a_real_file():
+    import domain_visuals
+    pytest.importorskip("schemdraw")
+    out = domain_visuals.render_circuit({"parts": [
+        {"type": "battery", "label": "9V"}, {"type": "resistor", "label": "1k"}],
+        "loop": True})
+    assert out is not None and out.is_file() and out.stat().st_size > 1000
+
+
+def test_every_advertised_circuit_part_is_a_real_schemdraw_element():
+    """The prompt lists these names. One that isn't a real element would be
+    advertised fiction — and would only fail at render time."""
+    import domain_visuals
+    pytest.importorskip("schemdraw")
+    import schemdraw.elements as elm
+    missing = [name for name, cls in domain_visuals.CIRCUIT_PARTS.items()
+               if not hasattr(elm, cls)]
+    assert not missing, f"advertised parts with no schemdraw element: {missing}"

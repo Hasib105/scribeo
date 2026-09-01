@@ -282,9 +282,38 @@ more than one line. Expressions are checked against a whitelist — `x`,
 `pi`/`e`/`tau` — and anything else is `E-PLOT-EXPR` at validation time rather
 than a blank panel in a finished video.
 
-A `plot` node alone in a diagram fills the frame, which is how to get a
-full-screen chart. Fetched glyphs are cached under `.cache/visuals/`; the
-common STEM ones are vendored in `icons/diagram/`, so
+**`circuit`** — a real schematic, *with the wiring*, from a parts list. An icon
+set has a resistor glyph; it has no resistor in series with a capacitor.
+
+```json
+{"id": "c", "shape": "circuit", "label": "",
+ "circuit": {"parts": [{"type": "battery", "label": "9V"},
+                       {"type": "resistor", "label": "1k"},
+                       {"type": "led", "label": "D1"}],
+             "loop": true}}
+```
+
+A **series chain** only — `loop: true` closes it back to the start. Part names
+are validated (`E-CIRCUIT-PART`) against the real element list.
+
+**`mol:<SMILES>`** — a structural formula for *any* molecule, from a string.
+`mol:c1ccccc1` is benzene, `mol:CCO` is ethanol,
+`mol:CC(=O)Oc1ccccc1C(=O)O` is aspirin. This is why a generator beats a catalog:
+no enumerated list of names reaches every molecule. The SMILES is parsed at
+validation time, so a typo is `E-SMILES` rather than a blank panel.
+
+`circuit` and `mol` need the optional extra:
+
+```bash
+uv sync --extra stem     # schemdraw + rdkit
+```
+
+Without it those nodes render as their plain shape and the validator warns
+(`W-STEM-EXTRA`) instead of failing.
+
+A `plot`, `circuit` or `mol` node alone in a diagram fills the frame, which is
+how to get a full-screen chart or schematic. Fetched glyphs are cached under
+`.cache/visuals/`; the common STEM ones are vendored in `icons/diagram/`, so
 `SYNC_VIDEO_ICON_FETCH=0` and an offline machine still render.
 
 ---

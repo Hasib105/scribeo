@@ -356,6 +356,53 @@ def _check_provider_node(i, node, shape, err, warn) -> None:
                  "set domain: [lo, hi] to the range that shows the behaviour")
         return
 
+    if raw == "circuit":
+        spec = node.get("circuit")
+        if not isinstance(spec, dict) or not spec.get("parts"):
+            err("E-CIRCUIT-SPEC", i, "diagram.nodes[].circuit",
+                "a 'circuit' node has no 'circuit' spec with parts.",
+                'add circuit: {"parts": [{"type": "battery", "label": "9V"}]}')
+            return
+        try:
+            import domain_visuals
+        except ImportError:
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "'circuit' needs the optional 'stem' extra; this node will "
+                 "render as its plain shape.", "uv sync --extra stem")
+            return
+        for part in spec["parts"]:
+            if not isinstance(part, dict):
+                continue
+            kind = str(part.get("type") or "").lower()
+            if kind not in domain_visuals.CIRCUIT_PARTS:
+                err("E-CIRCUIT-PART", i, "diagram.nodes[].circuit.parts[].type",
+                    f"unknown circuit part {kind!r}.",
+                    f"use one of: {', '.join(sorted(domain_visuals.CIRCUIT_PARTS))}")
+        return
+
+    if raw.startswith("mol:"):
+        # A SMILES string is fully checkable offline, which makes it the only
+        # provider argument besides a plot expression that can be a hard error
+        # rather than a surprise in a finished video.
+        smiles = str(shape).strip()[4:].strip()
+        try:
+            import domain_visuals
+        except ImportError:
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "'mol:' needs the optional 'stem' extra; this node will render "
+                 "as its plain shape.", "uv sync --extra stem")
+            return
+        if not domain_visuals.available("mol"):
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "rdkit is not installed, so this molecule will render as its "
+                 "plain shape.", "uv sync --extra stem")
+        elif domain_visuals.parse_smiles(smiles) is None:
+            err("E-SMILES", i, "diagram.nodes[].shape",
+                f"{smiles!r} is not a valid SMILES string.",
+                "e.g. c1ccccc1 (benzene), CCO (ethanol), "
+                "CC(=O)Oc1ccccc1C(=O)O (aspirin)")
+        return
+
     # icon:<something>
     import icon_pack
     query = raw.split(":", 1)[1].strip()

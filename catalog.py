@@ -312,9 +312,10 @@ def layout_prompt_block() -> str:
 #: can never be finished — covering chemistry, biology, electronics and
 #: astronomy by hand is a few hundred more drawn shapes — so a namespace lets an
 #: author name something the table has never heard of. See `visuals.py`.
-PROVIDER_PREFIXES: tuple[str, ...] = ("icon",)
-#: Namespaces that are a bare word rather than a `prefix:value`.
-PROVIDER_WORDS: tuple[str, ...] = ("plot",)
+PROVIDER_PREFIXES: tuple[str, ...] = ("icon", "mol")
+#: Namespaces that are a bare word rather than a `prefix:value`, because their
+#: argument is a dict that cannot fit in a shape string.
+PROVIDER_WORDS: tuple[str, ...] = ("plot", "circuit")
 
 
 def is_provider_shape(shape) -> bool:
@@ -342,10 +343,28 @@ def provider_prompt_block() -> str:
         "                  exact glyph as icon:<set>:<name> only if you know it.",
         '  plot            a chart. Put the spec in the node\'s "plot" field:',
         "                  " + _PLOT_HINT,
+        "  circuit         a schematic. Spec in the node's \"circuit\" field:",
+        '                  {"parts": [{"type":"battery","label":"9V"},',
+        '                   {"type":"resistor","label":"1k"}], "loop": true}',
+        "                  A SERIES chain only. Parts: " + _CIRCUIT_PART_NAMES,
+        "  mol:<SMILES>    a structural formula. mol:c1ccccc1 is benzene,",
+        "                  mol:CCO is ethanol. Any molecule, from a string.",
         "Use plot — never an icon — for anything with axes: a distribution, a",
         "titration curve, decay, a growth curve. No icon set contains those.",
+        "Use circuit for a wired schematic and mol for a molecule: an icon set",
+        "has a resistor GLYPH but no resistor in series with a capacitor.",
     ])
 
+
+def _circuit_part_names() -> str:
+    try:
+        import domain_visuals
+        return ", ".join(sorted(domain_visuals.CIRCUIT_PARTS))
+    except Exception:  # the optional `stem` extra isn't installed
+        return "(install the 'stem' extra)"
+
+
+_CIRCUIT_PART_NAMES = _circuit_part_names()
 
 _PLOT_HINT = (
     '{"kind":"function|line|scatter|bar", "expr":"7 + 5*tanh((x-25)/2.2)", '

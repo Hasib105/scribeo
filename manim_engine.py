@@ -541,7 +541,15 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     supplied = visuals.build(
                         dict(n, shape=shape), mw, mh * (1.0 - room) * 0.96, stroke)
                     if supplied is not None:
-                        group = VGroup() if label else None
+                        # Group, not VGroup, when the provider handed back an
+                        # ImageMobject: VGroup only accepts VMobjects, so a
+                        # LABELLED plot/circuit/mol node raised. An unlabelled
+                        # one did not, which is why the first plot rendered fine
+                        # and the first molecule with a caption did not.
+                        from manim import Group
+                        container = (VGroup if isinstance(supplied, VMobject)
+                                     else Group)
+                        group = container() if label else None
                         supplied.move_to([center[0], center[1] + mh * room / 2, 0])
                         steps.append(("fade", supplied, 20.0))
                         if label and group is not None:

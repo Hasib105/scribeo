@@ -124,10 +124,15 @@ def normalize_shape(shape) -> str:
     `use_case`), but NOT for a provider-backed shape: `icon:flask-outline` is a
     real Iconify name and `icon:flask_outline` is not.
     """
-    raw = str(shape or "box").strip().lower()
-    if raw == "plot" or raw.startswith("icon:"):
-        return raw
-    return raw.replace("-", "_")
+    raw = str(shape or "box").strip()
+    lowered = raw.lower()
+    # A SMILES string is case-significant: `c1ccccc1` (aromatic benzene) is not
+    # `C1CCCCC1` (cyclohexane), so `mol:` keeps the argument exactly as written.
+    if lowered.startswith("mol:"):
+        return "mol:" + raw[4:].strip()
+    if lowered in ("plot", "circuit") or lowered.startswith("icon:"):
+        return lowered
+    return lowered.replace("-", "_")
 
 
 def box_of(node: dict) -> Box:
@@ -203,7 +208,7 @@ PLOT_W, PLOT_H = 620, 440
 def provider_size(shape: str) -> tuple[float, float] | None:
     """Footprint for a provider-backed shape, or None if it isn't one."""
     raw = str(shape or "").strip().lower()
-    if raw == "plot":
+    if raw in ("plot", "circuit") or raw.startswith("mol:"):
         return float(PLOT_W), float(PLOT_H)
     if raw.startswith("icon:"):
         return float(ICON_W), float(ICON_H)

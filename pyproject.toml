@@ -27,6 +27,15 @@ dependencies = [
 # gen_script.py — LLM script generation.
 llm = ["groq>=1.5"]
 
+# Domain visual generators for `circuit:` and `mol:` diagram nodes (see
+# visuals.py). Optional because they only matter for electronics and chemistry
+# topics, and rdkit is a ~24 MB wheel; a node whose generator is missing falls
+# back to its drawn shape, exactly as a missing icon does.
+stem = [
+    "schemdraw>=0.23",
+    "rdkit>=2024.3",
+]
+
 # Alternative hosted TTS voices (Deepgram, Gemini). Keys go in .env.
 tts-cloud = [
     "deepgram-sdk>=7.0",
