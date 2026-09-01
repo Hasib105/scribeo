@@ -2056,10 +2056,33 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     b = box_at(p)
                     return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
 
-                # Annotations use left-edge anchoring historically — the given
-                # x/y is the anchor's left edge, not the badge's center.
-                anchor = _to_manim(float(ann.get("x", 100)), float(ann.get("y", 100)))
-                pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
+                # `near` anchors the callout to a NODE, which is what an
+                # annotation is almost always about. Nodes stopped needing
+                # coordinates when the layout engine landed, so requiring them
+                # here left one field in the diagram still demanding pixels —
+                # and a pixel guessed against a layout the author cannot see.
+                near = str(ann.get("near") or "")
+                if near and near in route_boxes:
+                    nb = route_boxes[near]
+                    side = str(ann.get("side") or "above").lower()
+                    gap = badge.height / 2 + ann_margin * 2
+                    if side in ("below", "under", "bottom"):
+                        anchor_px = (nb.cx, nb.y1)
+                        pos = _to_manim(*anchor_px) - np.array([0.0, gap, 0.0])
+                    elif side in ("left",):
+                        pos = _to_manim(nb.x, nb.cy) - np.array(
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                    elif side in ("right",):
+                        pos = _to_manim(nb.x1, nb.cy) + np.array(
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                    else:  # above
+                        pos = _to_manim(nb.cx, nb.y) + np.array([0.0, gap, 0.0])
+                else:
+                    # Historic form: an explicit x/y, anchored at the badge's
+                    # LEFT edge rather than its center. Still honoured exactly.
+                    anchor = _to_manim(float(ann.get("x", 100)),
+                                       float(ann.get("y", 100)))
+                    pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
 
                 if not clear_of_obstacles(pos):
                     half_h = badge.height / 2 + ann_margin

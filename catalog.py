@@ -49,6 +49,14 @@ _SYS = ("system_design",)
 _ML = ("ml",)
 _MATH = ("math",)
 _SEC = ("security",)
+#: Natural-science tags. Deliberately sparse: the drawn shapes that genuinely
+#: serve these subjects are tagged here, and everything else comes from the
+#: `icon:`/`plot` providers rather than from pretending this table covers them.
+_CHEM = ("chemistry",)
+_BIO = ("biology",)
+_ELEC = ("electronics",)
+_ASTRO = ("astronomy",)
+_PHYS = ("physics",)
 
 SHAPES: tuple[ShapeSpec, ...] = (
     # ---- Icon shapes (manim_icons.build_icon — neon system-design glyphs) ----
@@ -80,25 +88,25 @@ SHAPES: tuple[ShapeSpec, ...] = (
               _SYS + _DS, supports=("fields", "card_width", "title", "label")),
 
     # ---- Basic geometry ----
-    ShapeSpec("circle", category="geometry", use_for="A plain circle outline.", topics=_MATH + _ALGO),
+    ShapeSpec("circle", category="geometry", use_for="A plain circle outline — also a particle, a body, a cell.", topics=_MATH + _ALGO + _CHEM + _BIO + _ASTRO),
     ShapeSpec("diamond", category="geometry", use_for="A rotated square — generic decision/branch marker.", topics=_ALGO),
     ShapeSpec("cloud", category="geometry", use_for="A cloud made of overlapping circles — 'the internet' or external service.", topics=_SYS + _NET),
     ShapeSpec("hexagon", category="geometry", use_for="6-sided polygon — generic concept node.", topics=_MATH),
-    ShapeSpec("triangle", category="geometry", use_for="3-sided polygon — generic concept node.", topics=_MATH),
+    ShapeSpec("triangle", category="geometry", use_for="3-sided polygon — generic concept node, a ramp, a prism.", topics=_MATH + _PHYS),
     ShapeSpec("star", category="geometry", use_for="5-pointed star — highlight / featured item.", topics=()),
     ShapeSpec("pentagon", category="geometry", use_for="5-sided polygon — generic concept node.", topics=_MATH),
     ShapeSpec("octagon", category="geometry", use_for="8-sided polygon — also the stand-in for heptagon/decagon.", topics=_MATH),
-    ShapeSpec("cylinder", category="geometry", use_for="3D cylinder — physical storage / a tank in a physics diagram.", topics=_MATH),
-    ShapeSpec("arrow", ("arrow_right",), "geometry", "Horizontal arrow — flow / direction.", _ALGO + _SYS),
-    ShapeSpec("arrow_up", category="geometry", use_for="Vertical arrow pointing up.", topics=_ALGO),
-    ShapeSpec("arrow_down", category="geometry", use_for="Vertical arrow pointing down.", topics=_ALGO),
+    ShapeSpec("cylinder", category="geometry", use_for="3D cylinder — physical storage, a tank, a gas column.", topics=_MATH + _PHYS + _CHEM),
+    ShapeSpec("arrow", ("arrow_right",), "geometry", "Horizontal arrow — flow, direction, a force vector.", _ALGO + _SYS + _PHYS),
+    ShapeSpec("arrow_up", category="geometry", use_for="Vertical arrow pointing up — lift, normal force.", topics=_ALGO + _PHYS),
+    ShapeSpec("arrow_down", category="geometry", use_for="Vertical arrow pointing down — weight, gravity.", topics=_ALGO + _PHYS),
     ShapeSpec("capsule", ("stadium",), "geometry", "Rounded-end rectangle — pill-shaped label.", ()),
     ShapeSpec("parallelogram", category="geometry", use_for="Slanted rectangle — flowchart input/output (legacy; prefer 'data').", topics=_ALGO),
     ShapeSpec("trapezoid", category="geometry", use_for="Tapered rectangle — generic concept node.", topics=()),
     ShapeSpec("cross", category="geometry", use_for="Plus sign.", topics=()),
     ShapeSpec("ring", category="geometry", use_for="Circle with a hole — a ring/loop/donut shape (also covers 'donut').", topics=_DS),
     ShapeSpec("blob", category="geometry", use_for="Organic random shape (also the stand-in for 'heart').", topics=()),
-    ShapeSpec("wave", category="geometry", use_for="Sine wave line — a signal or oscillation.", topics=("physics",)),
+    ShapeSpec("wave", category="geometry", use_for="Sine wave line — a signal, an oscillation, a waveform.", topics=_PHYS + _ELEC),
     ShapeSpec("xbar", category="geometry",
               use_for="A crossed-out bar — 'this path is blocked / removed / not allowed'.",
               topics=_ALGO + _SYS),

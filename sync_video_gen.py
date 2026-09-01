@@ -1969,96 +1969,6 @@ def sync_clip_to_audio(video_clip, audio_clip):
     return video.with_duration(target).with_fps(FPS).with_audio(audio)
 
 
-def _generate_clip_worker(args):
-    """Worker function for parallel clip generation.
-
-    This function runs in a separate process to generate video clips
-    without blocking the main process.
-    """
-    (step_data, files_state, active_file, terminal_lines, completed_cells,
-     active_cell_code, audio_path, states, step_index,
-     prev_full_output, exec_n) = args
-
-    step = step_data
-    action = step.get("action", "type")
-
-    try:
-        audio = AudioFileClip(audio_path)
-
-        focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
-
-        if action in VIEW_ACTIONS:
-            if action == "diagram":
-                diagram = step.get("diagram") or {}
-                dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
-                clip = make_diagram_clip(diagram, audio, step.get("reveal", "progressive"), title=dtitle)
-            elif action == "math":
-                math_spec = step.get("math") or {}
-                mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
-                clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
-            elif action == "whiteboard":
-                clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
-            elif action == "listing":
-                listing = step.get("listing") or {}
-                clip = make_manim_view_clip("listing", listing, audio, title="Code")
-            else:  # slide
-                slide = step.get("slide") or {}
-                stitle = slide.get("title") or ""
-                clip = make_manim_view_clip("slide", slide, audio, title=stitle)
-        else:
-            target = step.get("file") or active_file
-            add_code = step.get("add", "")
-            cmd = step.get("cmd", "").strip()
-            output = step.get("output", "")
-
-            if action == "open":
-                if target not in files_state:
-                    files_state[target] = ""
-                clip = make_hold_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                )
-            elif action == "create":
-                if target not in files_state:
-                    files_state[target] = ""
-                if add_code:
-                    cell_add = _notebook_cell_add(add_code, active_cell_code)
-                    clip = make_type_clip(
-                        step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code,
-                    )
-                else:
-                    clip = make_hold_clip(
-                        step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code,
-                    )
-            elif action == "run":
-                cell_output, _ = _resolve_run_output(prev_full_output, output or "", output or "")
-                if not active_cell_code.strip():
-                    active_cell_code = files_state.get(target, "")
-                clip = make_run_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, cmd, cell_output, audio,
-                    focus=focus,
-                    completed_cells=completed_cells,
-                    active_code=active_cell_code,
-                    exec_n=exec_n,
-                )
-            else:  # type
-                if target not in files_state:
-                    files_state[target] = ""
-                cell_add = _notebook_cell_add(add_code, active_cell_code)
-                clip = make_type_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                )
-
-        return sync_clip_to_audio(clip, audio)
-
-    except Exception as e:
-        print(f"Error generating clip for step {step_index}: {e}", file=sys.stderr)
-        return None
-
-
 def _load_manim_clip_exact(out_mp4, dur):
     """Load a rendered Manim mp4 and trim/pad it to exactly `dur` seconds so
     concatenation stays frame-accurate regardless of Manim's own rounding."""
@@ -2860,7 +2770,6 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 # ============================================================================
 
 def main():
-    import sys
     # Paths: everything lives under projects/<slug>/ — see paths.py. Naming the
     # script is enough; its video and assets directory are derived from it.
     script_arg = os.environ.get("SYNC_VIDEO_SCRIPT")

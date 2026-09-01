@@ -83,19 +83,46 @@ def detect_intent(topic: str) -> str:
 
 
 def detect_domain(topic: str) -> str:
-    """system_design | physics | math | programming | ml | cs_theory | general"""
+    """One of the keys of DOMAIN_GUIDES.
+
+    The natural sciences are named separately from `physics` because they need
+    different VISUALS, not just different words: chemistry and biology are icon
+    subjects, electronics is a component subject, statistics is a plot subject.
+    Falling through to `general` handed them the unfiltered CS shape list and no
+    hint that the `icon:`/`plot` escape hatches existed at all.
+    """
     t = topic.lower()
     if re.search(r"system\s*design|microservice|load\s*balanc|cdn|kafka|redis|postgres|"
                  r"architecture|distributed|rate\s*limit|message\s*queue|api\s*gateway", t):
         return "system_design"
+    # Trailing `\w*`, not a closing `\b`: a subject is named in the plural at
+    # least as often as the singular, and `\b(resistor)\b` misses "resistors"
+    # while `\b(molecul)\b` misses both "molecules" and "molecular".
+    if re.search(r"\b(chemistry|chemical\w*|molecul\w*|reaction\w*|acid\w*|"
+                 r"titration\w*|periodic\s*table|stoichiometry|catalyst\w*|"
+                 r"solvent\w*|isotope\w*|covalent|ionic\s*bond)\b", t):
+        return "chemistry"
+    if re.search(r"\b(biolog\w*|cell\w*|dna|rna|gene\w*|protein\w*|enzyme\w*|"
+                 r"neuron\w*|mitochondri\w*|photosynthesis|evolution|virus\w*|"
+                 r"bacteri\w*|immun\w*|metabolis\w*|organism\w*|replicat\w*)\b", t):
+        return "biology"
+    if re.search(r"\b(circuit\w*|resistor\w*|capacitor\w*|inductor\w*|"
+                 r"transistor\w*|diode\w*|ohm\w*|voltage\w*|kirchhoff|"
+                 r"breadboard\w*|electronic\w*)\b", t):
+        return "electronics"
+    if re.search(r"\b(astronom\w*|astrophysic\w*|planet\w*|orbit\w*|galax\w*|"
+                 r"stellar|star\w*|telescope\w*|cosmolog\w*|black\s*hole\w*|"
+                 r"solar\s*system|nebula\w*)\b", t):
+        return "astronomy"
     if re.search(r"\bphysics|newton|force|velocity|acceleration|momentum?|energy|"
-                 r"circuit|ohm|voltage|current|wave|optics|thermodynamics\b", t):
+                 r"wave|optics|thermodynamics|relativity|quantum\b", t):
         return "physics"
     if re.search(r"\b(data\s*structure|algorithm|binary\s*tree|linked\s*list|hash\s*table|"
                  r"graph|automat|grammar|complexity|big\s*o|recursion|sort|search)\b", t):
         return "cs_theory"
     if re.search(r"\bmath|calculus|algebra|derivative|integral|matrix|vector|"
-                 r"probability|statistics|geometry|trigonometry|linear\s*algebra\b", t):
+                 r"probability|statistic|distribution|variance|geometry|"
+                 r"trigonometry|linear\s*algebra\b", t):
         return "math"
     if re.search(r"\b(neural|gradient|backprop|regression|ml|machine\s*learning|"
                  r"deep\s*learning|perceptron|transformer)\b", t):
@@ -108,7 +135,11 @@ def detect_domain(topic: str) -> str:
 # catalog.py topic tags to pull the shape reference from for each domain.
 _DOMAIN_TOPICS = {
     "system_design": ("system_design",),
-    "physics": ("math",),
+    "physics": ("physics", "math"),
+    "chemistry": ("chemistry",),
+    "biology": ("biology",),
+    "electronics": ("electronics", "physics"),
+    "astronomy": ("astronomy", "physics"),
     "cs_theory": ("cs_datastructures", "cs_algorithms"),
     "math": ("math",),
     "ml": ("ml",),
@@ -126,7 +157,36 @@ DOMAIN_GUIDES = {
     "physics": """DOMAIN = PHYSICS:
 - Start with whiteboard (intuition).
 - Use Manim diagram with arrow, triangle, circle, cylinder, process, decision for forces/processes.
-- Use math for key laws. Whiteboard for multi-step derivations.""",
+- icon:magnet, icon:thermometer, icon:speedometer, icon:scale-balance and
+  icon:lightbulb cover apparatus the shape list has no drawn shape for.
+- Use "plot" for anything with axes: a decay curve, a v-t graph, an
+  interference pattern. math for the laws, whiteboard for derivations.""",
+    "chemistry": """DOMAIN = CHEMISTRY:
+- The shape list has NO chemistry shapes; that is what icon: is for.
+  icon:beaker, icon:flask, icon:test-tube, icon:molecule, icon:atom,
+  icon:thermometer, icon:pill.
+- Use "plot" for a titration curve, a reaction rate, a solubility curve or an
+  energy profile. No icon set contains those — they are charts.
+- layout "flow" for a procedure, "cycle" for a catalytic cycle, "compare" for
+  reactants against products.""",
+    "biology": """DOMAIN = BIOLOGY:
+- The shape list has NO biology shapes; that is what icon: is for.
+  icon:dna, icon:virus, icon:bacteria, icon:cell, icon:leaf, icon:heart-pulse,
+  icon:microscope.
+- Use "plot" for a growth curve, an enzyme rate curve or a population model.
+- layout "cycle" for a metabolic or life cycle, "tree" for taxonomy or a
+  phylogeny, "flow" for a pathway.""",
+    "electronics": """DOMAIN = ELECTRONICS:
+- icon:resistor, icon:battery, icon:lightning-bolt, icon:lightbulb for parts;
+  "plot" for a waveform, an I-V curve or a frequency response.
+- The renderer draws components as glyphs, NOT a wired schematic. Keep a circuit
+  to a handful of parts joined by labelled edges and put the arithmetic in a
+  math step; do not try to describe a full schematic in one diagram.""",
+    "astronomy": """DOMAIN = ASTRONOMY:
+- icon:telescope, icon:earth, icon:weather-sunny for bodies and instruments.
+- layout "hub" for a system with one central mass, "cycle" for an orbit or a
+  stellar life cycle, "timeline" for cosmological epochs.
+- Use "plot" for a light curve, a spectrum or a Hubble diagram.""",
     "cs_theory": """DOMAIN = COMPUTER SCIENCE THEORY (data structures / algorithms):
 - slide (problem) -> diagram (the structure) -> whiteboard (the invariant/complexity)
   -> type+run (a short executable Python model of the concept, so the video shows

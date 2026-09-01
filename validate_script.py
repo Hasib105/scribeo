@@ -461,6 +461,27 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 elif nid in seen_ids:
                     err("E-NODE-ID", i, "diagram.nodes[].id", f"duplicate node id {nid!r}.")
                 seen_ids.add(nid)
+            for ann in diagram.get("annotations") or []:
+                if not isinstance(ann, dict):
+                    continue
+                near = str(ann.get("near") or "")
+                if near and near not in seen_ids:
+                    err("E-NODE-ID", i, "diagram.annotations[].near",
+                        f"annotation anchors to unknown node id {near!r}.",
+                        f"use one of: {', '.join(sorted(seen_ids)) or '(no nodes)'}")
+                elif not near and ann.get("x") is None and ann.get("y") is None:
+                    warn("W-ANNOTATION-FLOATING", i, "diagram.annotations[]",
+                         "annotation has neither 'near' nor x/y, so it lands at a "
+                         "default spot that has nothing to do with the diagram.",
+                         'set near: "<node id>" (and optionally side: '
+                         "above|below|left|right)")
+                side = str(ann.get("side") or "above").lower()
+                if near and side not in ("above", "below", "under", "bottom",
+                                         "left", "right", "top"):
+                    warn("W-ANNOTATION-SIDE", i, "diagram.annotations[].side",
+                         f"unknown side {side!r} — treated as 'above'.",
+                         "use above, below, left or right")
+
             for edge in diagram.get("edges") or []:
                 frm, to = edge.get("from") or edge.get("from_"), edge.get("to")
                 if frm not in seen_ids or to not in seen_ids:

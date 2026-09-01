@@ -7,4 +7,4 @@ This codebase uses .claude/skills/ as the single canonical source of truth for a
 - **Shape Catalog Reference**: [.claude/skills/tutorial-video/references/shapes.md](.claude/skills/tutorial-video/references/shapes.md)
 - **Validator Codes**: [.claude/skills/tutorial-video/references/validator-codes.md](.claude/skills/tutorial-video/references/validator-codes.md)
 
-All agents (Claude Code, Antigravity, Gemini) inherit and follow these shared specifications.
+All agents (Claude Code, Codex, Antigravity, Opencode) inherit and follow these shared specifications.

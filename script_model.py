@@ -73,8 +73,14 @@ class DiagramEdge(BaseModel):
 class Annotation(BaseModel):
     text: str = ""
     label: str = ""
-    x: float = 100
-    y: float = 100
+    #: Anchor this callout to a node id — `near` is what an author almost always
+    #: means, and it needs no coordinates. `side` is above|below|left|right.
+    near: str = ""
+    side: str = "above"
+    #: Historic explicit placement. Still honoured, but a diagram whose nodes are
+    #: laid out by the engine cannot know where to put these.
+    x: float | None = None
+    y: float | None = None
     size: int = 22
     color: str = ""
 
