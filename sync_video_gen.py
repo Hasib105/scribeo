@@ -1976,15 +1976,13 @@ def _generate_clip_worker(args):
     without blocking the main process.
     """
     (step_data, files_state, active_file, terminal_lines, completed_cells,
-     active_cell_code, voice, assets_dir, states, step_index,
+     active_cell_code, audio_path, states, step_index,
      prev_full_output, exec_n) = args
 
     step = step_data
     action = step.get("action", "type")
 
     try:
-        # Load audio for this step
-        audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
         audio = AudioFileClip(audio_path)
 
         focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
@@ -2179,6 +2177,49 @@ def voice_ext(voice, language=None) -> str:
     """
     plan = speech.plan_voice(str(voice), language)
     return ".wav" if plan.provider in ("groq", "gemini") else ".mp3"
+
+
+def audio_path_for(assets_dir, index, voice, language=None) -> str:
+    """The one place a step's narration filename is spelled.
+
+    It used to be spelled in four: the prefetch and the duration probe passed
+    `language` to `voice_ext`, the muxer and the clip worker did not. For a
+    legacy script (`"voice": "bangla"`, `"language": "bn"`) those disagree —
+    `plan_voice` reads a bare language name as a *provider* request only when
+    no language field is present, so dropping the argument re-routed edge ->
+    gemini and turned `.mp3` into `.wav`. The muxer then opened a `step_NNN.wav`
+    this render never wrote and narrated the video with whatever an earlier
+    render had left in the assets directory. Callers now derive the path here,
+    once, and carry it — see `prefetch_all_voices`, whose return value is what
+    the muxer actually reads.
+    """
+    return os.path.join(assets_dir, f"step_{index:03d}{voice_ext(voice, language)}")
+
+
+def purge_stale_audio(assets_dir, keep) -> int:
+    """Delete `step_*` clips in `assets_dir` that this render did not write.
+
+    An assets directory is per script, but it is not per *render*: change a
+    script's voice, language or step count and the previous render's clips stay
+    behind under names the new one never touches. They are pure liability —
+    nothing reuses a narration clip, every render regenerates every step — so
+    the only thing they can do is get muxed in by mistake. Returns how many were
+    removed.
+    """
+    keep = {os.path.normcase(os.path.abspath(p)) for p in keep}
+    removed = 0
+    for name in os.listdir(assets_dir):
+        if not name.startswith("step_") or not name.endswith((".mp3", ".wav")):
+            continue
+        path = os.path.join(assets_dir, name)
+        if os.path.normcase(os.path.abspath(path)) in keep:
+            continue
+        try:
+            os.remove(path)
+            removed += 1
+        except OSError:
+            pass  # locked by a player or another render; it stays unreferenced
+    return removed
 
 
 async def _edge_voice(text, edge_voice, out_path):
@@ -2464,7 +2505,7 @@ async def prefetch_all_voices(steps, voice, assets_dir="assets", language=None):
     sem = asyncio.Semaphore(8)  # cap concurrent Edge TTS connections
 
     async def one(i, step):
-        path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice, language)}")
+        path = audio_path_for(assets_dir, i, voice, language)
         say = (step.get("say") or "").strip() or " "
         dur = float(step.get("duration", 0))
         if dur <= 0:
@@ -2803,12 +2844,23 @@ def main():
 
     # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
     print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
-    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir, language=language))
+    # The prefetch's return value — not a second guess at the same filenames —
+    # is what every later stage reads. See `audio_path_for`.
+    audio_paths = asyncio.run(
+        prefetch_all_voices(steps, voice, assets_dir=assets_dir, language=language)
+    )
+    missing = [p for p in audio_paths if not os.path.exists(p)]
+    if missing:
+        raise SystemExit(
+            f"TTS produced no file for {len(missing)} step(s), first: {missing[0]}"
+        )
+    stale = purge_stale_audio(assets_dir, audio_paths)
+    if stale:
+        print(f"Removed {stale} stale narration clip(s) from a previous render.")
     durations = []
-    for i in range(len(steps)):
-        p = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice, language)}")
+    for path in audio_paths:
         try:
-            durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
+            durations.append(snap_duration(AudioFileClip(path).duration or 0.5))
         except Exception:
             durations.append(None)
     prefetch_all_views(steps, durations=durations)
@@ -2850,7 +2902,7 @@ def main():
 
         clip_tasks.append((
             step, dict(files), active_file, list(terminal_lines),
-            list(completed_cells), active_cell_code, voice, assets_dir, states, i,
+            list(completed_cells), active_cell_code, audio_paths[i], states, i,
             prev_full_output, next_exec,
         ))
         
@@ -2896,16 +2948,18 @@ def main():
     video_clips = []
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
-         active_cell_code, voice, assets_dir, states, step_index,
+         active_cell_code, audio_path, states, step_index,
          prev_full_output, exec_n) = task
         action = step.get("action", "type")
-        
+
         print(f"Processing step {i + 1}/{len(clip_tasks)} [{action}]")
-        
+
+        # Deliberately outside the try below: that handler logs and moves on, so
+        # a narration clip that failed to load would silently drop the step from
+        # the video instead of stopping the render.
+        audio = AudioFileClip(audio_path)
+
         try:
-            audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
-            audio = AudioFileClip(audio_path)
-            
             focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
             
             if action in VIEW_ACTIONS:

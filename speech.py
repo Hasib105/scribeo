@@ -188,7 +188,15 @@ class VoicePlan:
 
     @property
     def spec(self) -> str:
-        """Round-trips to the `provider:voice` form scripts are written in."""
+        """Round-trips to the `provider:voice` form scripts are written in.
+
+        Silence is spelled `"none"`, not `"silent:"`: `main` plans once and
+        passes this string on, and a downstream `plan_voice("silent:")` reads it
+        as an *edge voice named "silent:"* — which loses the silence and then
+        fails the render on a voice edge_tts has never heard of.
+        """
+        if self.provider == "silent":
+            return "none"
         return self.voice if self.provider == "edge" else f"{self.provider}:{self.voice}"
 
     @property
