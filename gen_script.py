@@ -160,6 +160,7 @@ def build_prompt(topic: str, intent: str, domain: str) -> str:
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
     shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
     layout_reference = catalog.layout_prompt_block()
+    provider_reference = catalog.provider_prompt_block()
 
     if intent == "theory":
         structure = """STRUCTURE (THEORY / EXPLAIN -- NO CODE unless essential):
@@ -247,12 +248,15 @@ Return ONLY a JSON object:
 
 {layout_reference}
 
+{provider_reference}
+
 ACTION RULES:
 - "diagram" -> FIRST decide what kind of picture the idea needs, then set
   "layout" to it (see DIAGRAM LAYOUTS below) and describe the content:
   nodes[] with id/shape/label, edges[] with from/to/label. Never emit x, y, w or
-  h -- the renderer places and sizes everything. Use ONLY shape names from the
-  reference above; never invent one.
+  h -- the renderer places and sizes everything. Use a shape name from the
+  reference above, or an icon:<concept> / plot escape hatch (see BEYOND THE
+  SHAPE LIST). Never invent a bare shape name.
   Pick the layout from the IDEA, not from habit: a pipeline is "flow", a
   hierarchy is "tree", a loop is "cycle", two options are "compare" (with
   node.side), a stack of levels is "layers". Reaching for the same layout in

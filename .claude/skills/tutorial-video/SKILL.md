@@ -194,7 +194,7 @@ Duplicates are dropped, so a repeated key cannot fake rotation headroom.
 | `open` | Switch the active editor tab to another file | `file`, `say` |
 | `run` | Execute code in the terminal and display output | `file`, `cmd`, `output`, `say` |
 | `slide` | Title slide, chapter card, roadmap, recap | `slide: { title, subtitle, bullets, highlight, centered, style }` |
-| `diagram` | Neon architecture / system design diagram | `diagram: { layout, title, nodes, edges, annotations }` |
+| `diagram` | Neon architecture / system design diagram | `diagram: { layout, title, nodes, edges, annotations }`; a node may use `shape: "icon:<concept>"` or `shape: "plot"` |
 | `whiteboard`| Progressive bullet/numbered point-by-point reveal | `whiteboard: { lines }` |
 | `math` | LaTeX mathematical equation (matplotlib mathtext) | `math: { formula, parts, caption }` |
 | `listing` | Visual code listing outside editor | `listing: { lines, language }` |
@@ -240,6 +240,52 @@ and `"from" == "to"` draws a self-loop (a retry, a recursive call).
 Explicit `x`/`y` still works and is still honoured exactly, for the rare
 diagram that genuinely needs hand placement — but pinning every node makes the
 validator warn (`W-DIAGRAM-PINNED`), because it turns the layout engine off.
+
+### Beyond the shape list
+
+The 120-shape catalog covers CS well and STEM barely — it has two physics
+shapes and none for chemistry, biology, electronics or astronomy. Two escape
+hatches cover the rest, and they are not interchangeable:
+
+**`icon:<concept>`** — any of ~338,000 Iconify glyphs, resolved by *concept*, so
+write the plain English idea and let the pipeline find the glyph:
+
+```json
+{"id": "b", "shape": "icon:beaker",   "label": "Analyte"}
+{"id": "r", "shape": "icon:resistor", "label": "10 kΩ"}
+{"id": "d", "shape": "icon:dna",      "label": "Genome"}
+```
+
+Pin an exact glyph as `icon:<set>:<name>` (e.g. `icon:mdi:flask-outline`) only
+if you already know it. A concept with no glyph anywhere falls back to the
+node's plain shape and the renderer says so; the validator warns
+(`W-ICON-UNKNOWN`) once it has learned that a name is dead.
+
+**`plot`** — a chart, with the spec in the node's `plot` field. Reach for this,
+never an icon, for **anything with axes**: a distribution, a titration curve,
+decay, a growth curve. No icon set contains those — searching all 338,000
+glyphs for "titration" returns zero, because a titration curve is a plot.
+
+```json
+{"action": "diagram", "say": "...",
+ "diagram": {"layout": "auto", "title": "TITRATION CURVE",
+   "nodes": [{"id": "c", "shape": "plot", "label": "", "plot": {
+     "kind": "function", "expr": "7 + 5*tanh((x - 25)/2.2)",
+     "domain": [0, 50], "xlabel": "titrant added (mL)", "ylabel": "pH",
+     "grid": true}}]}}
+```
+
+`kind` is `function` | `line` | `scatter` | `bar`. A `function` takes `expr` in
+terms of `x`; the others take `x` and `y` arrays. Use `series: [{…}, {…}]` for
+more than one line. Expressions are checked against a whitelist — `x`,
+`+ - * / ** %`, and `sin/cos/tan/exp/log/sqrt/tanh/erf/abs/min/max`, plus
+`pi`/`e`/`tau` — and anything else is `E-PLOT-EXPR` at validation time rather
+than a blank panel in a finished video.
+
+A `plot` node alone in a diagram fills the frame, which is how to get a
+full-screen chart. Fetched glyphs are cached under `.cache/visuals/`; the
+common STEM ones are vendored in `icons/diagram/`, so
+`SYNC_VIDEO_ICON_FETCH=0` and an offline machine still render.
 
 ---
 

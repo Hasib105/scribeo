@@ -18,6 +18,8 @@
 | `E-SAY-WRONG-STEP` | Narration mentions an identifier (class/function/variable) before it has been typed. | Only narrate concepts and identifiers that are on screen in this step or preceding steps. |
 | `E-DIAGRAM-EMPTY` | `diagram` step has an empty `nodes` list. | Add at least one node with `id`, `shape` and `label`. Coordinates are not needed — set `diagram.layout`. |
 | `E-LAYOUT` | `diagram.layout` is not a known arrangement. | Use one of: `auto`, `flow`, `layers`, `tree`, `cycle`, `hub`, `grid`, `compare`, `timeline`. |
+| `E-PLOT-SPEC` | A `plot` node has no `plot` spec, an unknown `kind`, mismatched `x`/`y` lengths, or no data at all. | Add `plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}`. |
+| `E-PLOT-EXPR` | A plot `expr` uses something outside the whitelist. | Expressions may use `x`, `+ - * / ** %`, and `sin/cos/tan/exp/log/sqrt/tanh/erf/abs/min/max`, plus `pi`/`e`/`tau`. |
 | `E-NODE-ID` | Node is missing `id`, contains duplicate `id`, or an edge references a non-existent node `id`. | Assign unique string IDs to each node and match `from`/`to` edge pointers. |
 | `E-SHAPE` / `E-SHAPE-DEAD` | Node specifies an unrecognized shape or a dead/deprecated shape. | Refer to `references/shapes.md` for valid shapes. |
 | `E-PAYLOAD-MISSING` | `slide`, `math`, `whiteboard`, or `listing` action missing required payload. | Add `slide: { "title": "...", "bullets": [...] }` or equivalent payload. |
@@ -33,3 +35,5 @@
 | `W-IDE-JUPYTER` | Script sets `"ide": "jupyter"` on non-Python files. | Jupyter is Python-only. For multi-language tutorials, omit `ide` or use `"ide": "vscode"`. |
 | `W-DIAGRAM-PINNED` | Every node carries explicit `x`/`y`, bypassing the layout engine. | Drop the coordinates and set `diagram.layout`; nodes then size to their labels and arrows route around them. |
 | `W-DIAGRAM-PARTIAL-XY` | Some nodes are pinned and some are not, so auto-placed nodes may land on the pinned ones. | Pin all of them or none. |
+| `W-PLOT-DOMAIN` | A function plot has no `domain`, so it is drawn over `[0, 1]`. | Set `domain: [lo, hi]` to the range that actually shows the behaviour. |
+| `W-ICON-UNKNOWN` | The resolver already learned this concept has no glyph in any of Iconify's 237 sets, so the node renders as its plain shape. | Name a more common object, or use `plot` if it is really a chart. Only fires for a concept looked up before; an unseen name is resolved at render time. |

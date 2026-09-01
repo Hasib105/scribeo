@@ -117,11 +117,24 @@ class Box:
                    self.shape)
 
 
+def normalize_shape(shape) -> str:
+    """Canonical shape name.
+
+    Hyphens fold to underscores for drawn primitives (`use-case` ==
+    `use_case`), but NOT for a provider-backed shape: `icon:flask-outline` is a
+    real Iconify name and `icon:flask_outline` is not.
+    """
+    raw = str(shape or "box").strip().lower()
+    if raw == "plot" or raw.startswith("icon:"):
+        return raw
+    return raw.replace("-", "_")
+
+
 def box_of(node: dict) -> Box:
     return Box(
         float(node.get("x", 0)), float(node.get("y", 0)),
         float(node.get("w", MIN_W)), float(node.get("h", MIN_H)),
-        str(node.get("shape") or "box").lower().replace("-", "_"),
+        normalize_shape(node.get("shape")),
     )
 
 
@@ -181,8 +194,27 @@ _SHAPE_PAD = {
 _SQUARE_SHAPES = {"circle", "ring", "star", "octagon"}
 
 
+#: A provider-backed shape (`icon:…`, `plot`) is sized by what the provider
+#: draws, not by its caption — see `visuals`. Kept as string prefixes so this
+#: module stays free of the Manim/network import chain.
+PLOT_W, PLOT_H = 620, 440
+
+
+def provider_size(shape: str) -> tuple[float, float] | None:
+    """Footprint for a provider-backed shape, or None if it isn't one."""
+    raw = str(shape or "").strip().lower()
+    if raw == "plot":
+        return float(PLOT_W), float(PLOT_H)
+    if raw.startswith("icon:"):
+        return float(ICON_W), float(ICON_H)
+    return None
+
+
 def auto_size(label_lines: list[str], shape: str = "box") -> tuple[float, float]:
     """A box big enough for its own label, in this shape."""
+    provided = provider_size(shape)
+    if provided is not None:
+        return provided
     if shape in ICONISH:
         return float(ICON_W), float(ICON_H)
     if not label_lines:
@@ -497,7 +529,7 @@ def layout_nodes(nodes: list, edges: list, layout: str = "auto",
 
     sizes: dict[str, tuple[float, float]] = {}
     for n in nodes:
-        shape = str(n.get("shape") or "box").lower().replace("-", "_")
+        shape = normalize_shape(n.get("shape"))
         aw, ah = auto_size(wrap_label(n.get("label") or ""), shape)
         # An explicit w/h is a floor, never a ceiling: honour an author asking
         # for a bigger box, but never shrink below what the label needs.
@@ -574,7 +606,10 @@ def _fill_region(placed: dict, region: Region) -> dict:
     bw, bh = x1 - x0, y1 - y0
     if bw <= 1 or bh <= 1:
         return placed
-    scale = min(region.w / bw, region.h / bh, MAX_UPSCALE)
+    # A single node IS the diagram, so let it fill: the usual cap exists to
+    # stop a two-node diagram becoming two billboards, which cannot happen here.
+    cap = 2.4 if len(placed) == 1 else MAX_UPSCALE
+    scale = min(region.w / bw, region.h / bh, cap)
     if scale <= 1.001:
         return placed
     bcx, bcy = (x0 + x1) / 2, (y0 + y1) / 2

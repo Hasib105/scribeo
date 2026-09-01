@@ -300,6 +300,52 @@ def layout_prompt_block() -> str:
     return "\n".join(lines)
 
 
+#: Shape namespaces resolved by a provider instead of by this table. The table
+#: can never be finished — covering chemistry, biology, electronics and
+#: astronomy by hand is a few hundred more drawn shapes — so a namespace lets an
+#: author name something the table has never heard of. See `visuals.py`.
+PROVIDER_PREFIXES: tuple[str, ...] = ("icon",)
+#: Namespaces that are a bare word rather than a `prefix:value`.
+PROVIDER_WORDS: tuple[str, ...] = ("plot",)
+
+
+def is_provider_shape(shape) -> bool:
+    """Whether `shape` names a provider rather than a drawn primitive."""
+    raw = str(shape or "").strip().lower()
+    if raw in PROVIDER_WORDS:
+        return True
+    return any(raw.startswith(p + ":") and len(raw) > len(p) + 1
+               for p in PROVIDER_PREFIXES)
+
+
+def provider_prompt_block() -> str:
+    """The escape hatches, for an LLM prompt.
+
+    Deliberately short. The point of this module is that a prompt must never
+    advertise something that does not exist, and there are ~338,000 icon names
+    — so the model is taught the GRAMMAR and composes a value, instead of being
+    handed a list it would have to recall.
+    """
+    return "\n".join([
+        "BEYOND THE SHAPE LIST — for anything the names above don't cover:",
+        "  icon:<concept>  any of ~338,000 Iconify glyphs, looked up by concept.",
+        "                  Write the plain English idea: icon:beaker, icon:dna,",
+        "                  icon:resistor, icon:telescope, icon:magnet. Pin an",
+        "                  exact glyph as icon:<set>:<name> only if you know it.",
+        '  plot            a chart. Put the spec in the node\'s "plot" field:',
+        "                  " + _PLOT_HINT,
+        "Use plot — never an icon — for anything with axes: a distribution, a",
+        "titration curve, decay, a growth curve. No icon set contains those.",
+    ])
+
+
+_PLOT_HINT = (
+    '{"kind":"function|line|scatter|bar", "expr":"7 + 5*tanh((x-25)/2.2)", '
+    '"domain":[0,50], "xlabel":"", "ylabel":"", "grid":true} '
+    '(or "x":[...], "y":[...]; "series":[{...}] for several lines)'
+)
+
+
 def catalog_prompt_block(topics=(), max_chars: int = 6000) -> str:
     """Compact shape reference for an LLM prompt, optionally filtered by topic."""
     lines = ["MANIM SHAPES — use the exact `name` below in node.shape. Never invent a name."]

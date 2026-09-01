@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 import diagram_layout as dl
+import visuals
 from canvas import HEIGHT as CANVAS_H
 from canvas import THEME, mono_font_family
 from canvas import WIDTH as CANVAS_W
@@ -382,11 +383,12 @@ def _beats(steps: list[tuple[str, object, float]],
 # below the icon instead of centering the label on top of its own detail.
 # v8: edge labels avoid overlapping each other (a fan of edges into one
 # node no longer crowds every label into the same "above the arrow" spot).
+# v10: provider-backed shapes (icon:* fetched glyphs, plot charts).
 # v9: real layout engine (diagram_layout) instead of one-row/one-column;
 # titles wrap and fit; arrows route around nodes, clip to the actual shape,
 # fan apart when parallel and draw a loop when self-referential; node labels
 # wrap; animations batch into staggered beats.
-RENDERER_VERSION = 9
+RENDERER_VERSION = 10
 
 
 # Only stamped into a cache key when it isn't the historic 16:9 default, so
@@ -397,11 +399,22 @@ _PX_KEY = None if (PIXEL_W, PIXEL_H) == (1920, 1080) else [PIXEL_W, PIXEL_H]
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
         {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title,
-         "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {})},
+         "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {}),
+         # Only stamped when the diagram actually uses a provider, so adding
+         # them doesn't invalidate every clip already cached. Without it,
+         # changing the default icon set would keep serving diagrams drawn
+         # with the old glyph.
+         **({"pv": visuals.version_key()} if _uses_providers(diagram) else {})},
         sort_keys=True,
         ensure_ascii=False,
     )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
+
+
+def _uses_providers(diagram: dict) -> bool:
+    nodes = (diagram or {}).get("nodes") or []
+    return any(visuals.is_provider_shape(n.get("shape")) for n in nodes
+               if isinstance(n, dict))
 
 
 def _layout_nodes(diagram: dict, has_title: bool = False) -> dict:
@@ -504,7 +517,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 w, h = float(n.get("w", 140)), float(n.get("h", 70))
                 cx, cy = x + w / 2, y + h / 2
                 mw, mh = _size(w, h)
-                shape = (n.get("shape") or "box").lower().replace("-", "_")
+                shape = dl.normalize_shape(n.get("shape"))
                 stroke = _color(n.get("color") or n.get("stroke"), "cyan")
                 label = n.get("label") or ""
                 label_color = _color(
@@ -513,6 +526,37 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 )
                 code = n.get("code") or ""
                 center = _to_manim(cx, cy)
+
+                # --- Provider-backed nodes (icon:… / plot) ---
+                # Tried before the drawn primitives so a resolver can supply a
+                # glyph the table has never heard of. A provider that returns
+                # None falls through to the geometry below, which is why a cold
+                # network or an unknown name costs a node its glyph and not the
+                # whole render. See `visuals`.
+                if visuals.is_provider_shape(shape):
+                    room = 0.26 if label else 0.0
+                    # Fit the glyph to the area ABOVE the caption. Fitting it to
+                    # the whole box let it fill the space the caption was going
+                    # to occupy, so every label rendered on top of its icon.
+                    supplied = visuals.build(
+                        dict(n, shape=shape), mw, mh * (1.0 - room) * 0.96, stroke)
+                    if supplied is not None:
+                        group = VGroup() if label else None
+                        supplied.move_to([center[0], center[1] + mh * room / 2, 0])
+                        steps.append(("fade", supplied, 20.0))
+                        if label and group is not None:
+                            lab = _stacked_text(
+                                _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
+                                font_size=18, color=label_color,
+                            )
+                            _fit_mobject(lab, mw * 0.98, mh * room * 0.92)
+                            lab.move_to([center[0],
+                                         center[1] - mh / 2 + mh * room / 2, 0])
+                            steps.append(("write", lab, 12.0))
+                            group.add(supplied, lab)
+                        node_mobs[nid] = group if group is not None else supplied
+                        by_id[nid] = n
+                        continue
 
                 # --- Neon icon nodes (phone / LB / server / db / redis / …) ---
                 if shape in ICON_SHAPES:

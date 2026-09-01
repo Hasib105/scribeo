@@ -298,6 +298,82 @@ def _narration_forms(identifier: str) -> set[str]:
 # Main validation
 # ---------------------------------------------------------------------------
 
+def _check_provider_node(i, node, shape, err, warn) -> None:
+    """Validate a provider-backed shape (`icon:…` / `plot`).
+
+    What is checkable differs by provider, and saying so beats pretending:
+
+    * `plot` — fully checkable offline. The expression goes through the same AST
+      whitelist the renderer uses, so a typo or a disallowed call is an ERROR
+      here rather than a blank panel in a finished video.
+    * `icon:` — NOT checkable offline. There are ~338,000 glyph names behind a
+      network call, so the only honest checks are the name grammar and, when the
+      resolver has already learned that a concept has no glyph anywhere, saying
+      so. An unknown name stays silent: the render resolves it, and if it can't,
+      the node falls back to a drawn shape and the renderer logs it.
+    """
+    raw = str(shape or "").strip().lower()
+
+    if raw == "plot":
+        spec = node.get("plot")
+        if not isinstance(spec, dict) or not spec:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                "a 'plot' node has no 'plot' spec.",
+                'add plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}')
+            return
+        kind = str(spec.get("kind") or "function").lower()
+        import plots
+        if kind not in plots.KINDS:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot.kind",
+                f"unknown plot kind {kind!r}.",
+                f"use one of: {', '.join(plots.KINDS)}")
+        raw_series = spec.get("series")
+        series: list = raw_series if isinstance(raw_series, list) else [spec]
+        saw_data = False
+        for s in series:
+            if not isinstance(s, dict):
+                continue
+            if s.get("expr"):
+                saw_data = True
+                try:
+                    plots.eval_expr(s["expr"], [1.0, 2.0])
+                except plots.ExprError as exc:
+                    err("E-PLOT-EXPR", i, "diagram.nodes[].plot.expr",
+                        f"{exc}",
+                        "expressions may use x, + - * / ** %, and "
+                        "sin/cos/exp/log/sqrt/tanh/erf/abs/min/max")
+            elif s.get("x") is not None or s.get("y") is not None:
+                saw_data = True
+                if len(s.get("x") or []) != len(s.get("y") or []):
+                    err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                        "x and y have different lengths.")
+        if not saw_data:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                "the plot spec has neither an 'expr' nor 'x'/'y' data.")
+        if spec.get("expr") and not spec.get("domain"):
+            warn("W-PLOT-DOMAIN", i, "diagram.nodes[].plot.domain",
+                 "a function plot with no 'domain' is drawn over [0, 1].",
+                 "set domain: [lo, hi] to the range that shows the behaviour")
+        return
+
+    # icon:<something>
+    import icon_pack
+    query = raw.split(":", 1)[1].strip()
+    icon_set, name = icon_pack.split_name(query)
+    if not name:
+        err("E-SHAPE", i, "diagram.nodes[].shape",
+            f"{raw!r} names no icon.", "write icon:<concept>, e.g. icon:beaker")
+        return
+    if icon_set:
+        return  # an explicitly pinned set:name is taken at face value
+    known = icon_pack.cached_lookup(name)
+    if known is False:
+        warn("W-ICON-UNKNOWN", i, "diagram.nodes[].shape",
+             f"no glyph anywhere for {name!r} — this node will render as its "
+             f"plain shape instead.",
+             "name a more common object, or use 'plot' if it is really a chart")
+
+
 def validate_script(data: dict, *, warnings_as_errors: bool = False,
                      execute: bool = False,
                      runner_cfg: code_runner.RunnerConfig | None = None) -> Report:
@@ -368,8 +444,9 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             seen_ids = set()
             for node in nodes:
                 shape = node.get("shape", "box")
-                canonical = catalog.resolve_shape(shape)
-                if canonical is None:
+                if catalog.is_provider_shape(shape):
+                    _check_provider_node(i, node, shape, err, warn)
+                elif catalog.resolve_shape(shape) is None:
                     if shape in catalog.DEAD_SHAPES:
                         err("E-SHAPE-DEAD", i, "diagram.nodes[].shape",
                             f"shape {shape!r} has no implementation — it silently renders a plain box.",

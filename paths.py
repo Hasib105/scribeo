@@ -46,6 +46,12 @@ ICONS_DIR = ROOT / "icons"
 #: icons fetched on demand for types the vendored baseline doesn't cover
 ICONS_CACHE_DIR = CACHE_DIR / "icons"
 
+#: Diagram visuals resolved by a provider rather than looked up in a table —
+#: fetched icon glyphs and generated plots. See `visuals.py`; the vendored
+#: offline baseline for these lives in `icons/diagram/`.
+VISUALS_CACHE_DIR = CACHE_DIR / "visuals"
+DIAGRAM_ICONS_DIR = ROOT / "icons" / "diagram"
+
 #: project used when the caller names no project — keeps ad-hoc renders out of root
 DEFAULT_PROJECT = "scratch"
 #: script name used when the caller names no script
@@ -238,3 +244,4 @@ def ensure_caches() -> None:
     MANIM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     RUNS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    VISUALS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
