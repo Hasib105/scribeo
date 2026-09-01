@@ -330,13 +330,22 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
 BEAT_MAX = 4
 
 
-def _beats(steps: list[tuple[str, object, float]]) -> list[list[tuple]]:
+def _beats(steps: list[tuple[str, object, float]],
+           reveal: str = "progressive") -> list[list[tuple]]:
     """Group the deferred animation steps into staggered beats.
 
     The title always gets its own beat (it sets the frame before anything else
     appears), and an edge label rides along with the arrow it belongs to rather
     than becoming its own encode.
+
+    `reveal: "all"` puts everything in one beat, so the whole diagram lands at
+    once. Scripts have carried that field since the schema was written and the
+    diagram renderer never read it — it was threaded from the script all the way
+    to `make_diagram_clip` and then dropped, so the knob did nothing. It is also
+    the fastest path: one beat is one encode.
     """
+    if str(reveal or "").lower() == "all":
+        return [list(steps)] if steps else []
     beats: list[list[tuple]] = []
     for step in steps:
         kind = step[0]
@@ -2022,7 +2031,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 return FadeIn(mob)
 
             total_w = sum(w for _, _, w in steps) or 1.0
-            for beat in _beats(steps):
+            for beat in _beats(steps, data.get("reveal") or "progressive"):
                 rt = max(0.18, draw_budget * (sum(w for _, _, w in beat) / total_w))
                 anims = [_anim(kind, mob) for kind, mob, _ in beat]
                 if len(anims) == 1:

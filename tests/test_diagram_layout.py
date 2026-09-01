@@ -239,3 +239,25 @@ def test_a_circle_box_is_square_so_its_diameter_covers_the_label():
     assert w == h, "circle box is not square"
     # min(w, h) is the diameter, and it has to clear the text it contains.
     assert min(w, h) > len("Callbacks") * dl.CHAR_W
+
+
+# ---------------------------------------------------------------------------
+# reveal
+# ---------------------------------------------------------------------------
+
+def test_reveal_all_collapses_the_animation_into_one_beat():
+    """`reveal` was threaded from the script to `make_diagram_clip` and then
+    dropped, so the field did nothing for diagrams."""
+    import manim_engine as me
+    steps = [("write", object(), 1.0) for _ in range(9)]
+    assert len(me._beats(steps, "all")) == 1
+    assert len(me._beats(steps, "progressive")) > 1
+    assert sum(len(b) for b in me._beats(steps, "all")) == 9
+    assert sum(len(b) for b in me._beats(steps, "progressive")) == 9
+
+
+def test_reveal_changes_the_cache_key_so_variants_cannot_share_a_clip():
+    import manim_engine as me
+    base = {"nodes": [{"id": "a", "label": "A"}], "edges": []}
+    with_all = {**base, "reveal": "all"}
+    assert me._cache_key(base, 5.0, "T", 15) != me._cache_key(with_all, 5.0, "T", 15)

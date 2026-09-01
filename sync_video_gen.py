@@ -2104,6 +2104,14 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
             "(phone, load_balancer, server, servers, database, redis, dns, table, …)."
         )
 
+    # Stash `reveal` in the resolved dict rather than threading a new argument
+    # through the key, the scene builder and the prefetch: `_cache_key` hashes
+    # this dict, so the prefetch and the real render key on it identically and
+    # cannot warm one variant while the clip loop asks for the other. Only a
+    # non-default value is stamped, so existing cached clips stay valid.
+    resolved = dict(resolved)
+    if str(reveal or "progressive") != "progressive":
+        resolved["reveal"] = str(reveal)
     dtitle = resolved.get("title") or title
     key = _cache_key(resolved, dur, dtitle, FPS)
     out_mp4 = os.path.join(MANIM_CACHE_DIR, f"diagram_{key}.mp4")
@@ -2522,6 +2530,83 @@ async def prefetch_all_voices(steps, voice, assets_dir="assets", language=None):
 DEFAULT_DIAGRAM_TITLE = "Architecture"
 
 
+#: Cap on concurrent Manim processes during the view prefetch. Each one holds a
+#: full Manim import and an ffmpeg encode, so past a handful they contend for
+#: the same cores and the wall clock stops improving.
+VIEW_PREFETCH_WORKERS = int(os.environ.get("SYNC_VIDEO_VIEW_WORKERS") or 0)
+
+
+def _view_prefetch_workers(n_jobs: int) -> int:
+    """How many processes to warm the view cache with.
+
+    PROCESSES, not threads, and that distinction is load-bearing: Manim's
+    `tempconfig` mutates process-global config, so two scenes rendering
+    concurrently in one process corrupt each other (verified — one job silently
+    produced no output while the other succeeded). A separate process has its
+    own config and its own Manim import, so it is safe where a thread is not.
+    Set SYNC_VIDEO_VIEW_WORKERS=1 to force the serial path.
+    """
+    if VIEW_PREFETCH_WORKERS:
+        return max(1, min(VIEW_PREFETCH_WORKERS, n_jobs))
+    if n_jobs < 2:
+        return 1
+    # Each worker pays a one-off Manim import, so a short job list is not worth
+    # spreading thin. The cap of 4 is measured, not guessed: on a 12-core box,
+    # 20 diagram jobs took 63s serial, 43s on 4 workers, and got WORSE at 6 (56s)
+    # and 8 (54s) — Manim's own ffmpeg encode is threaded, so more workers just
+    # oversubscribe the same cores.
+    return max(1, min(4, (os.cpu_count() or 2) // 2, n_jobs))
+
+
+def _render_view_job(job):
+    """Render one prefetch job in this process. Must stay module level and
+    picklable — ProcessPoolExecutor uses spawn on Windows."""
+    kind, payload, title, dur, i = job
+    from manim_engine import render_manim_diagram
+    from manim_views import render_manim_view
+
+    tmp_out = os.path.join(MANIM_CACHE_DIR, f"_prefetch_tmp_{i}.mp4")
+    try:
+        if kind == "diagram":
+            success = render_manim_diagram(payload, dur, tmp_out, title=title, fps=FPS)
+        else:
+            success = render_manim_view(kind, payload, dur, tmp_out, title=title, fps=FPS)
+        return (i, kind, bool(success), "")
+    except Exception as exc:
+        return (i, kind, False, str(exc))
+    finally:
+        try:
+            os.remove(tmp_out)
+        except OSError:
+            pass
+
+
+def _prefetch_views_parallel(jobs, workers):
+    """Warm the view cache across processes. Falls back to serial on failure."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    ok = 0
+    failures = []
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for i, kind, success, msg in pool.map(_render_view_job, jobs):
+                if success:
+                    ok += 1
+                else:
+                    failures.append((i, kind, msg or "render returned False"))
+    except Exception as exc:
+        # A pool that cannot start (sandboxing, frozen interpreter) must not
+        # cost the render; the cache is just cold and the clip loop rebuilds.
+        print(f"[view prefetch] parallel prefetch unavailable ({exc}); serial")
+        for job in jobs:
+            i, kind, success, msg = _render_view_job(job)
+            if success:
+                ok += 1
+            else:
+                failures.append((i, kind, msg or "render returned False"))
+    return ok, failures
+
+
 def prefetch_all_views(steps, durations=None):
     """Warm Manim caches for every view-mode step (diagram/math/whiteboard/
     listing/slide) using the EXACT audio durations main() already computed —
@@ -2566,6 +2651,10 @@ def prefetch_all_views(steps, durations=None):
             resolved = resolve_diagram(diagram)
             if not resolved:
                 continue
+            resolved = dict(resolved)
+            step_reveal = str(step.get("reveal") or "progressive")
+            if step_reveal != "progressive":
+                resolved["reveal"] = step_reveal
             title = resolved.get("title") or DEFAULT_DIAGRAM_TITLE
             jobs.append(("diagram", resolved, title, dur, i))
         elif action == "math":
@@ -2581,6 +2670,14 @@ def prefetch_all_views(steps, durations=None):
             jobs.append(("slide", slide, slide.get("title") or "", dur, i))
 
     if not jobs:
+        return
+
+    workers = _view_prefetch_workers(len(jobs))
+    if workers > 1:
+        ok, failures = _prefetch_views_parallel(jobs, workers)
+        for i, kind, msg in failures:
+            print(f"[view prefetch] step {i} ({kind}): {msg}")
+        print(f"Prefetched {ok}/{len(jobs)} Manim views across {workers} processes.")
         return
 
     ok = 0
