@@ -261,3 +261,57 @@ def test_reveal_changes_the_cache_key_so_variants_cannot_share_a_clip():
     base = {"nodes": [{"id": "a", "label": "A"}], "edges": []}
     with_all = {**base, "reveal": "all"}
     assert me._cache_key(base, 5.0, "T", 15) != me._cache_key(with_all, 5.0, "T", 15)
+
+
+def test_glyph_shapes_are_sized_by_their_glyph_not_their_label():
+    """A star and an atom in the same rank must carry the same visual weight.
+
+    Sizing them from label text gave a 512px star next to a 96px-tall atom,
+    because a glyph's footprint has nothing to do with how long its caption is.
+    """
+    big = dl.auto_size(dl.wrap_label("White Sunlight"), "star")
+    small = dl.auto_size(dl.wrap_label("Air"), "atom")
+    assert big == small == (dl.ICON_W, dl.ICON_H)
+
+
+def test_wave_and_star_caption_below_instead_of_centering_on_themselves():
+    import manim_engine as me
+    for shape in ("wave", "star"):
+        assert shape not in me.CONTAINER_SHAPES
+
+
+def test_a_dashed_straight_edge_actually_renders_dashed():
+    """`style: "dashed"` was honoured only on routed (curved) edges. A straight
+    edge took the Arrow fast path, which draws one solid stroke, so the style
+    was silently dropped for the common case."""
+    pytest.importorskip("manim")
+    from manim import DashedVMobject
+
+    import manim_engine as me
+
+    diagram = {
+        "layout": "layers",
+        "nodes": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
+        "edges": [{"from": "a", "to": "b", "style": "dashed"}],
+    }
+    scene_cls = me._build_scene_class(diagram, "T", 4.0)
+    captured = []
+
+    class Probe(scene_cls):  # type: ignore[valid-type,misc]
+        def play(self, *anims, **kw):
+            captured.extend(anims)
+
+        def wait(self, *a, **kw):
+            pass
+
+    Probe().construct()
+
+    def walk(mob):
+        yield mob
+        for child in getattr(mob, "submobjects", []) or []:
+            yield from walk(child)
+
+    mobs = [m for anim in captured
+            for target in getattr(anim, "animations", [anim])
+            for m in walk(getattr(target, "mobject", target))]
+    assert any(isinstance(m, DashedVMobject) for m in mobs), "edge rendered solid"

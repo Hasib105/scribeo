@@ -74,6 +74,11 @@ ICONISH = {
     "book", "table", "schema", "card", "cpu", "gear", "lock", "robot",
     "docker", "thread", "network", "queue", "hash_table", "binary_tree",
     "linked_list", "stack",
+    # Glyphs that draw their own content scaled to the box they are given. Their
+    # footprint has nothing to do with how long the label is, so sizing them
+    # from the text produced a 512px star beside a 96px-tall atom in the same
+    # row — wildly different visual weight for nodes of equal importance.
+    "star", "atom", "wave", "eye", "magnet", "spring", "pendulum",
 }
 
 

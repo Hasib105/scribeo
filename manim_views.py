@@ -39,7 +39,8 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # v4: slide view drops the "Notes" kicker label and the highlight footer
 # pill — same payload, different pixels.
 # v6: Centered chapter title cards + non-dimmed slide bullets.
-RENDERER_VERSION = 6
+# v7: math view drops its redundant "EQUATION" kicker.
+RENDERER_VERSION = 7
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -292,7 +293,11 @@ def build_math_scene(payload: dict, title: str, duration: float):
         def construct(self):
             require_math_backend("math view")
             steps = []
-            _add_chrome(steps, "Equation", title or caption or "Key equation")
+            # No "EQUATION" kicker. The caption already titles the frame, so
+            # the kicker was a second, tinier, grey label in the corner saying
+            # what the big centered one said — it read as a rendering artifact.
+            # The slide view dropped its "Notes" kicker for the same reason (v4).
+            _add_chrome(steps, "", title or caption or "Key equation")
 
             prefixes = []
             for k in range(1, n_chunks + 1):

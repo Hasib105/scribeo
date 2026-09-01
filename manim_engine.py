@@ -83,11 +83,16 @@ ICON_SHAPES = {
 # rather than the reverse, so a shape added later doesn't silently regress
 # into the overlap this set exists to prevent.
 CONTAINER_SHAPES = {
-    "box", "circle", "diamond", "hexagon", "triangle", "star", "pentagon",
+    "box", "circle", "diamond", "hexagon", "triangle", "pentagon",
     "octagon", "cylinder", "capsule", "stadium", "parallelogram", "trapezoid",
     "process", "decision", "data", "terminator", "use_case", "shield",
-    "function", "blob", "wave", "cloud",
+    "function", "blob", "cloud",
 }
+# `star` and `wave` used to be listed above, i.e. treated as empty containers.
+# They are not: a wave IS a stroke across the middle of its own box, so a
+# centered label got a line drawn straight through it, and a star's points
+# leave no room for text at the width its label needs. Both now caption below,
+# like every other glyph that draws its own detail.
 
 # NOTE: there used to be a BUILTIN_SHAPES constant here documenting the
 # geometry/glyph shapes below. It was dead — referenced nowhere, dispatch
@@ -1219,6 +1224,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     iris = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0)
                     pupil = Circle(radius=mw * 0.06, stroke_color=stroke, stroke_width=0,
                                    fill_color=stroke, fill_opacity=1)
+                    # `outer` needs centering too. Without it the eyelid stayed
+                    # at the scene origin while the iris moved to the node, so
+                    # the group's bounding box spanned both and the eye rendered
+                    # as an empty ellipse with its pupil floating off to one side.
+                    outer.move_to(center)
                     iris.move_to(center)
                     pupil.move_to(center)
                     group.add(outer, iris, pupil)
@@ -1880,9 +1890,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
             fan = dl.sibling_groups(edges)
 
             def _arrow_from(points, color, width, dashed):
-                """A straight Arrow for a clear edge, a curved one when routed."""
+                """Build an edge. Returns `(mobject, animation_kind)`.
+
+                The kind has to come from what was actually built, not from the
+                point count: GrowArrow calls `get_start()`, which only an Arrow
+                has, so a dashed straight edge — a VGroup — crashed the render.
+                """
                 pts = [_to_manim(px, py) for px, py in points]
-                if len(pts) == 2:
+                # A dashed edge cannot take the Arrow shortcut: Arrow draws one
+                # solid stroke, so `style: "dashed"` was silently dropped for
+                # every STRAIGHT edge and only showed up on routed ones.
+                if len(pts) == 2 and not dashed:
                     return Arrow(
                         pts[0], pts[1], buff=0.0, stroke_width=width, color=color,
                         max_tip_length_to_length_ratio=0.14,
@@ -1890,7 +1908,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         # arrow reads as a plain line and loses its direction.
                         tip_length=max(0.16, min(0.32, 0.14 * float(
                             np.linalg.norm(pts[1] - pts[0])))),
-                    )
+                    ), "grow"
                 # The arrowhead is drawn by hand rather than with `add_tip`:
                 # that method lives on TipableVMobject (Line, Arrow), not on the
                 # plain VMobject a routed polyline needs, and which classes
@@ -1912,7 +1930,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 if dashed:
                     from manim import DashedVMobject
                     curve = DashedVMobject(curve, num_dashes=max(8, len(pts) * 2))
-                return VGroup(curve, tip)
+                return VGroup(curve, tip), "create"
 
             for ei, e in enumerate(edges):
                 sid = str(e.get("from") or e.get("from_") or "")
@@ -1930,8 +1948,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 # `style: "dashed"` has been in the script model all along and
                 # the renderer never read it, so every edge drew solid.
                 dashed = str(e.get("style") or "").lower() in ("dashed", "dotted")
-                arrow = _arrow_from(points, col, float(e.get("width") or 4), dashed)
-                steps.append(("grow" if len(points) == 2 else "create", arrow, 16.0))
+                arrow, arrow_kind = _arrow_from(
+                    points, col, float(e.get("width") or 4), dashed)
+                steps.append((arrow_kind, arrow, 16.0))
 
                 if e.get("label"):
                     # Anchor to the midpoint OF THE ROUTED PATH. Using the two
