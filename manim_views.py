@@ -40,7 +40,10 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # pill — same payload, different pixels.
 # v6: Centered chapter title cards + non-dimmed slide bullets.
 # v7: math view drops its redundant "EQUATION" kicker.
-RENDERER_VERSION = 7
+# v8: listing/slide rows are centred in the body and a long line is fitted
+# rather than running off the right edge; slide.highlight renders again (v4
+# dropped it while scripts and the authoring guide kept advertising it).
+RENDERER_VERSION = 8
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
@@ -223,18 +226,30 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
             _add_chrome(steps, mode_label, title)
 
             body_top = _to_manim(MARGIN_PX, HEADER_BAR_H_PX + 50)
-            y = body_top[1]
             prev_mob = None
             row_h = _size(0, 68)[1]
             weight_each = 14.0
+            # Width available to a line, after the margins and the marker.
+            max_line_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0] - 0.8
 
+            # Build every row first, so the block can be centred in the space
+            # below the header instead of piling up against it. The old version
+            # emitted rows as it went from a fixed top at a fixed step, which
+            # left three quarters of the frame empty under a short list.
+            built = []
             idx = 0
             for raw in lines:
                 if not raw.strip():
-                    y -= row_h * 0.5
+                    built.append(None)
                     continue
                 idx += 1
                 content = _typeset_line(raw, font_size=26, color_hex=PALETTE["ink"])
+                # A long bullet ran clean off the right edge — the same defect
+                # the diagram title had. Scaling is the fallback, not the plan:
+                # `W-SAY-LENGTH` already asks for <= 70 characters, and this
+                # keeps a slightly-over line legible instead of clipped.
+                if content.width > max_line_w:
+                    content.scale_to_fit_width(max_line_w)
                 if numbered:
                     marker = _text(f"{idx}", font_size=20, color=BG)
                     badge = Circle(radius=0.22, color=_color("orange"), fill_opacity=1)
@@ -249,16 +264,31 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                     group_marker = RegularPolygon(
                         n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
                     ).scale(0.10).rotate(-math.pi / 2)
-                group_marker.move_to([body_top[0] + 0.28, y, 0])
                 content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
                 content.align_to(group_marker, direction=__import__("numpy").array([0, 1, 0]))
-                row = _wrap_row(group_marker, content)
+                built.append(_wrap_row(group_marker, content))
+
+            rows = [r for r in built if r is not None]
+            gaps = sum(row_h * 0.5 for r in built if r is None)
+            block_h = sum(r.height for r in rows) + row_h * 0.35 * max(0, len(rows) - 1)
+            block_h += gaps
+            # Centre the block between the header and the footer's band.
+            top_limit = body_top[1]
+            bottom_limit = _to_manim(0, PIXEL_H - (150 if footer else 90))[1]
+            y = top_limit - max(0.0, ((top_limit - bottom_limit) - block_h) / 2)
+
+            for item in built:
+                if item is None:
+                    y -= row_h * 0.5
+                    continue
+                item.move_to([body_top[0] + 0.28 + item.width / 2,
+                              y - item.height / 2, 0])
                 if dim_previous:
-                    steps.append(("dim_write", (row, prev_mob), weight_each))
+                    steps.append(("dim_write", (item, prev_mob), weight_each))
                 else:
-                    steps.append(("write", row, weight_each))
-                prev_mob = row
-                y -= row_h
+                    steps.append(("write", item, weight_each))
+                prev_mob = item
+                y -= item.height + row_h * 0.35
 
             if footer:
                 pill_text = _text(footer, font_size=24, color=BG, weight="BOLD")
@@ -371,7 +401,14 @@ def build_slide_scene(payload: dict, title: str, duration: float):
 
         return CenteredTitleScene
 
-    listing_payload = {"lines": bullets, "style": style}
+    # `highlight` renders again. v4 dropped it, but three scripts in projects/
+    # still set it and SKILL.md still says "narration must match the visible
+    # title, bullets, and highlight" — so its removal left real narration
+    # referring to something that was not on screen. It reads correctly now that
+    # the bullet block is centred BETWEEN the header and the footer band rather
+    # than piled against the top with the pill marooned at the bottom.
+    listing_payload = {"lines": bullets, "style": style,
+                       "footer": payload.get("highlight") or ""}
     return build_listing_scene(listing_payload, slide_title, duration, mode_label="", dim_previous=False)
 
 

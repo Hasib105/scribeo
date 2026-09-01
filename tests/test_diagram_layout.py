@@ -362,3 +362,29 @@ def test_reveal_order_survives_an_empty_or_cyclic_diagram():
     nseq, _ = dl.reveal_order(nodes, [{"from": "a", "to": "b"},
                                       {"from": "b", "to": "a"}], "flow")
     assert len(nseq) == 2
+
+
+# ---------------------------------------------------------------------------
+# View chrome (manim_views)
+# ---------------------------------------------------------------------------
+
+def test_slide_highlight_reaches_the_listing_footer():
+    """`slide.highlight` is in the schema, in the authoring guide, and set by
+    three scripts in projects/ — but v4 stopped rendering it, so their
+    narration referred to something that was not on screen."""
+    import manim_views
+    captured = {}
+    real = manim_views.build_listing_scene
+
+    def spy(payload, title, duration, **kw):
+        captured.update(payload)
+        return real(payload, title, duration, **kw)
+
+    manim_views.build_listing_scene = spy
+    try:
+        manim_views.build_slide_scene(
+            {"title": "T", "bullets": ["a", "b"], "highlight": "the takeaway"},
+            "T", 5.0)
+    finally:
+        manim_views.build_listing_scene = real
+    assert captured.get("footer") == "the takeaway"
