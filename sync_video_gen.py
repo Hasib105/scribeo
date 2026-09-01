@@ -5,6 +5,7 @@ import re
 import struct
 import sys
 import textwrap
+import time
 from functools import lru_cache
 
 import edge_tts
@@ -76,6 +77,31 @@ def _get_ffmpeg_threads():
     """Get optimal thread count for ffmpeg encoding."""
     cpu_count = os.cpu_count() or 4
     return min(cpu_count, 16)
+
+
+def _drop_temp_audio(path: str, *, tries: int = 12, delay: float = 0.5) -> None:
+    """Delete the temp audio track the mux read from, tolerating a Windows
+    handle ffmpeg has not let go of yet.
+
+    MoviePy does this itself under `remove_temp=True`, but it removes the file
+    the instant the writer returns, and on Windows ffmpeg can still hold it.
+    The PermissionError then propagates out of `write_videofile` and kills the
+    render *after* a complete encode — and because the child was still
+    finalizing, the .mp4 is left without its moov atom, i.e. unplayable. Here a
+    stubborn file is a leftover to mention, never a lost render.
+    """
+    for attempt in range(tries):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                print(f"[cleanup] {os.path.basename(path)} is still locked; "
+                      "leaving it behind.", file=sys.stderr)
+                return
+            time.sleep(delay)
 
 
 def _get_ffmpeg_codec():
@@ -3083,10 +3109,12 @@ def main():
         codec=codec,
         audio_codec="aac",
         temp_audiofile=temp_audio,
-        remove_temp=True,
+        # Deliberately not remove_temp=True — see _drop_temp_audio.
+        remove_temp=False,
         threads=threads,
         ffmpeg_params=extra_args,
     )
+    _drop_temp_audio(temp_audio)
     print(f"Done! {out_path} created.")
 
 
