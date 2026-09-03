@@ -82,6 +82,26 @@ def detect_intent(topic: str) -> str:
     return "code"
 
 
+#: Actions that render through Manim rather than the IDE. Kept as one name so
+#: the gate below and the stripper in postprocess cannot drift apart.
+VIEW_ACTIONS = ("slide", "diagram", "whiteboard", "math", "listing")
+
+
+def allows_views(intent: str, *, explain: bool = False) -> bool:
+    """Whether this script may use Manim view steps at all.
+
+    Long videos are IDE-only by default. A diagram or a slide is an
+    *explanation* of the topic, and explanations are opt-in: either the topic
+    itself asks for one (`_THEORY_HINTS` — "explain", "why", "diagram",
+    "intuition", "what is") or the caller passes --explain. A bare
+    "python decorators" gets typing and real terminal output, nothing else.
+
+    Without this the code track still spent five of its ten beats on slides
+    and whiteboards, because the structure block prescribed them.
+    """
+    return explain or intent in ("theory", "mixed")
+
+
 def detect_domain(topic: str) -> str:
     """One of the keys of DOMAIN_GUIDES.
 
@@ -216,11 +236,48 @@ DOMAIN_GUIDES = {
 }
 
 
-def build_prompt(topic: str, intent: str, domain: str) -> str:
+#: The half of ACTION RULES that only makes sense once views are on. Held out
+#: of the IDE-only prompt: rules for building a diagram read as permission
+#: to build one.
+VIEW_ACTION_RULES = """
+- "diagram" -> FIRST decide what kind of picture the idea needs, then set
+  "layout" to it (see DIAGRAM LAYOUTS below) and describe the content:
+  nodes[] with id/shape/label, edges[] with from/to/label. Never emit x, y, w or
+  h -- the renderer places and sizes everything. Use a shape name from the
+  reference above, or an icon:<concept> / plot escape hatch (see BEYOND THE
+  SHAPE LIST). Never invent a bare shape name.
+  Pick the layout from the IDEA, not from habit: a pipeline is "flow", a
+  hierarchy is "tree", a loop is "cycle", two options are "compare" (with
+  node.side), a stack of levels is "layers". Reaching for the same layout in
+  every diagram is the single thing that makes a course look repetitive.
+  VARY shapes too -- 2-4 different shapes per diagram.
+  Edges may set "style": "dashed" for an implied or optional relationship, and
+  "from" == "to" draws a self-loop (a retry, a recursive call).
+- "math" -> one equation. formula = matplotlib mathtext WITHOUT $...$.
+- "whiteboard" -> ALWAYS {{"lines":[...]}}. Each line mathtext or plain -- do not mix a math
+  symbol into an otherwise-English sentence, it renders wrong; keep math-only lines separate.
+- "slide" -> {{"title","bullets":[3-4 short strings],"highlight":""}}. No syntax on a slide."""
+
+
+def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False) -> str:
+    views = allows_views(intent, explain=explain)
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
-    shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
-    layout_reference = catalog.layout_prompt_block()
-    provider_reference = catalog.provider_prompt_block()
+    # The shape catalog, layout table and provider guide only describe how to
+    # build a Manim view. On the IDE-only track they are worse than unused
+    # tokens: a 120-shape menu in the prompt is itself an invitation to draw a
+    # diagram nobody asked for. The domain guide goes too, for the same reason
+    # — every entry in it is visual advice.
+    if views:
+        shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
+        layout_reference = catalog.layout_prompt_block()
+        provider_reference = catalog.provider_prompt_block()
+        view_action_rules = VIEW_ACTION_RULES
+    else:
+        domain_guide = f"""DOMAIN = {domain.upper().replace('_', ' ')}, taught IDE-only:
+- create/type/run are the only actions. Real code, real output.
+- Narration carries the explanation; there is no slide to lean on."""
+        shape_reference = layout_reference = provider_reference = ""
+        view_action_rules = ""
 
     if intent == "theory":
         structure = """STRUCTURE (THEORY / EXPLAIN -- NO CODE unless essential):
@@ -243,8 +300,8 @@ Actions only: slide | diagram | math | whiteboard | listing."""
 7. create/type -- improved code
 8. run -- real output proving the fix
 9. slide/whiteboard -- rule of thumb and real-world uses"""
-    else:
-        structure = """STRUCTURE (CODE PRIMARY -- top priority track):
+    elif views:
+        structure = """STRUCTURE (CODE PRIMARY + EXPLANATION -- explanation was asked for):
 1. slide -- human intro hook: real problem -> pain -> promise, under 30 seconds; visible bullets match the audio
 2. slide -- roadmap with honest topic coverage; narration names the visible roadmap items
 3. whiteboard/diagram -- mental model before syntax
@@ -255,6 +312,24 @@ Actions only: slide | diagram | math | whiteboard | listing."""
 8. run -- REAL output proving the point
 9. Repeat for each major concept using fresh files when terminal output would get noisy
 10. slide -- takeaways, common mistakes, and next part if the topic is broad"""
+    else:
+        structure = """STRUCTURE (CODE ONLY -- IDE, no Manim views):
+1. create/type -- open on the real scenario in code, not on a title card. The
+   first thing on screen is a file being written.
+2. run -- REAL output for exactly the code typed so far, including the bug or
+   limitation if there is one
+3. create/type -- the next small step, one concept at a time
+4. run -- REAL output proving the point
+5. Repeat for each major concept, using fresh files when terminal output would
+   get noisy
+6. Finish on a `run` whose output IS the takeaway -- say the rule of thumb over
+   it in narration
+
+Actions ONLY: create | type | open | run.
+Do NOT emit slide, diagram, whiteboard, math or listing -- not for the intro,
+not for a roadmap, not for a recap. Everything taught here is taught by writing
+code and running it, with the teaching in the narration. The scenario, the
+mental model and the takeaways all go in `say` over an IDE frame."""
 
     return f"""Write a deep, human-teacher educational tutorial as micro-steps for topic: {topic}
 
@@ -310,24 +385,7 @@ Return ONLY a JSON object:
 
 {provider_reference}
 
-ACTION RULES:
-- "diagram" -> FIRST decide what kind of picture the idea needs, then set
-  "layout" to it (see DIAGRAM LAYOUTS below) and describe the content:
-  nodes[] with id/shape/label, edges[] with from/to/label. Never emit x, y, w or
-  h -- the renderer places and sizes everything. Use a shape name from the
-  reference above, or an icon:<concept> / plot escape hatch (see BEYOND THE
-  SHAPE LIST). Never invent a bare shape name.
-  Pick the layout from the IDEA, not from habit: a pipeline is "flow", a
-  hierarchy is "tree", a loop is "cycle", two options are "compare" (with
-  node.side), a stack of levels is "layers". Reaching for the same layout in
-  every diagram is the single thing that makes a course look repetitive.
-  VARY shapes too -- 2-4 different shapes per diagram.
-  Edges may set "style": "dashed" for an implied or optional relationship, and
-  "from" == "to" draws a self-loop (a retry, a recursive call).
-- "math" -> one equation. formula = matplotlib mathtext WITHOUT $...$.
-- "whiteboard" -> ALWAYS {{"lines":[...]}}. Each line mathtext or plain -- do not mix a math
-  symbol into an otherwise-English sentence, it renders wrong; keep math-only lines separate.
-- "slide" -> {{"title","bullets":[3-4 short strings],"highlight":""}}. No syntax on a slide.
+ACTION RULES:{view_action_rules}
 - "type"/"run"/"open"/"create" -> real code only, never LaTeX.
 - "run".output MUST be exactly what the code TYPED SO FAR would really print. Never
   describe output for a function/variable that a LATER step introduces.
@@ -347,8 +405,11 @@ LANGUAGE:
 
 QUALITY:
 - Narration teaches like a human; do not just read bullets. Narrate what's on screen THIS step.
-- If the user asks for IDE-only or no Manim, use only create/type/open/run.
-  Do not emit slide, diagram, whiteboard, math, or listing steps.
+- Manim views are OPT-IN. Unless the STRUCTURE block above lists slide /
+  diagram / whiteboard / math / listing, use only create/type/open/run, and do
+  not emit a view step for any reason — an intro, a roadmap and a recap are all
+  narration over an IDE frame. Steps that break this are dropped before the
+  script is written, which loses their narration too.
 - Never start with: "Welcome", "Welcome back", "Today we will learn",
   "In this masterclass", "I am your instructor", or "Let's dive in".
 - Start with a concrete scenario: cart, invoice, user, timeout, cache, request,
@@ -402,7 +463,28 @@ def call_groq(client, prompt: str, *, repair_context: str | None = None) -> dict
     return json.loads(resp.choices[0].message.content)
 
 
-def postprocess(data: dict, intent: str) -> dict:
+def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
+    # The prompt asks for IDE-only; this makes it true. A model that slips a
+    # roadmap slide in anyway would otherwise put Manim back into a video the
+    # caller never asked to explain, and the prompt is advice while this is a
+    # gate. Dropped rather than converted: the step's narration describes a
+    # slide that will not exist, so it cannot be spoken over an IDE frame.
+    if not allows_views(intent, explain=explain):
+        steps = data.get("steps") or []
+        kept = [s for s in steps if s.get("action") not in VIEW_ACTIONS]
+        # All-views means the model ignored the structure block outright.
+        # Keeping them lets validation fail loudly and the repair pass retry,
+        # which beats writing an empty script.
+        if kept:
+            if len(kept) < len(steps):
+                dropped = [s.get("action") for s in steps if s.get("action") in VIEW_ACTIONS]
+                print(f"[gen] dropped {len(dropped)} view step(s) {dropped} — "
+                      "views are opt-in; pass --explain to keep them.")
+            data["steps"] = kept
+        elif steps:
+            print("[gen] every step was a view step and none were asked for; "
+                  "leaving them for validation to reject.")
+
     if "files" not in data or data["files"] is None:
         data["files"] = {}
     if not data["files"] and intent != "theory":
@@ -447,17 +529,22 @@ def postprocess(data: dict, intent: str) -> dict:
     return data
 
 
-def generate(topic: str, *, voice: str = "en-US-AndrewNeural") -> tuple[dict, vs.Report]:
-    """Generate + validate + one repair round-trip. Returns (data, final_report)."""
+def generate(topic: str, *, voice: str = "kokoro:am_puck",
+             explain: bool = False) -> tuple[dict, vs.Report]:
+    """Generate + validate + one repair round-trip. Returns (data, final_report).
+
+    `explain` forces the Manim view track on for a topic that reads as
+    code-only; see allows_views.
+    """
     from groq import Groq  # deferred: gen_script.py stays importable without the groq package
 
     intent = detect_intent(topic)
     domain = detect_domain(topic)
-    prompt = build_prompt(topic, intent, domain)
+    prompt = build_prompt(topic, intent, domain, explain=explain)
 
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
     raw = call_groq(client, prompt)
-    data = postprocess(raw, intent)
+    data = postprocess(raw, intent, explain=explain)
     data["voice"] = voice
     data["intent"] = intent
     data["domain"] = domain
@@ -466,7 +553,7 @@ def generate(topic: str, *, voice: str = "en-US-AndrewNeural") -> tuple[dict, vs
     if report.errors:
         print(f"generation had {len(report.errors)} error(s); asking Groq for one repair pass...")
         raw2 = call_groq(client, prompt, repair_context=report.format())
-        data2 = postprocess(raw2, intent)
+        data2 = postprocess(raw2, intent, explain=explain)
         data2["voice"] = voice
         data2["intent"] = intent
         data2["domain"] = domain
@@ -488,6 +575,10 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=None,
                         help="explicit output path; normally omit and let --project decide")
     parser.add_argument("--force", action="store_true", help="write even if validation still has errors")
+    parser.add_argument("--explain", action="store_true",
+                        help="allow Manim views (slide/diagram/whiteboard/math/listing). "
+                             "Off by default: a video is IDE-only unless the topic asks to "
+                             "explain the subject, or this flag does.")
     args = parser.parse_args(argv)
 
     topic = " ".join(args.topic) or "URL shortener system design: architecture and request flow"
@@ -501,7 +592,7 @@ def main(argv=None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     args.out = str(out_path)
 
-    data, report = generate(topic)
+    data, report = generate(topic, explain=args.explain)
 
     print(report.format())
     if report.errors and not args.force:

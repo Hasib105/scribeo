@@ -395,7 +395,7 @@ def _beats(steps: list[tuple[str, object, float]],
 # titles wrap and fit; arrows route around nodes, clip to the actual shape,
 # fan apart when parallel and draw a loop when self-referential; node labels
 # wrap; animations batch into staggered beats.
-RENDERER_VERSION = 11
+RENDERER_VERSION = 14
 
 
 # Only stamped into a cache key when it isn't the historic 16:9 default, so

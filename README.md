@@ -165,6 +165,11 @@ uv run pytest
 }
 ```
 
+`files` declares every file the script may touch. A declaration with an empty
+body is a placeholder: it appears in the explorer and the tab strip at the step
+that first `create`s or `open`s it, not at frame one. Give a file a body here
+only if it is already in the workspace when the video starts.
+
 Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still work.
 
 ## Build

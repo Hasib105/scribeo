@@ -1,11 +1,11 @@
 ---
 name: tutorial-video
-description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for code-tutorial-video-gen with slides, diagrams, real code execution, and synced narration.
+description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for code-tutorial-video-gen with real code execution and synced narration. Videos are IDE-only unless the user asks for explanation views (slides, diagrams, whiteboard, math).
 ---
 
 # Tutorial Video & Masterclass Script Authoring
 
-`code-tutorial-video-gen` transforms a structured JSON tutorial script into a high-quality, synchronized video with natural neural voiceover (TTS), animated typing in a VS Code or Jupyter editor, terminal execution, and Manim visual slides and diagrams.
+`code-tutorial-video-gen` transforms a structured JSON tutorial script into a high-quality, synchronized video with natural neural voiceover (TTS), animated typing in a VS Code or Jupyter editor, and terminal execution. Manim views (slides, diagrams, whiteboard, math) are available but **off by default** — see below.
 
 ## Scope
 
@@ -13,11 +13,25 @@ description: Author comprehensive code tutorial videos, masterclasses, deep-dive
 - **Medium topic** → one 10–18 minute video, or 2–4 parts.
 - **Broad topic (OOP, DSA, system design)** → outline the series first, script one part, and say what the other parts cover. Don't pretend 6 minutes covers it.
 
-## Visual mode — only what was asked for
+## Visual mode — IDE only until asked
 
-Use `slide`, `diagram`, `whiteboard`, `math`, and `listing` **only when the user asks for them**. Default to the IDE alone (`create`, `type`, `open`, `run`).
+**A long video is `create` / `type` / `open` / `run` and nothing else.** No
+intro slide, no roadmap, no chapter card, no diagram, no recap — the teaching
+lives in `say` over an IDE frame. A diagram or a slide is an *explanation of the
+topic*, and explanations are opt-in.
 
-When they are asked for:
+The gate opens when the user asks for one — "explain", "with explanation",
+"diagram this", "add a roadmap" — and only for what they asked for. Adding a
+roadmap slide because the topic is broad, or a diagram because the concept feels
+abstract, is not the user asking.
+
+`gen_script.py` enforces this: `allows_views()` decides from the topic wording
+(or `--explain`), the shape catalog and diagram rules are held out of the prompt
+entirely on the IDE-only track, and `postprocess` **drops** any view step that
+comes back anyway. Hand-authored scripts get no such gate, so the rule is yours
+to keep.
+
+When views have been asked for:
 
 - `slide` — intro, roadmap, section title (`"centered": true`), recap, comparison. Narration must match the visible title, bullets, and highlight.
 - `diagram` — only when a mental model needs structure: relationships, memory references, architecture, data movement. Pick a `layout` that matches the idea and never write coordinates (see "Diagrams" below); shapes come from the catalog in `references/shapes.md`.
@@ -43,14 +57,26 @@ Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem
 
 ## Masterclass & Tutorial Architecture
 
-When full masterclasses or multi-chapter deep dives are requested, follow a structured progression:
+A masterclass is still IDE-only by default. Length is not a reason to add
+slides — a 40-minute course of `create`/`run` pairs on well-named files is the
+default shape, and chaptering comes from fresh files and narration:
+
+```
+[ Code 01_blueprint + Run ]  →  [ Code 02_self + Run ]  →  [ Code 03_state + Run ]  →  ...
+```
+
+**Only once the user has asked for explanation views**, the slide-framed
+progression below becomes available:
 
 ```
 [ Roadmap Slide ]  →  [ Chapter 1 Card ]  →  [ Code 01 + Run ]  →  [ Code 02 + Run ]  →  [ Chapter 2 Card ]  →  ...
 ```
 
-### 1. Opening Roadmap Slide
-For masterclasses and multi-topic deep dives, open with a roadmap slide establishing the curriculum:
+Sections 1 and 2 below describe that opt-in shape. Sections 3 and 4 apply
+always.
+
+### 1. Opening Roadmap Slide (opt-in)
+Once views are asked for, open a masterclass with a roadmap slide establishing the curriculum:
 ```json
 {
   "action": "slide",
@@ -73,8 +99,8 @@ For masterclasses and multi-topic deep dives, open with a roadmap slide establis
 }
 ```
 
-### 2. Chapter Title Slides
-Before introducing a new conceptual section, use a centered chapter title slide to create a clean visual transition:
+### 2. Chapter Title Slides (opt-in)
+With views asked for, a centered chapter card makes a clean transition into a new conceptual section:
 ```json
 {
   "action": "slide",
@@ -90,6 +116,13 @@ Before introducing a new conceptual section, use a centered chapter title slide 
 
 ### 3. Modular File Progression
 For multi-part concepts, create sequential, focused files (`01_empty_class.py`, `02_type_check.py`, etc.) or structured multi-file modules (`main.py`, `models.py`, `service.py`). Modular files keep terminal output clean and make each concept distinct.
+
+Declare all of them in `files` with an empty body — an empty declaration is a
+*placeholder*, and the explorer and tab strip stay empty of it until the step
+that `create`s or `open`s it. So a nine-file course opens on one file and grows
+a row per chapter, instead of spoiling the syllabus in frame one. Give a file a
+non-empty body in `files` only when it is genuinely already in the workspace
+(a data file, a module the lesson reads but never writes).
 
 ### 4. Paired Code & Run Actions
 Every code addition (`create` or `type`) must be paired with a corresponding `run` step that executes the code and displays the real terminal output:

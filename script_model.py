@@ -264,13 +264,28 @@ def _line_count(text: str) -> int:
     return text.count("\n") + (0 if text.endswith("\n") or text == "" else 1)
 
 
+def workspace_seed(data: dict) -> dict[str, str]:
+    """The files that exist on screen when the video opens.
+
+    A declaration with a body is a file that is already in the workspace. A
+    declaration with an empty body is a *placeholder* for something a later
+    step writes, and treating it as real is what made a nine-file course show
+    nine explorer rows and nine tabs before the first line was typed. Those
+    files appear at the step that creates or opens them instead.
+
+    Every name in `data["files"]` stays a legal `open`/`type` target — that
+    check reads the declaration, not this seed (see E-FILE-UNKNOWN).
+    """
+    return {name: text for name, text in (data.get("files") or {}).items() if text}
+
+
 def simulate(data: dict) -> list[StepState]:
     """Replay a normalized script's steps, tracking file/terminal state.
 
     Mirrors sync_video_gen.main()'s SCENE_CODE accumulation loop so the
     validator and the renderer never disagree about "what's on screen yet".
     """
-    files: dict[str, str] = dict(data.get("files") or {})
+    files: dict[str, str] = workspace_seed(data)
     active_file = data.get("active_file") or ""
     terminal_lines: list[str] = []
     pending_by_file: dict[str, tuple[int, int]] = {}

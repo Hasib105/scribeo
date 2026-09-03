@@ -57,7 +57,8 @@ USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
 SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
 
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
-DEFAULT_VOICE = "en-US-AndrewNeural"
+DEFAULT_VOICE = "kokoro:am_puck"
+
 
 
 def _check_gpu_available():
@@ -1788,16 +1789,33 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
 # scrolling editor pane, terminal panel docked at the bottom. This is the
 # pre-notebook renderer's chrome, restored behind {"ide": "vscode"} (the
 # helpers it uses — _build_file_tree, _draw_tab_strip, _scope_chain,
-# _draw_run_button, etc. — were kept in the module for exactly this). Sized
-# for 16:9; the sidebar shrinks (never grows past 260px) on narrower canvases.
+# _draw_run_button, etc. — were kept in the module for exactly this). Both
+# axes adapt to the canvas: see _vs_sidebar_width and VS_EDITOR_FRACTION.
 # ---------------------------------------------------------------------------
 
 VS_HEADER_H = 40
 VS_TAB_H = 40
 VS_BREADCRUMB_H = 30
 VS_TERMINAL_HEADER_H = 32
-VS_TERMINAL_H = 230
 VS_PAD = 20
+
+#: Editor's share of everything below the chrome; the terminal takes the rest,
+#: so the two panes read 60/40. It was a fixed 230px terminal, which is a
+#: different picture on every canvas — a quarter of a 16:9 frame, an eighth of
+#: a 9:16 one, with the editor holding dead space above it either way.
+VS_EDITOR_FRACTION = 0.60
+
+
+def _vs_sidebar_width():
+    """Explorer width for this canvas — zero when the canvas is vertical.
+
+    A 9:16 short is 1080px wide: even the capped 22% column spends a fifth of
+    the frame on a file tree that is unreadable on a phone, and the tabs
+    already name every file. Landscape has the room, so it keeps the tree.
+    """
+    if HEIGHT > WIDTH:
+        return 0
+    return min(310, int(WIDTH * 0.22))
 
 
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
@@ -1820,13 +1838,13 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     term_font = load_mono_font(TERM_FONT_SIZE)
     term_line_h = int(TERM_FONT_SIZE * 1.35)
 
-    # Wide enough for an icon + twistie + a real filename at UI_FONT_SMALL;
-    # still capped as a fraction so vertical/shorts frames keep their editor.
-    sidebar_w = min(310, int(WIDTH * 0.22))
+    sidebar_w = _vs_sidebar_width()
     tabs_y0 = VS_HEADER_H
     bc_y0 = tabs_y0 + VS_TAB_H
     editor_y0 = bc_y0 + VS_BREADCRUMB_H
-    editor_y1 = HEIGHT - VS_TERMINAL_H
+    # The pane area is what the title bar, tabs and breadcrumb leave; the
+    # editor takes VS_EDITOR_FRACTION of it and the terminal the remainder.
+    editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
 
     # ---- window title bar ----
     draw.rectangle([(0, 0), (WIDTH, VS_HEADER_H)], fill=panel)
@@ -1834,9 +1852,10 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.text((VS_PAD, 9), "● ● ●", fill=accent, font=title_font)
     draw.text((VS_PAD + 90, 9), title or "VS Code", fill=text_color, font=title_font)
 
-    # ---- explorer sidebar ----
-    _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
-                   small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
+    # ---- explorer sidebar (landscape only) ----
+    if sidebar_w:
+        _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
+                       small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
@@ -2598,11 +2617,19 @@ def prefetch_all_views(steps, durations=None):
             title = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
             jobs.append(("math", math_spec, title, dur, i))
         elif action == "whiteboard":
-            jobs.append(("whiteboard", step.get("whiteboard") or {}, "Derivation", dur, i))
+            wb = dict(step.get("whiteboard") or {})
+            if "reveal" in step and "reveal" not in wb:
+                wb["reveal"] = step["reveal"]
+            jobs.append(("whiteboard", wb, "Derivation", dur, i))
         elif action == "listing":
-            jobs.append(("listing", step.get("listing") or {}, "Code", dur, i))
+            listing = dict(step.get("listing") or {})
+            if "reveal" in step and "reveal" not in listing:
+                listing["reveal"] = step["reveal"]
+            jobs.append(("listing", listing, "Code", dur, i))
         else:  # slide
-            slide = step.get("slide") or {}
+            slide = dict(step.get("slide") or {})
+            if "reveal" in step and "reveal" not in slide:
+                slide["reveal"] = step["reveal"]
             jobs.append(("slide", slide, slide.get("title") or "", dur, i))
 
     if not jobs:
@@ -2832,7 +2859,10 @@ def main():
         data = normalize_script(json.load(f))
 
     title = data.get("title", "AI Tutorial")
-    files = dict(data["files"])
+    # Only the files that already have a body are on screen at frame one; the
+    # empty declarations appear at the step that creates or opens them. Same
+    # rule the validator replays — see `script_model.workspace_seed`.
+    files = sm.workspace_seed(data)
     active_file = data["active_file"]
     terminal_lines = []
     # Notebook state: each type/create grows the active cell; each run freezes
@@ -2922,10 +2952,15 @@ def main():
         cmd = step.get("cmd", "").strip()
         output = step.get("output", "")
 
+        # An IDE action is what brings its file into existence on screen; a
+        # view step (slide/diagram/…) must not, or a `slide` before the first
+        # `create` would open that file's tab early.
+        if action in sm.CODE_ACTIONS and target:
+            files.setdefault(target, "")
+
         # If switching to a new file/module, start a fresh notebook session
         if (action == "create" or (target and target != active_file)):
-            if target not in files:
-                files[target] = ""
+            files.setdefault(target, "")
             active_file = target
             completed_cells = []
             active_cell_code = ""
@@ -2941,7 +2976,7 @@ def main():
         # Update state for next step
         if action in ("create", "type") and add_code:
             cell_add = _notebook_cell_add(add_code, active_cell_code)
-            files[active_file] += add_code
+            files[active_file] = files.get(active_file, "") + add_code
             active_cell_code += cell_add
         elif action == "run":
             real_output = output
@@ -3005,12 +3040,19 @@ def main():
                     mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
                     clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
                 elif action == "whiteboard":
-                    clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
+                    wb = dict(step.get("whiteboard") or {})
+                    if "reveal" in step and "reveal" not in wb:
+                        wb["reveal"] = step["reveal"]
+                    clip = make_manim_view_clip("whiteboard", wb, audio, title="Derivation")
                 elif action == "listing":
-                    listing = step.get("listing") or {}
+                    listing = dict(step.get("listing") or {})
+                    if "reveal" in step and "reveal" not in listing:
+                        listing["reveal"] = step["reveal"]
                     clip = make_manim_view_clip("listing", listing, audio, title="Code")
                 else:  # slide
-                    slide = step.get("slide") or {}
+                    slide = dict(step.get("slide") or {})
+                    if "reveal" in step and "reveal" not in slide:
+                        slide["reveal"] = step["reveal"]
                     stitle = slide.get("title") or ""
                     clip = make_manim_view_clip("slide", slide, audio, title=stitle)
             else:

@@ -372,10 +372,15 @@ def _place_row(ids, sizes, region: Region, y: float, gap: float = 90) -> dict:
 
 
 def _place_column(ids, sizes, region: Region, x: float, gap: float = 70) -> dict:
-    total = sum(sizes[i][1] for i in ids) + gap * max(0, len(ids) - 1)
-    if total > region.h and len(ids) > 1:
-        gap = max(24.0, (region.h - sum(sizes[i][1] for i in ids)) / (len(ids) - 1))
-        total = sum(sizes[i][1] for i in ids) + gap * (len(ids) - 1)
+    is_vertical = region.h > region.w * 1.2
+    n = len(ids)
+    sum_h = sum(sizes[i][1] for i in ids)
+    if is_vertical and n > 1 and sum_h + gap * (n - 1) < region.h:
+        gap = min(200.0, (region.h - sum_h) / max(1, n))
+    total = sum_h + gap * max(0, n - 1)
+    if total > region.h and n > 1:
+        gap = max(24.0, (region.h - sum_h) / (n - 1))
+        total = sum_h + gap * (n - 1)
     y = region.cy - total / 2
     out = {}
     for nid in ids:
@@ -389,6 +394,7 @@ def _layered(levels, sizes, region: Region, horizontal: bool) -> dict:
     """Ranks along one axis, each rank centered on the other."""
     placed: dict[str, tuple] = {}
     n = len(levels)
+    is_vertical = region.h > region.w * 1.2
     if horizontal:
         widths = [max((sizes[i][0] for i in lv), default=MIN_W) for lv in levels]
         total = sum(widths) + 130 * max(0, n - 1)
@@ -399,9 +405,15 @@ def _layered(levels, sizes, region: Region, horizontal: bool) -> dict:
             x += band_w + gap
     else:
         heights = [max((sizes[i][1] for i in lv), default=MIN_H) for lv in levels]
-        total = sum(heights) + 110 * max(0, n - 1)
-        gap = 110.0 if total <= region.h else max(44.0, (region.h - sum(heights)) / max(1, n - 1))
-        y = region.y + max(0.0, (region.h - (sum(heights) + gap * (n - 1))) / 2)
+        sum_h = sum(heights)
+        gap = 110.0
+        if is_vertical and n > 1 and sum_h + gap * (n - 1) < region.h:
+            gap = min(200.0, (region.h - sum_h) / max(1, n))
+        total = sum_h + gap * max(0, n - 1)
+        if total > region.h and n > 1:
+            gap = max(44.0, (region.h - sum_h) / (n - 1))
+            total = sum_h + gap * (n - 1)
+        y = region.y + max(0.0, (region.h - total) / 2)
         for lv, band_h in zip(levels, heights, strict=False):
             placed.update(_place_row(lv, sizes, region, y + band_h / 2))
             y += band_h + gap
@@ -550,6 +562,7 @@ def layout_nodes(nodes: list, edges: list, layout: str = "auto",
     if kind == "matrix":
         kind = "grid"
 
+    is_vertical = region.h > region.w * 1.2
     if kind == "cycle":
         placed = _ring(ids, sizes, region)
     elif kind == "hub":
@@ -561,12 +574,12 @@ def layout_nodes(nodes: list, edges: list, layout: str = "auto",
     elif kind == "compare":
         placed = _compare(ids, by_id, sizes, region)
     elif kind == "timeline":
-        placed = _place_row(ids, sizes, region, region.cy)
+        placed = _place_column(ids, sizes, region, region.cx) if is_vertical else _place_row(ids, sizes, region, region.cy)
     elif kind == "layers":
         placed = _layered([[i] for i in ids], sizes, region, horizontal=False)
     elif kind == "flow":
         placed = _layered(_rank_nodes(ids, pairs) if pairs else [[i] for i in ids],
-                          sizes, region, horizontal=True)
+                          sizes, region, horizontal=not is_vertical)
     else:  # auto
         levels = _rank_nodes(ids, pairs) if pairs else []
         if not levels or len(levels) == 1:
@@ -613,7 +626,8 @@ def _fill_region(placed: dict, region: Region) -> dict:
         return placed
     # A single node IS the diagram, so let it fill: the usual cap exists to
     # stop a two-node diagram becoming two billboards, which cannot happen here.
-    cap = 2.4 if len(placed) == 1 else MAX_UPSCALE
+    is_vertical = region.h > region.w * 1.2
+    cap = 2.4 if len(placed) == 1 else (1.95 if is_vertical else MAX_UPSCALE)
     scale = min(region.w / bw, region.h / bh, cap)
     if scale <= 1.001:
         return placed

@@ -89,7 +89,7 @@ ENGLISH = SpokenLanguage(
     edge_voice="en-US-AndrewNeural",
     aliases=("eng", "english", "en-us", "en-gb"),
     deepgram_voice="aura-2-odysseus-en",
-    kokoro_voice="af_heart",
+    kokoro_voice="am_puck",
     groq_voice="troy",
 )
 
