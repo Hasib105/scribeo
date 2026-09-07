@@ -266,7 +266,7 @@ def plan_voice(
 #: A retry on a different key only helps for quota/rate errors. Anything else
 #: (bad request, revoked key, network down) fails the same way on every key.
 _RATE_LIMITED = re.compile(
-    r"\b429\b|RESOURCE_EXHAUSTED|rate.?limit|quota|too many requests|overloaded",
+    r"\b429\b|\b403\b|RESOURCE_EXHAUSTED|PERMISSION_DENIED|rate.?limit|quota|too many requests|overloaded|denied access",
     re.IGNORECASE,
 )
 

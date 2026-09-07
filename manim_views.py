@@ -45,7 +45,8 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # dropped it while scripts and the authoring guide kept advertising it).
 # v9: top-align slide bullet lists below header; support reveal: "all" for instant reveal.
 # v10: support 1-by-1 progressive reveal with top-aligned positioning.
-RENDERER_VERSION = 10
+# v11: larger slide bullet font size (30px) for improved readability.
+RENDERER_VERSION = 11
 
 
 
@@ -244,13 +245,13 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                     built.append(None)
                     continue
                 idx += 1
-                content = _typeset_line(raw, font_size=26, color_hex=PALETTE["ink"])
+                content = _typeset_line(raw, font_size=30, color_hex=PALETTE["ink"])
                 # A long bullet ran clean off the right edge — keep slightly-over lines legible.
                 if content.width > max_line_w:
                     content.scale_to_fit_width(max_line_w)
                 if numbered:
-                    marker = _text(f"{idx}", font_size=20, color=BG)
-                    badge = Circle(radius=0.22, color=_color("orange"), fill_opacity=1)
+                    marker = _text(f"{idx}", font_size=22, color=BG)
+                    badge = Circle(radius=0.25, color=_color("orange"), fill_opacity=1)
                     marker.move_to(badge.get_center())
                     group_marker = VGroup(badge, marker)
                 else:
@@ -259,7 +260,7 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                     from manim import RegularPolygon
                     group_marker = RegularPolygon(
                         n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
-                    ).scale(0.10).rotate(-math.pi / 2)
+                    ).scale(0.12).rotate(-math.pi / 2)
                 content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
                 content.align_to(group_marker, direction=__import__("numpy").array([0, 0, 0]))
                 built.append(_wrap_row(group_marker, content))
