@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // opencode already finds AGENTS.md and the skills in .claude/skills/ by itself.
+  // This file exists for one reason: opencode takes the FIRST instruction file it
+  // finds — AGENTS.md or CLAUDE.md — and stops, so our root AGENTS.md shadows
+  // CLAUDE.md entirely. `instructions` merges CLAUDE.md back in alongside it.
+  //
+  // Both spellings are listed because opencode's docs don't say whether these
+  // paths resolve from the project root or from this file's own directory;
+  // whichever one is wrong simply matches nothing.
+  //
+  // Skills are deliberately NOT listed here: they load on demand, and globbing
+  // them into `instructions` would force every skill into every context.
+  "instructions": ["CLAUDE.md", "../CLAUDE.md"]
+}
