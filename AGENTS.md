@@ -1,10 +1,45 @@
-# Agent Instructions & Shared Skills
+# Agent Instructions — shared by every agent
 
-This codebase uses .claude/skills/ as the single canonical source of truth for authoring skills:
+Read [CLAUDE.md](CLAUDE.md) first and treat it as binding. It is the single
+source of truth for repo rules; this file adds nothing to it, it only routes
+you there. In short, from CLAUDE.md:
 
-- **Tutorial & Masterclass Authoring**: [.claude/skills/tutorial-video/SKILL.md](.claude/skills/tutorial-video/SKILL.md)
-- **Shorts Authoring**: [.claude/skills/shorts/SKILL.md](.claude/skills/shorts/SKILL.md)
-- **Shape Catalog Reference**: [.claude/skills/tutorial-video/references/shapes.md](.claude/skills/tutorial-video/references/shapes.md)
-- **Validator Codes**: [.claude/skills/tutorial-video/references/validator-codes.md](.claude/skills/tutorial-video/references/validator-codes.md)
+- **Where files go** — the repo root holds engine modules only; scripts,
+  videos, audio and scratch live under `projects/<slug>/`. `paths.py` owns the
+  layout. Never pass an explicit `--out`.
+- **Commands** — everything runs through `uv run …`; never `pip install` into
+  `.venv`.
+- **Validation gate** — `validate_script.py` must pass with 0 errors.
+- **Engine changes stay green** — `ruff check .`, `pyright`, and
+  `pytest -m "not network"` all pass on `main`; `tests/test_frame_golden.py`
+  is a one-pixel gate, re-baseline only when pixels were meant to change.
 
-All agents (Claude Code, Codex, Antigravity, Opencode) inherit and follow these shared specifications.
+## Authoring skills — canonical source
+
+`.claude/skills/` is the canonical source of truth for authoring skills,
+regardless of which agent is running:
+
+- **Tutorial & masterclass authoring**: [.claude/skills/tutorial-video/SKILL.md](.claude/skills/tutorial-video/SKILL.md)
+- **Shorts authoring**: [.claude/skills/shorts/SKILL.md](.claude/skills/shorts/SKILL.md)
+- **Shape catalog reference**: [.claude/skills/tutorial-video/references/shapes.md](.claude/skills/tutorial-video/references/shapes.md)
+- **Validator codes**: [.claude/skills/tutorial-video/references/validator-codes.md](.claude/skills/tutorial-video/references/validator-codes.md)
+- **Masterclass template**: [.claude/skills/tutorial-video/references/masterclass-template.json](.claude/skills/tutorial-video/references/masterclass-template.json)
+
+Read the relevant SKILL.md before authoring or editing any script under
+`projects/<slug>/scripts/`.
+
+## Per-agent entry points
+
+Each agent reaches this same file through its own convention. The wrappers are
+pointers only — never copy rules into them, or they drift:
+
+| Agent | Reads | Wrapper |
+| --- | --- | --- |
+| Claude Code | `CLAUDE.md` + `.claude/skills/` | native |
+| Codex | `AGENTS.md` | this file |
+| opencode | `AGENTS.md`, plus `instructions` in `opencode.json` | [opencode.json](opencode.json) |
+| Antigravity | `AGENTS.md` | this file (plus [.antigravity/rules/inherit-agents.md](.antigravity/rules/inherit-agents.md)) |
+| Cursor | `.cursor/rules/*.mdc` | [.cursor/rules/inherit-agents.mdc](.cursor/rules/inherit-agents.mdc) |
+
+Adding another agent means adding one more pointer file that says "follow
+AGENTS.md" — not another copy of the spec.
