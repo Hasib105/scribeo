@@ -1,3 +1,8 @@
+---
+name: shorts
+description: Author 9:16 Python Shorts scripts for code-tutorial-video-gen using a real-world problem -> solution -> concept structure, British English narration, Kokoro EM_Punk voice, and code shown only inside the IDE editor.
+---
+
 # Python Shorts Skill
 
 Create Python Shorts using a **real-world problem → solution → concept** approach.
@@ -7,7 +12,7 @@ Create Python Shorts using a **real-world problem → solution → concept** app
 - Use **British English** spelling and phrasing.
 - Voice: **Kokoro EM_Punk** (`kokoro:am_puck`).
 - Video format: **9:16 vertical**.
-- Show code only inside a **Jupyter IDE/notebook-style interface**.
+- Show code only inside the **IDE editor** — no slides of code, no plain text.
 - Keep examples practical and production-oriented.
 - Never start by simply defining the Python topic.
 
@@ -50,10 +55,13 @@ REAL-WORLD PROBLEM
 
 - **9:16 vertical video**
 - Clean, modern developer aesthetic
-- **Jupyter IDE only** for all code
-- No VS Code
-- No terminal
-- No other IDEs
+- Code lives in the default `vscode` IDE layout. On a vertical canvas the
+  engine drops the EXPLORER file tree by itself, so a short is tabs +
+  breadcrumb + editor + terminal, full width — **do not** author a folder
+  structure to show off, and do not set `"ide"`.
+- The editor takes 60% of the pane area and the terminal 40%, so a `run`
+  step's output is a first-class shot. Keep `output` short enough to read
+  on a phone.
 - Code must be readable on a mobile screen
 - Keep code examples short
 - Use visual emphasis only when it helps explain the concept

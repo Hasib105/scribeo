@@ -34,10 +34,17 @@ class DiagramNode(BaseModel):
     id: str = ""
     label: str = ""
     label_color: str = ""
-    x: int = 100
-    y: int = 300
-    w: int = 140
-    h: int = 70
+    #: Optional on purpose. Absent means "the renderer places this", which is
+    #: the normal case — see `Diagram.layout`. A concrete int pins the node
+    #: exactly where the author put it. These used to default to 100/300, which
+    #: read as "every node is pinned to the same spot".
+    x: int | None = None
+    y: int | None = None
+    #: Size floors, not fixed sizes: a node always grows to fit its own label.
+    w: int | None = None
+    h: int | None = None
+    #: `compare` layout only — which column this node belongs to.
+    side: str = ""
     shape: str = "box"
     color: str = "blue"
     code: str = ""
@@ -66,14 +73,25 @@ class DiagramEdge(BaseModel):
 class Annotation(BaseModel):
     text: str = ""
     label: str = ""
-    x: float = 100
-    y: float = 100
+    #: Anchor this callout to a node id — `near` is what an author almost always
+    #: means, and it needs no coordinates. `side` is above|below|left|right.
+    near: str = ""
+    side: str = "above"
+    #: Historic explicit placement. Still honoured, but a diagram whose nodes are
+    #: laid out by the engine cannot know where to put these.
+    x: float | None = None
+    y: float | None = None
     size: int = 22
     color: str = ""
 
 
 class Diagram(BaseModel):
     title: str = ""
+    #: What KIND of picture this is. The renderer owns placement from here, so
+    #: an author describes the idea and never computes a pixel — see
+    #: `diagram_layout` for why asking for coordinates produced the same row of
+    #: boxes every time.
+    layout: str = "auto"
     direction: str = "LR"
     nodes: list[DiagramNode] = Field(default_factory=list)
     edges: list[DiagramEdge] = Field(default_factory=list)
@@ -92,8 +110,13 @@ class Whiteboard(BaseModel):
 
 class Slide(BaseModel):
     title: str = ""
+    subtitle: str = ""
     bullets: list[str] = Field(default_factory=list)
     highlight: str = ""
+    centered: bool = False
+    style: str = "bullet"
+
+    model_config = ConfigDict(extra="ignore")
 
 
 class Listing(BaseModel):
@@ -123,10 +146,14 @@ class Step(BaseModel):
 
 class Script(BaseModel):
     title: str = ""
-    ide: Literal["jupyter", "vscode"] = "jupyter"
+    ide: Literal["jupyter", "vscode"] = "vscode"
     files: dict[str, str] = Field(default_factory=dict)
     active_file: str = "main.py"
     voice: str = ""
+    #: narration language: a code, name or alias from `speech.LANGUAGES`
+    #: ("bn", "bangla", "Hindi"). Blank means English, and an unrecognised
+    #: value falls back to English rather than failing the render.
+    language: str = ""
     intent: str = ""
     domain: str = ""
     steps: list[Step] = Field(default_factory=list)
@@ -237,13 +264,28 @@ def _line_count(text: str) -> int:
     return text.count("\n") + (0 if text.endswith("\n") or text == "" else 1)
 
 
+def workspace_seed(data: dict) -> dict[str, str]:
+    """The files that exist on screen when the video opens.
+
+    A declaration with a body is a file that is already in the workspace. A
+    declaration with an empty body is a *placeholder* for something a later
+    step writes, and treating it as real is what made a nine-file course show
+    nine explorer rows and nine tabs before the first line was typed. Those
+    files appear at the step that creates or opens them instead.
+
+    Every name in `data["files"]` stays a legal `open`/`type` target — that
+    check reads the declaration, not this seed (see E-FILE-UNKNOWN).
+    """
+    return {name: text for name, text in (data.get("files") or {}).items() if text}
+
+
 def simulate(data: dict) -> list[StepState]:
     """Replay a normalized script's steps, tracking file/terminal state.
 
     Mirrors sync_video_gen.main()'s SCENE_CODE accumulation loop so the
     validator and the renderer never disagree about "what's on screen yet".
     """
-    files: dict[str, str] = dict(data.get("files") or {})
+    files: dict[str, str] = workspace_seed(data)
     active_file = data.get("active_file") or ""
     terminal_lines: list[str] = []
     pending_by_file: dict[str, tuple[int, int]] = {}

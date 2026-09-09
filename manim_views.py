@@ -17,10 +17,20 @@ import hashlib
 import json
 import os
 
-from canvas import looks_like_math, render_latex_to_image, resolve_math_reveal, _sanitize_mathtext
+from canvas import _sanitize_mathtext, looks_like_math, render_latex_to_image, resolve_math_reveal
 from manim_engine import (
-    ASSETS_MANIM_DIR, PALETTE, PIXEL_W, PIXEL_H, FRAME_W, FRAME_H, BG,
-    _to_manim, _size, _color, _text, render_scene_to_mp4, manim_available,
+    _PX_KEY,
+    ASSETS_MANIM_DIR,
+    BG,
+    FRAME_W,
+    PALETTE,
+    PIXEL_H,
+    PIXEL_W,
+    _color,
+    _size,
+    _text,
+    _to_manim,
+    manim_available,
 )
 
 TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
@@ -28,13 +38,23 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # for unchanged scene content, so old cache entries must not be reused.
 # v4: slide view drops the "Notes" kicker label and the highlight footer
 # pill — same payload, different pixels.
-# v5: IDE warm palette + monospace (Consolas) matching the code editor.
-RENDERER_VERSION = 5
+# v6: Centered chapter title cards + non-dimmed slide bullets.
+# v7: math view drops its redundant "EQUATION" kicker.
+# v8: listing/slide rows are centred in the body and a long line is fitted
+# rather than running off the right edge; slide.highlight renders again (v4
+# dropped it while scripts and the authoring guide kept advertising it).
+# v9: top-align slide bullet lists below header; support reveal: "all" for instant reveal.
+# v10: support 1-by-1 progressive reveal with top-aligned positioning.
+# v11: larger slide bullet font size (30px) for improved readability.
+RENDERER_VERSION = 11
+
+
 
 
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
     payload_json = json.dumps(
-        {"v": RENDERER_VERSION, "kind": kind, "p": payload, "t": round(duration, 2), "title": title, "fps": fps},
+        {"v": RENDERER_VERSION, "kind": kind, "p": payload, "t": round(duration, 2),
+         "title": title, "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {})},
         sort_keys=True, ensure_ascii=False,
     )
     return hashlib.sha1(payload_json.encode("utf-8")).hexdigest()[:16]
@@ -44,7 +64,7 @@ def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -
     """Cached matplotlib-mathtext render to a transparent PNG file path."""
     if color_hex is None:
         color_hex = PALETTE["ink"]
-    key = hashlib.sha1(f"{latex}|{fontsize}|{color_hex}".encode("utf-8")).hexdigest()[:16]
+    key = hashlib.sha1(f"{latex}|{fontsize}|{color_hex}".encode()).hexdigest()[:16]
     os.makedirs(TEX_CACHE_DIR, exist_ok=True)
     path = os.path.join(TEX_CACHE_DIR, f"tex_{key}.png")
     if os.path.exists(path) and os.path.getsize(path) > 0:
@@ -62,11 +82,11 @@ def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -
 def require_math_backend(context: str = "") -> None:
     try:
         import matplotlib  # noqa: F401
-    except ImportError:
+    except ImportError as exc:
         raise SystemExit(
-            f"Math typesetting needs matplotlib (mathtext backend), which is not installed"
+            "Math typesetting needs matplotlib (mathtext backend), which is not installed"
             f"{f' ({context})' if context else ''}. Run: pip install matplotlib"
-        )
+        ) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -78,13 +98,13 @@ MARGIN_PX = 80
 
 
 def _add_chrome(scene_steps: list, mode_label: str, title: str):
-    """Header bar + mode label + title, matching the diagram scene's chrome."""
-    from manim import Rectangle, Line
+    """Mode label + title, matching the diagram scene's chrome.
 
-    bar = Rectangle(
-        width=FRAME_W, height=_size(0, HEADER_BAR_H_PX)[1],
-        stroke_width=0, fill_color=PALETTE.get("ink", "#1a1a2e"), fill_opacity=0.0,
-    )
+    There used to be a header-bar Rectangle here too, built with
+    `fill_opacity=0.0` and never appended to `scene_steps` — invisible twice
+    over. Removed rather than revived: the chrome has read as label + title in
+    every rendered clip to date.
+    """
     if mode_label:
         mode_txt = _text(mode_label.upper(), font_size=16, color=_color("gray"))
         mode_txt.move_to(_to_manim(MARGIN_PX + 60, 26))
@@ -106,7 +126,7 @@ def _wrap_row(*parts):
     for a math-looking line), which forces Group. Picking the right container
     up front means the reveal animation just checks isinstance() on the row.
     """
-    from manim import VGroup, Group, VMobject
+    from manim import Group, VGroup, VMobject
     if all(isinstance(p, VMobject) for p in parts):
         return VGroup(*parts)
     return Group(*parts)
@@ -120,7 +140,7 @@ def _reveal_anim(mob, cls_write, cls_fade):
 def _play_queue(scene, steps, duration: float, draw_frac: float = 0.82):
     """Same timing model as the diagram scene: proportional run-time by
     weight, floored at one frame, rescaled if the floor makes it overrun."""
-    from manim import Create, Write, FadeIn, FadeOut, AnimationGroup
+    from manim import AnimationGroup, Create, FadeIn, FadeOut, Write
 
     draw_budget = max(0.5, duration * draw_frac)
     hold = max(0.15, duration - draw_budget)
@@ -134,7 +154,7 @@ def _play_queue(scene, steps, duration: float, draw_frac: float = 0.82):
     raw_rts = [max(floor_rt, draw_budget * (w / total_w)) for _, _, w in steps]
     scale = draw_budget / sum(raw_rts) if sum(raw_rts) > draw_budget else 1.0
 
-    for (kind, mob, _w), rt in zip(steps, raw_rts):
+    for (kind, mob, _w), rt in zip(steps, raw_rts, strict=True):
         rt = max(floor_rt, rt * scale)
         if kind == "create":
             scene.play(Create(mob), run_time=rt)
@@ -190,18 +210,19 @@ def _typeset_line(line: str, *, font_size: int, color_hex: str):
 # listing / whiteboard — numbered or bulleted progressive reveal
 # ---------------------------------------------------------------------------
 
-def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None):
+def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None, dim_previous: bool = True):
     """Numbered or bulleted progressive reveal. `payload["footer"]` (used by
     the slide builder) adds a highlighted pill after the last line.
 
     mode_label: overrides the default "Derivation"/"Notes" kicker above the
     title — pass "" to show just the title (the slide builder does this;
     a slide is the title card itself, not annotated notes)."""
-    from manim import Scene, VGroup, Group, Circle, RoundedRectangle
+    from manim import Circle, RoundedRectangle, Scene, VGroup
 
     lines = [str(x) for x in (payload.get("lines") or [])]
     numbered = payload.get("style", "numbered") != "bullet"
     footer = payload.get("footer") or ""
+    reveal = str(payload.get("reveal") or "progressive").lower()
     if mode_label is None:
         mode_label = "Derivation" if numbered else "Notes"
 
@@ -211,39 +232,60 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
             _add_chrome(steps, mode_label, title)
 
             body_top = _to_manim(MARGIN_PX, HEADER_BAR_H_PX + 50)
-            y = body_top[1]
             prev_mob = None
             row_h = _size(0, 68)[1]
             weight_each = 14.0
+            # Width available to a line, after the margins and the marker.
+            max_line_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0] - 0.8
 
+            built = []
             idx = 0
             for raw in lines:
                 if not raw.strip():
-                    y -= row_h * 0.5
+                    built.append(None)
                     continue
                 idx += 1
-                content = _typeset_line(raw, font_size=26, color_hex=PALETTE["ink"])
+                content = _typeset_line(raw, font_size=30, color_hex=PALETTE["ink"])
+                # A long bullet ran clean off the right edge — keep slightly-over lines legible.
+                if content.width > max_line_w:
+                    content.scale_to_fit_width(max_line_w)
                 if numbered:
-                    marker = _text(f"{idx}", font_size=20, color=BG)
-                    badge = Circle(radius=0.22, color=_color("orange"), fill_opacity=1)
+                    marker = _text(f"{idx}", font_size=22, color=BG)
+                    badge = Circle(radius=0.25, color=_color("orange"), fill_opacity=1)
                     marker.move_to(badge.get_center())
                     group_marker = VGroup(badge, marker)
                 else:
-                    # Handwritten fonts (Segoe Print, Ink Free, …) lack ▸/▶
-                    # glyphs and render them as hex boxes — draw the chevron.
-                    from manim import RegularPolygon
                     import math
+
+                    from manim import RegularPolygon
                     group_marker = RegularPolygon(
                         n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
-                    ).scale(0.10).rotate(-math.pi / 2)
-                group_marker.move_to([body_top[0] + 0.28, y, 0])
+                    ).scale(0.12).rotate(-math.pi / 2)
                 content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
-                content.align_to(group_marker, direction=__import__("numpy").array([0, 1, 0]))
-                row = _wrap_row(group_marker, content)
-                steps.append(("dim_write", (row, prev_mob), weight_each))
-                prev_mob = row
-                y -= row_h
+                content.align_to(group_marker, direction=__import__("numpy").array([0, 0, 0]))
+                built.append(_wrap_row(group_marker, content))
 
+            rows = [r for r in built if r is not None]
+            # Top-align bullets starting cleanly below the title header rather than
+            # pushing 2-3 bullets into the vertical middle of the screen.
+            top_limit = body_top[1] - _size(0, 15)[1]
+            spacing = row_h * (0.45 if len(rows) <= 4 else 0.28)
+            y = top_limit
+
+            for item in built:
+                if item is None:
+                    y -= row_h * 0.5
+                    continue
+                item.move_to([body_top[0] + 0.28 + item.width / 2,
+                              y - item.height / 2, 0])
+                if dim_previous:
+                    steps.append(("dim_write", (item, prev_mob), weight_each))
+                else:
+                    steps.append(("write", item, weight_each))
+                prev_mob = item
+                y -= item.height + spacing
+
+            pill_group = None
             if footer:
                 pill_text = _text(footer, font_size=24, color=BG, weight="BOLD")
                 pill = RoundedRectangle(
@@ -256,7 +298,22 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                 pill_group.move_to(_to_manim(PIXEL_W / 2, PIXEL_H - 70))
                 steps.append(("fade", pill_group, 12.0))
 
-            _play_queue(self, steps, duration)
+            if reveal == "all":
+                from manim import AnimationGroup, FadeIn, Write
+                chrome_anims = [_reveal_anim(mob, Write, FadeIn) for _, mob, w in steps if w in (6.0, 10.0)]
+                row_anims = [_reveal_anim(item, Write, FadeIn) for item in built if item is not None]
+                if pill_group is not None:
+                    row_anims.append(FadeIn(pill_group))
+                enter_rt = min(0.65, max(0.25, duration * 0.2))
+                if chrome_anims:
+                    self.play(AnimationGroup(*chrome_anims), run_time=min(0.35, enter_rt * 0.6))
+                if row_anims:
+                    self.play(AnimationGroup(*row_anims), run_time=enter_rt)
+                elapsed = (min(0.35, enter_rt * 0.6) if chrome_anims else 0) + (enter_rt if row_anims else 0)
+                hold_time = max(0.1, duration - elapsed)
+                self.wait(hold_time)
+            else:
+                _play_queue(self, steps, duration)
 
     return ListingScene
 
@@ -277,7 +334,11 @@ def build_math_scene(payload: dict, title: str, duration: float):
         def construct(self):
             require_math_backend("math view")
             steps = []
-            _add_chrome(steps, "Equation", title or caption or "Key equation")
+            # No "EQUATION" kicker. The caption already titles the frame, so
+            # the kicker was a second, tinier, grey label in the corner saying
+            # what the big centered one said — it read as a rendering artifact.
+            # The slide view dropped its "Notes" kicker for the same reason (v4).
+            _add_chrome(steps, "", title or caption or "Key equation")
 
             prefixes = []
             for k in range(1, n_chunks + 1):
@@ -324,9 +385,39 @@ def build_math_scene(payload: dict, title: str, duration: float):
 
 def build_slide_scene(payload: dict, title: str, duration: float):
     slide_title = payload.get("title") or title or ""
+    subtitle = payload.get("subtitle") or ""
     bullets = [str(x) for x in (payload.get("bullets") or [])]
-    listing_payload = {"lines": bullets, "style": "bullet"}
-    return build_listing_scene(listing_payload, slide_title, duration, mode_label="")
+    centered = payload.get("centered", False) or (not bullets and bool(slide_title))
+    style = payload.get("style", "bullet")
+    reveal = payload.get("reveal", "progressive")
+
+    if centered or (not bullets and bool(slide_title)):
+        from manim import FadeIn, Scene, VGroup
+
+        class CenteredTitleScene(Scene):
+            def construct(self):
+                title_mob = _text(slide_title.upper()[:64], font_size=46, color=_color("orange"), weight="BOLD")
+                if subtitle:
+                    sub_mob = _text(subtitle[:80], font_size=28, color=_color("cyan"), weight="NORMAL")
+                    sub_mob.next_to(title_mob, __import__("numpy").array([0, -1, 0]), buff=0.45)
+                    group = VGroup(title_mob, sub_mob)
+                else:
+                    group = VGroup(title_mob)
+                group.move_to(_to_manim(PIXEL_W / 2, PIXEL_H / 2))
+
+                # Snappy entrance so it is centered and immediately visible
+                enter_rt = min(0.6, max(0.25, duration * 0.25))
+                self.play(FadeIn(group), run_time=enter_rt)
+                hold_time = max(0.1, duration - enter_rt)
+                self.wait(hold_time)
+
+        return CenteredTitleScene
+
+    listing_payload = {"lines": bullets, "style": style,
+                       "footer": payload.get("highlight") or "",
+                       "reveal": reveal}
+    return build_listing_scene(listing_payload, slide_title, duration, mode_label="", dim_previous=False)
+
 
 
 # ---------------------------------------------------------------------------

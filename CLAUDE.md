@@ -18,6 +18,7 @@ projects/<slug>/
 
 .cache/manim/            shared content-hashed Manim clips
 .cache/runs/             shared code-execution results
+.cache/icons/            file-type icons fetched on demand (icons/README.md)
 ```
 
 `paths.py` is the single source of truth for this layout. `projects/` and
@@ -46,6 +47,11 @@ uv run render.py my-course --skip-rendered # only what's missing
 
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 uv run gen_script.py "<topic>" --project <slug>
+uv run gen_script.py "<topic>" --project <slug> --explain   # allow slides/diagrams
+
+uv run ruff check .                  # lint (--fix to apply)
+uv run pyright                       # types
+uv run pytest -q -m "not network"    # tests, minus the provider ones
 ```
 
 Everything runs through **uv** — no venv activation. Dependencies are in
@@ -57,3 +63,15 @@ environment up. Never `pip install` into `.venv` directly.
 `validate_script.py` must pass with 0 errors before a script is considered
 done. Fix every ERROR; for each WARNING either fix it or be able to say why
 it's fine.
+
+## Engine changes must stay green
+
+`ruff check .`, `pyright` and `pytest -m "not network"` all pass on `main`, and
+CI runs them on every pull request. Keep it that way — this repo has no
+known-red baseline to hide behind. Both tools are configured in
+`pyproject.toml`, with a written reason beside every carve-out; extend the
+reasons rather than silently widening an ignore list.
+
+`tests/test_frame_golden.py` is a pixel gate: it fails if a render changes by
+one pixel. When pixels were *meant* to change, re-baseline with
+`uv run tests/test_frame_golden.py --record` and say so in the commit.

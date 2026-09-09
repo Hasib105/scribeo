@@ -1,38 +1,43 @@
-# validate_script.py codes
+# Validator Error and Warning Codes
 
-Run: `.venv/Scripts/python.exe validate_script.py <path> [--execute] [--json] [--warnings-as-errors]`
+`validate_script.py` validates tutorial script JSONs against the schema and simulated playback state. Run with `--execute` for ground-truth execution verification.
 
-Exit 0 = no errors (warnings may still be present). Exit 1 = has errors.
+## Error Codes (Must be fixed — video generation will fail or produce broken clips)
 
-## Errors — must fix
-
-| code | meaning | fix |
+| Code | Cause | Fix |
 |---|---|---|
-| `E-SCHEMA` | The JSON doesn't match the step model at all (bad types, etc). | Check the field types against `step-schema.md`. |
-| `E-ACTION` | Unknown `action` string. | Use one of the actions in `step-schema.md`. |
-| `E-SIMULATE` | Couldn't replay the file/terminal state (usually a malformed `files`). | Check `files`/`active_file` are consistent. |
-| `E-SHAPE` | A diagram node uses a shape name that doesn't exist. | Pick a real name from `shapes.md`; the error includes nearest-match suggestions. |
-| `E-SHAPE-DEAD` | A shape name that used to be documented but has no renderer (`heptagon`, `decagon`, `heart`, `donut`). | Use the suggested substitute (the error names it). |
-| `E-DIAGRAM-EMPTY` | `diagram` action with no `nodes`. | Add at least one node. |
-| `E-NODE-ID` | A node is missing `id`, has a duplicate `id`, or an edge references an id that doesn't exist. | Give every node a unique `id`; check edge `from`/`to`. |
-| `E-PAYLOAD-MISSING` | The view payload (`math`/`whiteboard`/`slide`) is empty or missing its required field. | Fill in `formula`/`lines`/`bullets` etc. |
-| `E-NO-PAYLOAD` | `type`/`create` step with empty `add`. | Add code, or change the action. |
-| `E-LATEX-IN-CODE` | Typed code looks like it contains LaTeX (`\frac`, `$...$`, etc). | Move math into a `math` step (rule R6). |
-| `E-FILE-UNKNOWN` | `open` references a file that was never created. | Use `create` first, or fix the filename. |
-| `E-CMD-FILE` | A `run` step's `cmd` references a `.py` file that isn't a known file yet. | Fix the filename, or move the `run` step later. |
-| `E-OUTPUT-UNGROUNDED` | The scripted `output` mentions a word that doesn't appear anywhere in the code typed so far — **this is complaint #1: fabricated terminal output.** If the identifier IS typed later, the message says which step. | Move the `run` step after that step, or fix the output to match what's actually on screen. |
-| `E-OUTPUT-EXCEEDS-PRINTS` | `output` has more lines than the code has `print()` calls, with no loop/comprehension that could produce more. | The output is too long for what the code does — shorten it or add the missing loop. |
-| `E-SAY-WRONG-STEP` | Narration mentions an identifier that isn't typed until a *later* step — **complaint #2: narrating the wrong thing.** | Rewrite `say` to describe what's actually on screen in this step. |
-| `E-OUTPUT-MISMATCH` | (`--execute` only) The real executed output differs from the scripted `output`. | Copy the real output shown in the error into the JSON, then re-check `say` still matches (rule R2). |
+| `E-SCHEMA` | Malformed JSON structure or invalid field types. | Ensure JSON matches `Script` and `Step` schema in `script_model.py`. |
+| `E-ACTION` | Unknown action string. | Use supported actions: `type`, `create`, `open`, `run`, `slide`, `diagram`, `whiteboard`, `math`, `listing`, `switch_scene`. |
+| `E-NO-PAYLOAD` | `type` or `create` step has empty or whitespace-only `add`. | Provide non-empty code to type in `add`. |
+| `E-LATEX-IN-CODE` | LaTeX formula detected in code editor string (`\frac`, `\sum`, `$...$`). | Use `"action": "math"` for mathematical formulas instead of typing them into code files. |
+| `E-FILE-UNKNOWN` | `open` references a file that has not been created yet. | Use `create` first to initialize the file before calling `open`. |
+| `E-CMD-FILE` | `run` command references a file that does not exist in the script at this point. | Check filename spelling in `cmd` and ensure the target file was created in an earlier step. |
+| `E-OUTPUT-MISMATCH` | Scripted `output` does not match the actual execution stdout/stderr when validated with `--execute`. | Update `output` to match the exact string produced by the runtime execution. |
+| `E-OUTPUT-UNGROUNDED` | `output` contains words or identifiers that were never printed or created in the code so far. | Ensure the code actually computes or prints what is written in `output`. |
+| `E-OUTPUT-EXCEEDS-PRINTS` | `output` contains more output lines than `print()` calls in non-looping code. | Ensure every printed line corresponds to actual code execution. |
+| `E-SAY-WRONG-STEP` | Narration mentions an identifier (class/function/variable) before it has been typed. | Only narrate concepts and identifiers that are on screen in this step or preceding steps. |
+| `E-DIAGRAM-EMPTY` | `diagram` step has an empty `nodes` list. | Add at least one node with `id`, `shape` and `label`. Coordinates are not needed — set `diagram.layout`. |
+| `E-LAYOUT` | `diagram.layout` is not a known arrangement. | Use one of: `auto`, `flow`, `layers`, `tree`, `cycle`, `hub`, `grid`, `compare`, `timeline`. |
+| `E-PLOT-SPEC` | A `plot` node has no `plot` spec, an unknown `kind`, mismatched `x`/`y` lengths, or no data at all. | Add `plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}`. |
+| `E-PLOT-EXPR` | A plot `expr` uses something outside the whitelist. | Expressions may use `x`, `+ - * / ** %`, and `sin/cos/tan/exp/log/sqrt/tanh/erf/abs/min/max`, plus `pi`/`e`/`tau`. |
+| `E-CIRCUIT-SPEC` | A `circuit` node has no `circuit` spec with `parts`. | Add `circuit: {"parts": [{"type": "battery", "label": "9V"}], "loop": true}`. |
+| `E-CIRCUIT-PART` | An unknown circuit part type. | The error lists every valid part; the map is explicit so an invented name cannot reach the renderer. |
+| `E-SMILES` | `mol:<SMILES>` is not a parseable molecule. | e.g. `mol:c1ccccc1` (benzene), `mol:CCO` (ethanol). Note an EMPTY SMILES parses to a zero-atom molecule and is rejected too. |
+| `E-NODE-ID` | Node is missing `id`, contains duplicate `id`, or an edge references a non-existent node `id`. | Assign unique string IDs to each node and match `from`/`to` edge pointers. |
+| `E-SHAPE` / `E-SHAPE-DEAD` | Node specifies an unrecognized shape or a dead/deprecated shape. | Refer to `references/shapes.md` for valid shapes. |
+| `E-PAYLOAD-MISSING` | `slide`, `math`, `whiteboard`, or `listing` action missing required payload. | Add `slide: { "title": "...", "bullets": [...] }` or equivalent payload. |
 
-## Warnings — fix or justify
+## Warning Codes
 
-| code | meaning |
-|---|---|
-| `W-ACTION-UNHANDLED` | Action is schema-valid but the current renderer build doesn't have a clip factory for it yet. Should not occur on this pipeline version — if you see it, the renderer regressed. |
-| `W-SAY-CODE-MISMATCH` | This step's `add` introduces new identifiers that `say` never mentions (in any underscore/camelCase-split form). Weaker version of `E-SAY-WRONG-STEP` — fix by naming what you're typing. |
-| `W-SAY-LENGTH` | Narration is under ~4 words (clip will feel rushed) or over ~70 (dead air after typing finishes). |
-| `W-CODE-WIDTH` | A source line is over 72 chars — it will wrap, and the gutter numbering desyncs from what's visually a "line." |
-| `W-OUTPUT-NO-PRINT` | A `run` step has a `cmd` but empty `output` — confirm that's intentional (e.g. a script with no stdout). |
-| `W-OUTPUT-NUMBER-UNGROUNDED` | `output` has a number not present in the code, and the code has no arithmetic that could produce it. Weak heuristic — only fires when the code truly can't compute anything. |
-| `W-EXEC-REFUSED` | (`--execute` only) The safety gate in `code_runner.py` refused to run this step's code (e.g. it imports `subprocess`). Scripted `output` is used instead — write it carefully, since it won't be double-checked. |
+| Code | Cause | Fix |
+|---|---|---|
+| `W-SAY-CODE-MISMATCH` | A step introduces a new class, function, or variable name, but the narration does not mention it. | Mention the declared identifier (or a natural variation) in the step's `say` string. |
+| `W-CODE-WIDTH` | Source code line exceeds 72 characters. | Wrap long lines so code fits cleanly in the editor window without gutter overflow. |
+| `W-SAY-LENGTH` | Slide bullet exceeds 70 characters, or narration is under 4 words or over 70 words. | Keep bullets concise (<= 70 chars) and maintain natural, balanced narration pacing. |
+| `W-OUTPUT-NO-PRINT` | `run` step specifies a command but empty output. | If the command produces output, provide it in `output`. If silent (e.g. exit code 0 without stdout), this warning can be ignored. |
+| `W-IDE-JUPYTER` | Script sets `"ide": "jupyter"` on non-Python files. | Jupyter is Python-only. For multi-language tutorials, omit `ide` or use `"ide": "vscode"`. |
+| `W-DIAGRAM-PINNED` | Every node carries explicit `x`/`y`, bypassing the layout engine. | Drop the coordinates and set `diagram.layout`; nodes then size to their labels and arrows route around them. |
+| `W-DIAGRAM-PARTIAL-XY` | Some nodes are pinned and some are not, so auto-placed nodes may land on the pinned ones. | Pin all of them or none. |
+| `W-PLOT-DOMAIN` | A function plot has no `domain`, so it is drawn over `[0, 1]`. | Set `domain: [lo, hi]` to the range that actually shows the behaviour. |
+| `W-STEM-EXTRA` | A `circuit` or `mol:` node needs the optional `stem` extra, which isn't installed. | `uv sync --extra stem`. Without it the node renders as its plain shape. |
+| `W-ICON-UNKNOWN` | The resolver already learned this concept has no glyph in any of Iconify's 237 sets, so the node renders as its plain shape. | Name a more common object, or use `plot` if it is really a chart. Only fires for a concept looked up before; an unseen name is resolved at render time. |

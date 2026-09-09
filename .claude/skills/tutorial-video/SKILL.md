@@ -1,166 +1,370 @@
 ---
 name: tutorial-video
-description: >
-  Author or fix a tutorial script JSON for the code-tutorial-video-gen
-  pipeline — Python tutorials with explanation and computer-science tutorials
-  with explanation, rendered as narrated VS-Code typing, real terminal
-  output, and Manim diagrams/slides/whiteboards. Use when the user asks to
-  make, plan, script, or fix a tutorial video, a lesson script, a tutorial
-  script JSON, or a video about a Python or CS topic.
+description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for code-tutorial-video-gen with real code execution and synced narration. Videos are IDE-only unless the user asks for explanation views (slides, diagrams, whiteboard, math).
 ---
 
-# Tutorial video script authoring
+# Tutorial Video & Masterclass Script Authoring
 
-This pipeline turns one JSON script into a narrated video: `uv run render.py
-<slug>/<stem>` reads `projects/<slug>/scripts/<stem>.json`, generates TTS per
-step, renders each step to a clip (VS Code-style IDE, or a Manim view), and
-concatenates them into `projects/<slug>/videos/<stem>.mp4`. Every step's `say`
-sets that clip's duration.
+`code-tutorial-video-gen` transforms a structured JSON tutorial script into a high-quality, synchronized video with natural neural voiceover (TTS), animated typing in a VS Code or Jupyter editor, and terminal execution. Manim views (slides, diagrams, whiteboard, math) are available but **off by default** — see below.
 
-## Where files go — read this before creating anything
+## Scope
 
-Every script, video and audio file lives under `projects/<slug>/`. Nothing
-goes in the repo root, and no new top-level folder is ever created for a
-series.
+- **Narrow topic** → one focused 5–8 minute video.
+- **Medium topic** → one 10–18 minute video, or 2–4 parts.
+- **Broad topic (OOP, DSA, system design)** → outline the series first, script one part, and say what the other parts cover. Don't pretend 6 minutes covers it.
 
-```
-projects/<slug>/
-  scripts/<stem>.json    author the script HERE
-  videos/<stem>.mp4      render lands here automatically
-  assets/<stem>/         that script's TTS audio
-  build/                 one-off generator scripts, notes, metadata JSON
-```
+## Visual mode — IDE only until asked
 
-* New series → `uv run render.py --new <slug>` first, then author into
-  `projects/<slug>/scripts/`.
-* Existing series → `uv run render.py --list` to see the slugs.
-* Non-script JSON (metadata, notes) belongs in `build/`, never in
-  `scripts/` — anything in `scripts/` is treated as renderable.
-* Never pass an explicit output path. `paths.py` derives the video and
-  assets directory from the script path; overriding it is how files ended up
-  scattered.
+**A long video is `create` / `type` / `open` / `run` and nothing else.** No
+intro slide, no roadmap, no chapter card, no diagram, no recap — the teaching
+lives in `say` over an IDE frame. A diagram or a slide is an *explanation of the
+topic*, and explanations are opt-in.
 
-## Why this skill exists — the three real bugs it prevents
+The gate opens when the user asks for one — "explain", "with explanation",
+"diagram this", "add a roadmap" — and only for what they asked for. Adding a
+roadmap slide because the topic is broad, or a diagram because the concept feels
+abstract, is not the user asking.
 
-1. **Fabricated terminal output.** A `run` step's `output` used to be
-   whatever the LLM typed, not what the code actually prints — the video
-   could show output for a function that doesn't exist yet. The pipeline now
-   really executes `run` steps (see `code_runner.py`), but the script you
-   write should still be internally honest, because `validate_script.py`
-   will catch a mismatch as a hard error.
-2. **Narration/code mismatch.** A step's `say` narrating a different
-   function than the one in `add`. Caught as `W-SAY-CODE-MISMATCH` /
-   `E-SAY-WRONG-STEP`.
-3. **Invented shape names.** The Manim diagram renderer silently draws a
-   plain box for any shape name it doesn't recognize. `references/shapes.md`
-   is the complete, verified list — never use a name that isn't in it.
+`gen_script.py` enforces this: `allows_views()` decides from the topic wording
+(or `--explain`), the shape catalog and diagram rules are held out of the prompt
+entirely on the IDE-only track, and `postprocess` **drops** any view step that
+comes back anyway. Hand-authored scripts get no such gate, so the rule is yours
+to keep.
 
-## The six rules
+When views have been asked for:
 
-- **R1 — Never invent terminal output.** A `run` step's `output` must be
-  exactly what the code typed *so far* prints. If unsure, don't guess —
-  leave it and let `validate_script.py --execute` tell you the real value,
-  or run the accumulated file yourself with `uv run python <file>`.
-  Never write output for code that appears in a *later* step.
-- **R2 — One idea per step; narrate what's on screen.** `say` must name the
-  identifiers *this* step's `add` introduces, and must not talk about
-  identifiers from other steps.
-- **R3 — Explain before code.** Per concept: `slide` (what/why, 3-4 bullets)
-  → `type` (minimal snippet) → `run` (real output) → one-line takeaway
-  (`whiteboard`). Never open a concept with bare syntax.
-- **R4 — Small `add` chunks.** 1-6 source lines per `type`/`create`, ≤72
-  chars per line. When a file passes ~25 lines, start a new file
-  (`01_basic.py`, `02_map.py`, …) — the editor only shows ~15 rows.
-- **R5 — Use `focus` on `run` when it's not obvious.** The renderer already
-  defaults a `run` step's editor focus to "the lines added since the last
-  run on this file," so you usually don't need to set it explicitly. Set
-  `"focus": [start, end]` (1-based source lines) only when you want it to
-  point somewhere else.
-- **R6 — No LaTeX in `add`.** Math goes in a `math` step. Math steps render
-  via matplotlib mathtext (no LaTeX install on this machine) — plain
-  mathtext syntax (`x^2`, `\frac{a}{b}`, `\sigma`) works fine.
+- `slide` — intro, roadmap, section title (`"centered": true`), recap, comparison. Narration must match the visible title, bullets, and highlight.
+- `diagram` — only when a mental model needs structure: relationships, memory references, architecture, data movement. Pick a `layout` that matches the idea and never write coordinates (see "Diagrams" below); shapes come from the catalog in `references/shapes.md`.
+- `whiteboard` / `math` / `listing` — only when explicitly useful or requested.
 
-## Step schema
+## Which IDE
 
-See `references/step-schema.md` for the full field table. Actions:
-`slide`, `diagram`, `math`, `whiteboard`, `listing` (all render via Manim —
-`references/shapes.md` has the diagram shape catalog) and `type`, `open`,
-`create`, `run` (the VS Code-style IDE, real code execution on `run`).
+- **Default is VS Code style**. Omit `"ide"`, or set `"ide": "vscode"`.
+- **`"ide": "jupyter"` is for Python only**, and only for notebook-style lessons or when the user asks. A non-Python script asking for jupyter is forced back to vscode by the renderer.
 
-## Track A — Python tutorial with explanation (priority #1)
+## Core Commands
 
-See `references/python-track.md` for a full worked before/after example.
-Six-beat template per concept, repeated 4-6 times per video, new file each
-time:
-
-```
-slide       what & why, 3-4 bullets, no syntax
-type        the minimal snippet (1-6 lines), say names the new identifiers
-run         real output
-whiteboard  the rule generalized in 2-3 short lines
-type        a contrasting second case (edge case / wrong way)
-run         real output for the contrast
+```bash
+uv run render.py --new <slug>                                           # Scaffold a new project under projects/<slug>/
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute  # Validate script schema, grounding, and code execution
+uv run render.py <slug>/<stem>                                          # Render script to projects/<slug>/videos/<stem>.mp4
+uv run render.py <slug>                                                 # Render all scripts in a project
 ```
 
-## Track B — Computer science tutorial with explanation (priority #2)
+Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem>.json`**. Never write scripts or outputs to the repository root.
 
-See `references/cs-track.md` for a full worked example (hash tables).
-Seven-beat template:
+---
+
+## Masterclass & Tutorial Architecture
+
+A masterclass is still IDE-only by default. Length is not a reason to add
+slides — a 40-minute course of `create`/`run` pairs on well-named files is the
+default shape, and chaptering comes from fresh files and narration:
 
 ```
-slide       the problem, in plain language
-diagram     the structure — pick shapes from references/shapes.md's
-            data_structure / cs_algorithms categories
-whiteboard  the invariant or complexity, 2-4 lines
-type + run  a short EXECUTABLE Python model of the concept — turns
-            unverifiable narration into verifiable output, even for a
-            pure-theory topic
-diagram     the structure after an operation (a second frame)
-slide       takeaways
+[ Code 01_blueprint + Run ]  →  [ Code 02_self + Run ]  →  [ Code 03_state + Run ]  →  ...
 ```
 
-## Picking a shape
+**Only once the user has asked for explanation views**, the slide-framed
+progression below becomes available:
 
-Read `references/shapes.md` (generated from `catalog.py` — the only source
-of truth; it is kept in sync with the renderer by `tests/test_catalog_sync.py`).
-Pick by the "use for" column. Never invent a name. 2-4 distinct shapes per
-diagram. Always set `x, y, w, h`.
+```
+[ Roadmap Slide ]  →  [ Chapter 1 Card ]  →  [ Code 01 + Run ]  →  [ Code 02 + Run ]  →  [ Chapter 2 Card ]  →  ...
+```
 
-## Validation gate — mandatory before calling a script done
+Sections 1 and 2 below describe that opt-in shape. Sections 3 and 4 apply
+always.
+
+### 1. Opening Roadmap Slide (opt-in)
+Once views are asked for, open a masterclass with a roadmap slide establishing the curriculum:
+```json
+{
+  "action": "slide",
+  "say": "Welcome to the definitive guide on Python Object-Oriented Programming. In this deep dive, we explore classes, inheritance, encapsulation, and magic methods. Here is the full roadmap of everything we will cover.",
+  "reveal": "all",
+  "slide": {
+    "title": "Python OOP Masterclass",
+    "bullets": [
+      "Classes vs Objects (The Blueprint)",
+      "The Constructor & Self in Depth",
+      "Instance Variables vs Class Variables",
+      "Class Methods & Static Methods",
+      "Inheritance & the Super Function",
+      "Polymorphism & Multiple Inheritance",
+      "Encapsulation, Getters, and Setters",
+      "Advanced Magic (Dunder) Methods"
+    ],
+    "style": "numbered"
+  }
+}
+```
+
+### 2. Chapter Title Slides (opt-in)
+With views asked for, a centered chapter card makes a clean transition into a new conceptual section:
+```json
+{
+  "action": "slide",
+  "say": "Let's start at the absolute foundation. What exactly is a class, and how does it differ from an object?",
+  "reveal": "all",
+  "slide": {
+    "title": "Chapter 1: The Blueprint",
+    "subtitle": "Classes vs Objects",
+    "centered": true
+  }
+}
+```
+
+### 3. Modular File Progression
+For multi-part concepts, create sequential, focused files (`01_empty_class.py`, `02_type_check.py`, etc.) or structured multi-file modules (`main.py`, `models.py`, `service.py`). Modular files keep terminal output clean and make each concept distinct.
+
+Declare all of them in `files` with an empty body — an empty declaration is a
+*placeholder*, and the explorer and tab strip stay empty of it until the step
+that `create`s or `open`s it. So a nine-file course opens on one file and grows
+a row per chapter, instead of spoiling the syllabus in frame one. Give a file a
+non-empty body in `files` only when it is genuinely already in the workspace
+(a data file, a module the lesson reads but never writes).
+
+### 4. Paired Code & Run Actions
+Every code addition (`create` or `type`) must be paired with a corresponding `run` step that executes the code and displays the real terminal output:
+```json
+{
+  "action": "create",
+  "file": "01_empty_class.py",
+  "say": "A class is a blueprint. Creating a User class and instantiating user1 creates a unique object in memory.",
+  "add": "class User:\n    pass\n\nuser1 = User()\nprint(user1.__class__.__name__)\n"
+},
+{
+  "action": "run",
+  "file": "01_empty_class.py",
+  "cmd": "python 01_empty_class.py",
+  "output": "User",
+  "say": "Printing the class name confirms that user1 was instantiated directly from our User blueprint."
+}
+```
+
+---
+
+## Instructor Narration & Grounding Rules
+
+### 1. Grounding (Crucial for `validate_script.py`)
+`validate_script.py` checks that narration and output match the visible code:
+- **Mention declared names**: When a step declares a class (`class BankAccount`), function (`def deposit`), or variable (`total_count`), the `say` string **must mention that identifier** (e.g. "In BankAccount, we define deposit...") to avoid `W-SAY-CODE-MISMATCH`.
+- **Never narrate ahead**: Do not mention classes or functions that haven't been typed yet (`E-SAY-WRONG-STEP`).
+- **Authentic terminal output**: `run.output` must match what the command actually prints. Never fabricate output tokens (`E-OUTPUT-UNGROUNDED`).
+
+### 2. Narration Pacing & Balance
+- **Typing speed**: The engine types at ~24 to 38 characters per second.
+- **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
+
+---
+
+## Voices
+
+Specify the voice in the top-level script config `"voice"`:
+
+| Provider | Voice Identifier | Description |
+|---|---|---|
+| **Deepgram** | `deepgram:aura-2-odysseus-en` | Authoritative, clear male voice (recommended for masterclasses) |
+| **Deepgram** | `deepgram:aura-2-arcas-en` | Professional, natural male voice |
+| **Deepgram** | `deepgram:aura-2-orpheus-en` | Expressive, engaging voice |
+| **Kokoro** | `kokoro:am_puck` | Clear, crisp British English narrator |
+| **Kokoro** | `kokoro:af_heart` | Warm, clear female narrator |
+| **Edge-TTS** | `en-US-GuyNeural` | Standard American male tech narrator (default) |
+| **Edge-TTS** | `en-US-AriaNeural` | Expressive American female narrator |
+| **Edge-TTS** | `en-GB-RyanNeural` | British male narrator |
+| **Gemini** | `gemini:Puck` | Gemini Cloud TTS voice |
+
+### Narration language
+
+Narration is English unless the script says otherwise. To narrate in another
+language, set the top-level `"language"` field — a code, name or alias from
+`speech.LANGUAGES` (`bn`/`bangla`/`bengali`, `hi`, `es`, `ja`, …):
+
+```json
+{
+  "title": "Module 01 - Variables (Bangla)",
+  "voice": "gemini:Achird",
+  "language": "bn",
+  "steps": []
+}
+```
+
+Three rules, all handled by `speech.plan_voice`:
+
+- **An unrecognised language falls back to English** rather than failing the
+  render, so a typo costs you a note in the log, not a run.
+- **A provider that cannot speak the language hands off to edge_tts**, which
+  covers every language in the table. Groq and Deepgram are English-only;
+  Gemini is multilingual and is what to use for non-English narration. Keeping
+  the language matters more than keeping the provider — the narration text is
+  already written in that language.
+- **A missing API key also hands off to edge_tts**, so no credential means a
+  plainer voice, not a crash.
+
+### API keys and rotation
+
+Keys live in `.env` (gitignored) or the environment — never in a script. See
+`.env.example`. One variable takes one key or many, comma-separated:
+
+```bash
+GEMINI_API_KEY=key_one,key_two,key_three
+```
+
+Extra keys are rotated when one hits its quota, which a full course will do:
+a rate-limit error moves to the next key immediately, and only once every key
+is spent does the ring back off. Any other error (bad request, revoked key)
+fails at once instead of being replayed against every remaining key.
+Duplicates are dropped, so a repeated key cannot fake rotation headroom.
+
+---
+
+## Visual View Modes Reference
+
+| Action | Purpose | Key Fields |
+|---|---|---|
+| `create` | Create a new file (or overwrite existing) and type code | `file`, `add`, `say` |
+| `type` | Append code to the active file | `file`, `add`, `say` |
+| `open` | Switch the active editor tab to another file | `file`, `say` |
+| `run` | Execute code in the terminal and display output | `file`, `cmd`, `output`, `say` |
+| `slide` | Title slide, chapter card, roadmap, recap | `slide: { title, subtitle, bullets, highlight, centered, style }` |
+| `diagram` | Neon architecture / system design diagram | `diagram: { layout, title, nodes, edges, annotations }`; a node may use `shape: "icon:<concept>"` or `shape: "plot"` |
+| `whiteboard`| Progressive bullet/numbered point-by-point reveal | `whiteboard: { lines }` |
+| `math` | LaTeX mathematical equation (matplotlib mathtext) | `math: { formula, parts, caption }` |
+| `listing` | Visual code listing outside editor | `listing: { lines, language }` |
+
+For diagrams, reference the 120-shape catalog in `references/shapes.md` (`phone`, `load_balancer`, `server`, `servers`, `database`, `redis`, `dns`, `table`, etc.).
+
+---
+
+## Diagrams: say what the picture IS, never where things go
+
+**Do not write `x`, `y`, `w` or `h`.** Set `diagram.layout` and describe the
+content; the renderer places every node, sizes it to its own label, routes the
+arrows around whatever is in the way, and keeps the title clear.
+
+| `layout` | The picture | Reach for it when |
+|---|---|---|
+| `auto` | Ranks nodes by following the edges | Default. Right for most diagrams. |
+| `flow` | Left-to-right pipeline | Request path, ETL stages, compiler phases |
+| `layers` | Stacked bands, top to bottom | Network layers, a tech stack, memory hierarchy |
+| `tree` | Hierarchy branching downward | Inheritance, a binary tree, a directory, recursion |
+| `cycle` | A ring | Event loop, state machine, feedback loop |
+| `hub` | First node centered, rest around it | Scheduler and workers, broker and clients |
+| `grid` | Even rows and columns | Peers with no flow: cache slots, a matrix |
+| `compare` | Two columns (set `node.side`) | Before vs after, list vs tuple |
+| `timeline` | One row read as elapsed time | A sequence of events, a schedule |
+
+**Choosing the layout from the idea is what stops a course looking
+repetitive.** Every diagram used to come out as the same horizontal row of
+boxes, because a row was the only thing the old engine could build and the only
+thing an LLM could reliably compute coordinates for.
+
+```json
+{"action": "diagram", "say": "...",
+ "diagram": {"layout": "tree", "title": "CLASS HIERARCHY",
+   "nodes": [{"id": "s", "shape": "box", "label": "Shape"},
+             {"id": "p", "shape": "box", "label": "Polygon"}],
+   "edges": [{"from": "s", "to": "p", "label": "extends"}]}}
+```
+
+Edges also take `"style": "dashed"` for an implied or optional relationship,
+and `"from" == "to"` draws a self-loop (a retry, a recursive call).
+
+Explicit `x`/`y` still works and is still honoured exactly, for the rare
+diagram that genuinely needs hand placement — but pinning every node makes the
+validator warn (`W-DIAGRAM-PINNED`), because it turns the layout engine off.
+
+### Beyond the shape list
+
+The 120-shape catalog covers CS well and STEM barely — it has two physics
+shapes and none for chemistry, biology, electronics or astronomy. Two escape
+hatches cover the rest, and they are not interchangeable:
+
+**`icon:<concept>`** — any of ~338,000 Iconify glyphs, resolved by *concept*, so
+write the plain English idea and let the pipeline find the glyph:
+
+```json
+{"id": "b", "shape": "icon:beaker",   "label": "Analyte"}
+{"id": "r", "shape": "icon:resistor", "label": "10 kΩ"}
+{"id": "d", "shape": "icon:dna",      "label": "Genome"}
+```
+
+Pin an exact glyph as `icon:<set>:<name>` (e.g. `icon:mdi:flask-outline`) only
+if you already know it. A concept with no glyph anywhere falls back to the
+node's plain shape and the renderer says so; the validator warns
+(`W-ICON-UNKNOWN`) once it has learned that a name is dead.
+
+**`plot`** — a chart, with the spec in the node's `plot` field. Reach for this,
+never an icon, for **anything with axes**: a distribution, a titration curve,
+decay, a growth curve. No icon set contains those — searching all 338,000
+glyphs for "titration" returns zero, because a titration curve is a plot.
+
+```json
+{"action": "diagram", "say": "...",
+ "diagram": {"layout": "auto", "title": "TITRATION CURVE",
+   "nodes": [{"id": "c", "shape": "plot", "label": "", "plot": {
+     "kind": "function", "expr": "7 + 5*tanh((x - 25)/2.2)",
+     "domain": [0, 50], "xlabel": "titrant added (mL)", "ylabel": "pH",
+     "grid": true}}]}}
+```
+
+`kind` is `function` | `line` | `scatter` | `bar`. A `function` takes `expr` in
+terms of `x`; the others take `x` and `y` arrays. Use `series: [{…}, {…}]` for
+more than one line. Expressions are checked against a whitelist — `x`,
+`+ - * / ** %`, and `sin/cos/tan/exp/log/sqrt/tanh/erf/abs/min/max`, plus
+`pi`/`e`/`tau` — and anything else is `E-PLOT-EXPR` at validation time rather
+than a blank panel in a finished video.
+
+**`circuit`** — a real schematic, *with the wiring*, from a parts list. An icon
+set has a resistor glyph; it has no resistor in series with a capacitor.
+
+```json
+{"id": "c", "shape": "circuit", "label": "",
+ "circuit": {"parts": [{"type": "battery", "label": "9V"},
+                       {"type": "resistor", "label": "1k"},
+                       {"type": "led", "label": "D1"}],
+             "loop": true}}
+```
+
+A **series chain** only — `loop: true` closes it back to the start. Part names
+are validated (`E-CIRCUIT-PART`) against the real element list.
+
+**`mol:<SMILES>`** — a structural formula for *any* molecule, from a string.
+`mol:c1ccccc1` is benzene, `mol:CCO` is ethanol,
+`mol:CC(=O)Oc1ccccc1C(=O)O` is aspirin. This is why a generator beats a catalog:
+no enumerated list of names reaches every molecule. The SMILES is parsed at
+validation time, so a typo is `E-SMILES` rather than a blank panel.
+
+`circuit` and `mol` need the optional extra:
+
+```bash
+uv sync --extra stem     # schemdraw + rdkit
+```
+
+Without it those nodes render as their plain shape and the validator warns
+(`W-STEM-EXTRA`) instead of failing.
+
+A `plot`, `circuit` or `mol` node alone in a diagram fills the frame, which is
+how to get a full-screen chart or schematic. Fetched glyphs are cached under
+`.cache/visuals/`; the common STEM ones are vendored in `icons/diagram/`, so
+`SYNC_VIDEO_ICON_FETCH=0` and an offline machine still render.
+
+---
+
+## Formatting Constraints
+
+- **Line length**: Keep code lines <= 72 characters. Longer lines wrap and desynchronize the editor gutter (`W-CODE-WIDTH`).
+- **Slide bullets**: Keep each bullet <= 70 characters to fit on screen without clipping (`W-SAY-LENGTH`).
+
+---
+
+## Validation Workflow
+
+Always validate scripts with execution enabled before generating videos:
 
 ```bash
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 ```
 
-Fix every **ERROR**. For each **WARNING**, either fix it or be able to say
-why it's fine. If `--execute` finds the scripted `output` doesn't match the
-real run, update the JSON's `output` to the real value it reports, then
-re-read that step's `say` — the narration was written against the old
-(wrong) output, so it may now be describing the wrong thing (rule R2).
-
-See `references/validator-codes.md` for what each code means and how to fix it.
-
-## Generating with gen_script.py (Groq path)
-
-`uv run gen_script.py "<topic>" --out projects/<slug>/scripts/<stem>.json`
-detects intent/domain, builds a prompt from the same `catalog.py` shape
-reference this skill uses, calls Groq, validates the result, and does one
-automatic repair round-trip on errors. It refuses to write the file if
-validation still fails (`--force` overrides). Always pass `--out` with a
-path inside a project — the default writes to the repo root.
-Prefer authoring directly with this skill for anything on the priority
-tracks — a 70B model via `gen_script.py` is a reasonable fallback for
-system-design/math topics.
-
-## Build
-
-```bash
-uv run render.py <slug>/<stem>     # one script
-uv run render.py <slug>            # the whole project
-```
-
-Reads `projects/<slug>/scripts/<stem>.json`, writes
-`projects/<slug>/videos/<stem>.mp4`. Real code execution is
-on by default (`SYNC_VIDEO_EXECUTE=0` to disable) — a `run` step's terminal
-shows the actual output/traceback of the accumulated file, not the scripted
-`output`, unless execution is refused by the safety gate in `code_runner.py`.
+- **0 errors required**. Fix every `[ERROR]`.
+- For `[WARNING]`, ensure declared identifiers are mentioned in `say` and line widths stay within limits. See `references/validator-codes.md` for details.

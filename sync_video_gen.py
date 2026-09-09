@@ -1,37 +1,51 @@
 import asyncio
 import json
-import mimetypes
 import os
 import re
 import struct
 import sys
 import textwrap
-from concurrent.futures import ProcessPoolExecutor, as_completed
+import time
 from functools import lru_cache
 
 import edge_tts
 import numpy as np
-from PIL import Image, ImageDraw
 from moviepy import (
-    VideoClip,
     AudioClip,
     AudioFileClip,
-    concatenate_videoclips,
+    VideoClip,
     concatenate_audioclips,
+    concatenate_videoclips,
 )
+from PIL import Image, ImageDraw
 from pygments.lexers import get_lexer_by_name, guess_lexer_for_filename
 from pygments.token import Token
 from pygments.util import ClassNotFound
 
 import code_runner
+import languages
 import paths
 import script_model as sm
-from paths import MANIM_CACHE_DIR
+import speech
 from canvas import (
-    WIDTH, HEIGHT, load_font, load_mono_font,
-    BG, PANEL, SIDEBAR, TEXT, MUTED, ACCENT, GREEN, YELLOW, ORANGE, TERM_BG, ACTIVE_ROW,
+    ACCENT,
+    ACTIVE_ROW,
+    BG,
+    GREEN,
+    HEIGHT,
+    MUTED,
+    ORANGE,
+    PANEL,
+    SIDEBAR,
+    TERM_BG,
+    TEXT,
+    WIDTH,
+    YELLOW,
+    load_font,
+    load_mono_font,
     parts_rebuild_formula,
 )
+from paths import MANIM_CACHE_DIR
 
 # Parallelization settings
 NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
@@ -43,7 +57,8 @@ USE_GPU = os.environ.get("SYNC_VIDEO_GPU", "1") != "0"  # Enable GPU by default
 SPRITE_CACHE = os.environ.get("SYNC_VIDEO_SPRITE_CACHE", "1") != "0"
 
 FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
-DEFAULT_VOICE = "en-US-AndrewNeural"
+DEFAULT_VOICE = "kokoro:am_puck"
+
 
 
 def _check_gpu_available():
@@ -63,6 +78,31 @@ def _get_ffmpeg_threads():
     """Get optimal thread count for ffmpeg encoding."""
     cpu_count = os.cpu_count() or 4
     return min(cpu_count, 16)
+
+
+def _drop_temp_audio(path: str, *, tries: int = 12, delay: float = 0.5) -> None:
+    """Delete the temp audio track the mux read from, tolerating a Windows
+    handle ffmpeg has not let go of yet.
+
+    MoviePy does this itself under `remove_temp=True`, but it removes the file
+    the instant the writer returns, and on Windows ffmpeg can still hold it.
+    The PermissionError then propagates out of `write_videofile` and kills the
+    render *after* a complete encode — and because the child was still
+    finalizing, the .mp4 is left without its moov atom, i.e. unplayable. Here a
+    stubborn file is a leftover to mention, never a lost render.
+    """
+    for attempt in range(tries):
+        try:
+            os.remove(path)
+            return
+        except FileNotFoundError:
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                print(f"[cleanup] {os.path.basename(path)} is still locked; "
+                      "leaving it behind.", file=sys.stderr)
+                return
+            time.sleep(delay)
 
 
 def _get_ffmpeg_codec():
@@ -103,11 +143,12 @@ UI_FONT_SMALL = 20
 UI_FONT_TINY = 16
 
 # Real execution of `run` steps (see code_runner.py). On by default: fabricated
-# terminal output was the #1 reported quality bug. The static AST gate in
-# code_runner refuses anything unsafe and falls back to the scripted `output`.
+# terminal output was the #1 reported quality bug. The gates in code_runner
+# refuse anything unsafe and fall back to the scripted `output`.
 # Set SYNC_VIDEO_EXECUTE=0 to disable, or pass --no-execute on the CLI.
 EXECUTE_RUN_STEPS = os.environ.get("SYNC_VIDEO_EXECUTE", "1") != "0"
 _EXECUTE_BANNER_SHOWN = False
+_EXECUTE_NOTED = set()
 
 
 def _show_execute_banner():
@@ -116,14 +157,34 @@ def _show_execute_banner():
         return
     _EXECUTE_BANNER_SHOWN = True
     print(
-        "[run] executing typed Python for real to ground terminal output "
-        "(code_runner.py: no shell, command allowlist, AST safety gate, "
-        "scrubbed env, 10s timeout). Set SYNC_VIDEO_EXECUTE=0 to use scripted "
-        "output instead."
+        "[run] executing typed code for real to ground terminal output "
+        "(code_runner.py: no shell, launcher allowlist, source safety gate, "
+        "scrubbed env, wall-clock timeout). Languages: "
+        f"{', '.join(languages.executable_names())}. "
+        "Set SYNC_VIDEO_EXECUTE=0 to use scripted output instead."
     )
 
-# IDE layout — Jupyter notebook cells (default; no file sidebar). Scripts can
-# opt into the classic sidebar/tabs/editor/terminal layout via {"ide": "vscode"}
+
+def _note_execute_fallback(result, cmd):
+    """Say once, per distinct reason, why a `run` step kept its scripted output.
+
+    Silence here is how fabricated output slipped through before: a refused or
+    unavailable toolchain looks identical on screen to a real run.
+    """
+    if result.source not in ("refused", "unavailable"):
+        return
+    key = (result.source, result.reason)
+    if key in _EXECUTE_NOTED:
+        return
+    _EXECUTE_NOTED.add(key)
+    label = "refused" if result.source == "refused" else "not runnable here"
+    print(f"[run] {label}: {cmd} — {result.reason}; using the script's written output.")
+
+# IDE layout — classic VS Code style is the default. Scripts can opt into
+# notebook cells via {"ide": "jupyter"}, which only applies to all-Python
+# scripts; anything else is normalized back to vscode.
+DEFAULT_IDE = "vscode"
+
 # — see render_ide_image_vscode below. These geometry constants size the
 # notebook page only; the vscode layout has its own VS_* constants.
 # Full-width cell page: thin top bar, then In[]/Out[] stack.
@@ -158,6 +219,27 @@ EDITOR_BOTTOM = HEIGHT - OUTPUT_CELL_H
 VIEW_ACTIONS = {"diagram", "math", "whiteboard", "listing", "slide"}
 
 
+#: Tab stop for displayed code. Both the row layout and the syntax highlighter
+#: must expand tabs the same way — when they disagreed, a tab-indented language
+#: (Go, by convention) drew the tail of every indented line twice, because the
+#: span mapper found more characters in the row than the lexer had coloured.
+CODE_TAB_WIDTH = 4
+
+
+def _expand_code_tabs(code, cursor=""):
+    """Expand tabs in `code` and `cursor` exactly as if they were one string.
+
+    The cursor is the fragment being typed, so its tabs land at whatever column
+    the code's last line ended on — expanding the two independently would put
+    them on the wrong tab stop.
+    """
+    code_x = (code or "").expandtabs(CODE_TAB_WIDTH)
+    if not cursor:
+        return code_x, ""
+    last = code_x.rsplit("\n", 1)[-1]
+    return code_x, (last + cursor).expandtabs(CODE_TAB_WIDTH)[len(last):]
+
+
 def wrap_code_rows(code, width=72):
     """Like wrap_code, but each display row remembers its TRUE 1-based source
     line number and whether it's a wrapped continuation.
@@ -170,7 +252,7 @@ def wrap_code_rows(code, width=72):
     Soft-wrap prefers breaks after commas / openers (display-only safety net
     when a source line still overflows — prefer format_pythonic_code first).
     """
-    code = code.expandtabs(4)
+    code = code.expandtabs(CODE_TAB_WIDTH)
     rows = []
     for lineno, raw_line in enumerate(code.splitlines() or [""], start=1):
         if raw_line.strip() == "":
@@ -217,8 +299,8 @@ def _soft_wrap_code_line(line: str, width: int, subsequent_indent: str) -> list[
 
 def _bracket_pairs(line: str):
     """Return (open_idx, close_idx, kind) for each matched (), [], {} outside strings."""
-    from io import BytesIO
     import tokenize
+    from io import BytesIO
 
     stack = []
     pairs = []
@@ -243,8 +325,8 @@ def _bracket_pairs(line: str):
 
 def _split_top_level_args(inner: str) -> list[str]:
     """Split call/collection insides on commas that are not inside nested brackets/strings."""
-    from io import BytesIO
     import tokenize
+    from io import BytesIO
 
     parts = []
     depth = 0
@@ -332,7 +414,6 @@ def _break_long_line_pythonic(line: str, max_width: int) -> str:
 
 
 
-import textwrap
 def _wrap_comments_in_code(code: str, max_width: int) -> str:
     out = []
     for line in code.splitlines():
@@ -440,15 +521,25 @@ def _color_for_token(tok_type):
 
 @lru_cache(maxsize=64)
 def _get_lexer(filename, lang):
-    if lang:
+    """The lexer for a file, in decreasing order of confidence: an explicit
+    `lang`, then the language registry's answer for the extension, then
+    Pygments' own filename guess (which covers ~500 languages the registry
+    deliberately doesn't enumerate), then plain text.
+
+    Plain text last, not Python: colouring Ruby with the Python lexer is worse
+    than not colouring it, because the wrong keywords light up.
+    """
+    for name in (languages.lexer_name(filename, lang), lang):
+        if not name:
+            continue
         try:
-            return get_lexer_by_name(lang)
+            return get_lexer_by_name(name)
         except ClassNotFound:
             pass
     try:
-        return guess_lexer_for_filename(filename or "file.py", "")
+        return guess_lexer_for_filename(filename or "file.txt", "")
     except ClassNotFound:
-        return get_lexer_by_name("python")
+        return get_lexer_by_name("text")
 
 
 @lru_cache(maxsize=256)
@@ -582,19 +673,36 @@ def _notebook_output_lines(terminal_lines):
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
-# File-type icons: the real Material Icon Theme set VS Code shows, vendored as
-# PNGs under icons/ (see icons/README.md for provenance and how to regenerate).
-# Drawing them by hand was the previous approach and it never got past
-# "geometric approximation"; these are the actual icons, alpha-composited into
-# the frame, so a .py, a .json and a .md are recognizable at a glance.
+# File-type icons: the real Material Icon Theme set VS Code shows.
+#
+# Three layers, tried in order, so a render is never blocked on the network and
+# never limited to a hardcoded list of languages:
+#
+#   1. icons/*.png   — a vendored offline baseline (see icons/README.md)
+#   2. .cache/icons/ — whatever was downloaded on an earlier render
+#   3. the CDN       — the theme's own manifest says which icon a filename
+#                      wants; the SVG is fetched, rasterized once, and cached
+#
+# So a Rust tutorial gets the Rust icon without anyone editing a table here,
+# and a machine with no network still renders every common file type. Set
+# SYNC_VIDEO_ICON_FETCH=0 to pin it to the vendored set.
 # ---------------------------------------------------------------------------
 
 ICON_W = 20
-FOLDER_ICON = "folder-base"
-FALLBACK_ICON = "document"
+ICON_THEME_VERSION = "5.38.1"
+ICON_CDN = f"https://cdn.jsdelivr.net/npm/material-icon-theme@{ICON_THEME_VERSION}"
+ICON_FETCH = os.environ.get("SYNC_VIDEO_ICON_FETCH", "1") != "0"
+ICON_TIMEOUT = 10
+ICON_RASTER_PX = 128
+
+FOLDER_ICON = "folder-open"     # the tree draws every folder expanded
+FALLBACK_ICON = "file"          # the theme's own default for "no idea"
 TREE_FG = (186, 183, 168)       # row labels: between TEXT and MUTED
 INDENT_GUIDE = (48, 54, 52)
 
+# Fast path: the vendored icons, so an ordinary Python/web render resolves
+# every row from disk and never looks at the manifest or the network. Anything
+# missing here falls through to the manifest, which knows ~1400 extensions.
 _ICON_BY_EXT = {
     ".py": "python", ".pyi": "python", ".pyw": "python",
     ".ipynb": "jupyter",
@@ -622,16 +730,78 @@ _ICON_BY_EXT = {
     ".txt": "document", ".rst": "document",
 }
 
-# Whole filenames that outrank the extension, the way the theme does it.
+# Whole filenames outrank the extension, the way the theme does it.
 _ICON_BY_NAME = {
     "readme.md": "readme",
     "license": "license", "license.md": "license", "license.txt": "license",
     "dockerfile": "docker", "docker-compose.yml": "docker",
 }
 
+_ICON_NET_DEAD = False          # one failed fetch disables the rest of the run
+_ICON_LOGGED = set()
+
+
+def _icon_log(message):
+    if message not in _ICON_LOGGED:
+        _ICON_LOGGED.add(message)
+        print(f"[icons] {message}")
+
+
+def _icon_fetch(url, timeout=ICON_TIMEOUT):
+    """GET `url`, or None if fetching is off/failing. Never raises: a missing
+    icon must degrade to a blank cell, not kill a 20-minute render."""
+    global _ICON_NET_DEAD
+    if not ICON_FETCH or _ICON_NET_DEAD:
+        return None
+    import urllib.request
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.read()
+    except Exception as exc:
+        _ICON_NET_DEAD = True
+        _icon_log(f"offline — using the vendored set only ({exc})")
+        return None
+
+
+@lru_cache(maxsize=1)
+def _icon_manifest():
+    """The theme's icon-theme manifest (filename/extension -> icon), cached on
+    disk. Downloaded at most once ever, and only when the fast path misses."""
+    path = paths.ICONS_CACHE_DIR / f"material-icons-{ICON_THEME_VERSION}.json"
+    raw = path.read_bytes() if path.exists() else None
+    if raw is None:
+        raw = _icon_fetch(f"{ICON_CDN}/dist/material-icons.json", timeout=30)
+        if raw is None:
+            return None
+        _icon_write(path, raw)
+        _icon_log(f"cached the icon manifest ({len(raw) // 1024} KB)")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        return None
+
+
+def _icon_write(path, data):
+    """Write into the icon cache atomically — several render workers can be
+    fetching the same icon at once, and a half-written PNG poisons the cache."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def _manifest_icon(key, table):
+    """Resolve one manifest lookup to an icon name (its SVG's stem)."""
+    manifest = _icon_manifest()
+    if not manifest:
+        return None
+    definition = manifest.get(table, {}).get(key)
+    icon_path = (manifest.get("iconDefinitions", {}).get(definition) or {}).get("iconPath")
+    return os.path.splitext(os.path.basename(icon_path))[0] if icon_path else None
+
 
 def _icon_name(path):
-    """Material icon name for `path` — the filename wins over the extension."""
+    """Material icon name for `path` — filename first, then extension."""
     name = os.path.basename(path).lower()
     if name in _ICON_BY_NAME:
         return _ICON_BY_NAME[name]
@@ -639,23 +809,71 @@ def _icon_name(path):
         return "git"
     if name.startswith(".env"):
         return "tune"
-    return _ICON_BY_EXT.get(os.path.splitext(name)[1], FALLBACK_ICON)
+    ext = os.path.splitext(name)[1]
+    if ext in _ICON_BY_EXT:
+        return _ICON_BY_EXT[ext]
+    by_name = _manifest_icon(name, "fileNames")
+    if by_name:
+        return by_name
+    # Longest extension wins, so index.d.ts is a TS definition, not just TS.
+    parts = name.split(".")
+    for i in range(1, len(parts)):
+        by_ext = _manifest_icon(".".join(parts[i:]), "fileExtensions")
+        if by_ext:
+            return by_ext
+    return FALLBACK_ICON
 
 
-@lru_cache(maxsize=128)
+def _folder_icon_name(name):
+    """Folders get their themed icon too — src, tests, api and ~4600 others."""
+    return _manifest_icon(name.lower(), "folderNamesExpanded") or FOLDER_ICON
+
+
+@lru_cache(maxsize=512)
+def _icon_png(name):
+    """Path to `name`'s PNG: vendored, else cached, else fetched. None if the
+    icon can't be had at all (offline and not vendored)."""
+    vendored = paths.ICONS_DIR / f"{name}.png"
+    if vendored.exists():
+        return vendored
+    cached = paths.ICONS_CACHE_DIR / f"{name}.png"
+    if cached.exists():
+        return cached
+    svg = _icon_fetch(f"{ICON_CDN}/icons/{name}.svg")
+    if svg is None:
+        return None
+    try:
+        import resvg_py
+        png = bytes(resvg_py.svg_to_bytes(
+            svg_string=svg.decode("utf-8"),
+            width=ICON_RASTER_PX, height=ICON_RASTER_PX,
+        ))
+    except ImportError:
+        _icon_log("resvg-py isn't installed, so new icons can't be rasterized "
+                  "— run `uv sync` (vendored icons still work)")
+        return None
+    except Exception as exc:
+        _icon_log(f"could not rasterize {name}: {exc}")
+        return None
+    _icon_write(cached, png)
+    _icon_log(f"downloaded {name}")
+    return cached
+
+
+@lru_cache(maxsize=256)
 def _icon_image(name, size):
-    """The icon PNG at `size`, or None when it isn't vendored.
+    """The icon at `size`, or None when it isn't available.
 
     Cached per (name, size): a frame pastes ~20 of these, and decoding plus
     resampling a PNG per row per frame would show up in the render budget.
     """
-    path = paths.ICONS_DIR / f"{name}.png"
-    if not path.exists():
-        if name == FALLBACK_ICON:
-            return None
-        return _icon_image(FALLBACK_ICON, size)
+    path = _icon_png(name)
+    if path is None:
+        return _icon_image(FALLBACK_ICON, size) if name != FALLBACK_ICON else None
     with Image.open(path) as src:
-        return src.convert("RGBA").resize((size, size), Image.LANCZOS)
+        # Image.Resampling.LANCZOS, not the bare Image.LANCZOS alias Pillow has
+        # deprecated since 9.1 — same filter, and it survives its removal.
+        return src.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
 
 
 def _paste_icon(img, x, y, name, size=ICON_W):
@@ -787,7 +1005,7 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
             draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
         if kind == "dir":
             _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
-            _paste_icon(img, icon_x, cy - ICON_W // 2, FOLDER_ICON)
+            _paste_icon(img, icon_x, cy - ICON_W // 2, _folder_icon_name(label))
         else:
             _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
         label_x = icon_x + ICON_W + 7
@@ -819,13 +1037,29 @@ def _centered_window(n_items, active_idx, max_visible):
 _SCOPE_RE = re.compile(r"^(\s*)(class|def)\s+([A-Za-z_]\w*)")
 
 
+def _scope_re_for(filename):
+    """Python keeps its own regex (its indentation *is* its nesting); every
+    other language asks the registry, which knows that Go opens a scope with
+    `func` and Rust with `impl`."""
+    lang = languages.for_filename(filename)
+    if lang is None or lang.gate == "ast":
+        return _SCOPE_RE
+    return languages.declaration_re(lang.name)
+
+
 @lru_cache(maxsize=256)
-def _scope_chain(source, lineno):
-    """Enclosing class/def headers above `lineno` (1-based), innermost last."""
+def _scope_chain(source, lineno, filename=""):
+    """Enclosing declaration headers above `lineno` (1-based), innermost last.
+
+    Nesting is inferred from indentation in every language, not just Python.
+    That is exact for Python and reliable for normally-formatted brace
+    languages, which is all a breadcrumb needs — it is a label, not a parser.
+    """
+    scope_re = _scope_re_for(filename)
     lines = source.splitlines()
     stack = []  # (indent, label)
     for i in range(min(lineno, len(lines))):
-        m = _SCOPE_RE.match(lines[i])
+        m = scope_re.match(lines[i])
         if not m:
             continue
         indent = len(m.group(1))
@@ -855,11 +1089,22 @@ def coerce_view_fields(step):
 HANDLED_ACTIONS = {"type", "open", "create", "run", "switch_scene"} | VIEW_ACTIONS
 
 
+def _is_python_only(files) -> bool:
+    """True when every authored file is Python — the only notebook-able case."""
+    names = [n for n in (files or {})]
+    return all(languages.language_id(n) == "python" for n in names)
+
+
 def normalize_script(data):
     """Accept legacy, new multi-file, view-mode, and multi-scene scripts."""
-    ide = (data.get("ide") or "jupyter").strip().lower()
+    ide = (data.get("ide") or DEFAULT_IDE).strip().lower()
     if ide not in ("jupyter", "vscode"):
         raise ValueError(f"unknown ide {ide!r}; must be 'jupyter' or 'vscode'.")
+    if ide == "jupyter" and not _is_python_only(data.get("files")):
+        # Notebook cells only make sense for Python; anything else gets the
+        # editor chrome rather than a Jupyter page running a C file.
+        print("[ide] jupyter is Python-only — falling back to the vscode layout.")
+        ide = "vscode"
     data["ide"] = ide
 
     steps = data.get("steps", [])
@@ -895,7 +1140,7 @@ def normalize_script(data):
 
     if data.get("files"):
         for f_name in data["files"]:
-            if (f_name.endswith(".py") or not "." in f_name) and data["files"][f_name]:
+            if (f_name.endswith(".py") or "." not in f_name) and data["files"][f_name]:
                 data["files"][f_name] = format_pythonic_code(data["files"][f_name], max_width=target_code_width)
 
     for step in data.get("steps", []):
@@ -908,7 +1153,7 @@ def normalize_script(data):
         coerce_view_fields(step)
         if step["action"] in ("type", "create") and step["add"]:
             target_f = step.get("file") or data.get("active_file") or "file.py"
-            if target_f.endswith(".py") or not "." in target_f:
+            if target_f.endswith(".py") or "." not in target_f:
                 step["add"] = format_pythonic_code(step["add"], max_width=target_code_width)
             if not step["add"].endswith("\n"):
                 step["add"] += "\n"
@@ -929,7 +1174,7 @@ def _line_count(text):
 
 def _dim(color, t=0.45):
     """Blend a color toward BG — used to dim code outside the focus range."""
-    return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG))
+    return tuple(int(c + (bgc - c) * t) for c, bgc in zip(color, BG, strict=False))
 
 
 def _truncate_left(text, font, max_px, ellipsis="..."):
@@ -1111,11 +1356,14 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
         ) or [""]
         out.extend((w, is_cmd) for w in wrapped)
     if len(out) > max_rows:
-        keep_head = out[:1]
-        keep_tail = out[-(max_rows - 2):]
-        omitted = len(out) - len(keep_head) - len(keep_tail)
+        # Tail only, marker on top — the way a real scrollback reads. Keeping
+        # the first line instead pinned the oldest `$ cmd` above the newest
+        # output, so in a multi-file lesson one file's command captioned
+        # another file's result.
+        keep_tail = out[-(max_rows - 1):]
+        omitted = len(out) - len(keep_tail)
         marker = (f"… {omitted} more line(s) …", False)
-        out = keep_head + [marker] + keep_tail
+        out = [marker, *keep_tail]
     return out
 
 
@@ -1158,7 +1406,7 @@ def _legacy_cells(files, active_file, terminal_lines, cursor=""):
     """Single-cell fallback for callers that still pass terminal_lines only."""
     source = files.get(active_file, "")
     out_lines = _notebook_output_lines(terminal_lines)
-    has_run = bool(out_lines) or any(str(l).startswith("$") for l in (terminal_lines or []))
+    has_run = bool(out_lines) or any(str(ln).startswith("$") for ln in (terminal_lines or []))
     return [{
         "code": source,
         "output": "\n".join(out_lines) if has_run else None,
@@ -1199,7 +1447,7 @@ def _map_spans_to_display_rows(rows, spans_by_line, text_color):
     display_rows_with_spans = []
     cur_row_idx = 0
     while cur_row_idx < len(rows):
-        lineno, text, is_cont = rows[cur_row_idx]
+        lineno = rows[cur_row_idx][0]
         line_display_rows = []
         while cur_row_idx < len(rows) and rows[cur_row_idx][0] == lineno:
             line_display_rows.append(rows[cur_row_idx])
@@ -1255,25 +1503,34 @@ def _map_spans_to_display_rows(rows, spans_by_line, text_color):
 
 def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
                       wrap_w=None, active=False, text_color=TEXT, muted=MUTED, accent=ACCENT,
-                      min_y=0, max_y=HEIGHT):
+                      min_y=0, max_y=HEIGHT, filename="", lang=""):
     """Draw syntax-highlighted code; box height is sized by the caller.
 
     `wrap_w` defaults to the notebook cell's char budget; the vscode layout
     passes its own (editor pane has a different text_x0/text_x1 than a cell).
+
+    `filename` decides the lexer, so a `.go` file colours as Go. It used to be
+    hardcoded to `cell.py`, which quietly painted every language's keywords
+    with Python's.
     """
-    x0, y0, x1, y1 = box
+    x0, y0, _x1, y1 = box
     if wrap_w is None:
         wrap_w = _editor_wrap_chars(code_font)
+    # Expand before both the row layout and the highlighter, so the two agree on
+    # every column. wrap_code_rows would expand anyway; doing it here makes the
+    # string the lexer sees the same one.
+    code, cursor = _expand_code_tabs(code, cursor)
     rows = _cell_code_rows(code, cursor, wrap_w)
     max_lines = max(1, (y1 - y0 - CELL_PAD_Y * 2) // line_h)
     first = max(0, len(rows) - max_lines)
 
     source = code or ""
+    lexer_file = filename or "cell.txt"
     if cursor:
         split_idx = source.rfind("\n") + 1
-        spans_by_line = highlight_source(source[:split_idx], "cell.py")
+        spans_by_line = highlight_source(source[:split_idx], lexer_file, lang)
     else:
-        spans_by_line = highlight_source(source, "cell.py")
+        spans_by_line = highlight_source(source, lexer_file, lang)
 
     display_rows_with_spans = _map_spans_to_display_rows(rows, spans_by_line, text_color)
     visible = display_rows_with_spans[first: first + max_lines]
@@ -1290,7 +1547,7 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
         if len(visible) > 1:
             visible = visible[1:]
 
-    for lineno, text, is_cont, row_spans in visible:
+    for lineno, _text, is_cont, row_spans in visible:
         if y >= min_y and y + line_h <= max_y:
             gutter_color = accent if active else muted
             gutter_text = f"{lineno:>3}" if not is_cont else "  ·"
@@ -1306,7 +1563,7 @@ def _draw_code_in_cell(draw, code, cursor, box, code_font, line_h, *,
 def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
                 term_font, term_line_h, wrap_w, prompt_x, code_box_x0, cell_x1,
                 small_font, clip_top, clip_bottom,
-                text_color, muted, accent, green):
+                text_color, muted, accent, green, filename=""):
     """Draw one notebook cell (In box + optional Out box) at `cell_top`.
 
     Every coordinate is offset from `cell_top`, so the same call renders into
@@ -1343,7 +1600,7 @@ def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
             (code_box_x0, box_y0, cell_x1, box_y1),
             code_font, line_h, active=is_active,
             text_color=text_color, muted=muted, accent=accent,
-            min_y=clip_top, max_y=clip_bottom,
+            min_y=clip_top, max_y=clip_bottom, filename=filename,
         )
 
     out_text = cell.get("output")
@@ -1389,6 +1646,7 @@ def _cell_sprite(sprite_key):
         {"code": spec["code"], "cursor": spec["cursor"],
          "output": spec["output"], "n": spec["n"]},
         0, False,
+        filename=spec.get("filename", ""),
         code_font=code_font,
         line_h=int(spec["code_font_size"] * 1.45),
         term_font=load_mono_font(TERM_FONT_SIZE),
@@ -1487,6 +1745,9 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                     "n": cell.get("n"),
                     "h_block": h_block,
                     "code_font_size": code_font_size,
+                    # In the key because it picks the lexer: the same source
+                    # coloured as Go and as Python is not the same pixels.
+                    "filename": active_file or "",
                 }, sort_keys=True, ensure_ascii=False)),
                 (0, cell_top),
             )
@@ -1500,6 +1761,7 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
             code_box_x0=code_box_x0, cell_x1=cell_x1, small_font=small_font,
             clip_top=avail_top, clip_bottom=avail_bottom,
             text_color=text_color, muted=muted, accent=accent, green=green,
+            filename=active_file or "",
         )
         y += h_block
 
@@ -1527,22 +1789,39 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
 # scrolling editor pane, terminal panel docked at the bottom. This is the
 # pre-notebook renderer's chrome, restored behind {"ide": "vscode"} (the
 # helpers it uses — _build_file_tree, _draw_tab_strip, _scope_chain,
-# _draw_run_button, etc. — were kept in the module for exactly this). Sized
-# for 16:9; the sidebar shrinks (never grows past 260px) on narrower canvases.
+# _draw_run_button, etc. — were kept in the module for exactly this). Both
+# axes adapt to the canvas: see _vs_sidebar_width and VS_EDITOR_FRACTION.
 # ---------------------------------------------------------------------------
 
 VS_HEADER_H = 40
 VS_TAB_H = 40
 VS_BREADCRUMB_H = 30
 VS_TERMINAL_HEADER_H = 32
-VS_TERMINAL_H = 230
 VS_PAD = 20
+
+#: Editor's share of everything below the chrome; the terminal takes the rest,
+#: so the two panes read 60/40. It was a fixed 230px terminal, which is a
+#: different picture on every canvas — a quarter of a 16:9 frame, an eighth of
+#: a 9:16 one, with the editor holding dead space above it either way.
+VS_EDITOR_FRACTION = 0.60
+
+
+def _vs_sidebar_width():
+    """Explorer width for this canvas — zero when the canvas is vertical.
+
+    A 9:16 short is 1080px wide: even the capped 22% column spends a fifth of
+    the frame on a file tree that is unreadable on a phone, and the tabs
+    already name every file. Landscape has the room, so it keeps the tree.
+    """
+    if HEIGHT > WIDTH:
+        return 0
+    return min(310, int(WIDTH * 0.22))
 
 
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
                             focus=None, run_pressed=False):
     """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout."""
-    bg, panel, sidebar_bg = BG, PANEL, SIDEBAR
+    bg, panel = BG, PANEL
     text_color, muted, accent, green = TEXT, MUTED, ACCENT, GREEN
 
     img = Image.new("RGB", (WIDTH, HEIGHT), bg)
@@ -1559,13 +1838,13 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     term_font = load_mono_font(TERM_FONT_SIZE)
     term_line_h = int(TERM_FONT_SIZE * 1.35)
 
-    # Wide enough for an icon + twistie + a real filename at UI_FONT_SMALL;
-    # still capped as a fraction so vertical/shorts frames keep their editor.
-    sidebar_w = min(310, int(WIDTH * 0.22))
+    sidebar_w = _vs_sidebar_width()
     tabs_y0 = VS_HEADER_H
     bc_y0 = tabs_y0 + VS_TAB_H
     editor_y0 = bc_y0 + VS_BREADCRUMB_H
-    editor_y1 = HEIGHT - VS_TERMINAL_H
+    # The pane area is what the title bar, tabs and breadcrumb leave; the
+    # editor takes VS_EDITOR_FRACTION of it and the terminal the remainder.
+    editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
 
     # ---- window title bar ----
     draw.rectangle([(0, 0), (WIDTH, VS_HEADER_H)], fill=panel)
@@ -1573,9 +1852,10 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.text((VS_PAD, 9), "● ● ●", fill=accent, font=title_font)
     draw.text((VS_PAD + 90, 9), title or "VS Code", fill=text_color, font=title_font)
 
-    # ---- explorer sidebar ----
-    _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
-                   small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
+    # ---- explorer sidebar (landscape only) ----
+    if sidebar_w:
+        _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
+                       small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
@@ -1590,7 +1870,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
     # ---- breadcrumb (enclosing class/def) ----
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
-    chain = _scope_chain(active_source, max(1, _line_count(active_source)))
+    chain = _scope_chain(active_source, max(1, _line_count(active_source)), active_file or "")
     crumb_x = sidebar_w + 16
     _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
                      active_file)
@@ -1611,7 +1891,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
         (box_x0, editor_y0, box_x1, editor_y1),
         code_font, line_h, wrap_w=wrap_w,
         active=True, text_color=text_color, muted=muted, accent=accent,
-        min_y=editor_y0, max_y=editor_y1,
+        min_y=editor_y0, max_y=editor_y1, filename=active_file or "",
     )
 
     # ---- terminal panel ----
@@ -1634,7 +1914,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
 
 def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
-                     focus=None, run_pressed=False, cells=None, ide="jupyter"):
+                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE):
     """Single JSON cache key covering every parameter."""
     # Normalize types MoviePy/numpy sometimes inject (bool_, int64, …)
     # so the JSON cache key always serializes cleanly.
@@ -1679,7 +1959,7 @@ def _render_ide_cached(state_key):
 def snap_duration(seconds, fps=FPS):
     """Snap a duration to a whole number of frames (reduces concat drift)."""
     seconds = float(seconds or 0.5)
-    n_frames = max(1, int(round(seconds * fps)))
+    n_frames = max(1, round(seconds * fps))
     return n_frames / float(fps)
 
 
@@ -1734,98 +2014,6 @@ def sync_clip_to_audio(video_clip, audio_clip):
     return video.with_duration(target).with_fps(FPS).with_audio(audio)
 
 
-def _generate_clip_worker(args):
-    """Worker function for parallel clip generation.
-
-    This function runs in a separate process to generate video clips
-    without blocking the main process.
-    """
-    (step_data, files_state, active_file, terminal_lines, completed_cells,
-     active_cell_code, voice, assets_dir, states, step_index,
-     prev_full_output, exec_n) = args
-
-    step = step_data
-    action = step.get("action", "type")
-
-    try:
-        # Load audio for this step
-        audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
-        audio = AudioFileClip(audio_path)
-
-        focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
-
-        if action in VIEW_ACTIONS:
-            if action == "diagram":
-                diagram = step.get("diagram") or {}
-                dtitle = (diagram.get("title") if isinstance(diagram, dict) else None) or DEFAULT_DIAGRAM_TITLE
-                clip = make_diagram_clip(diagram, audio, step.get("reveal", "progressive"), title=dtitle)
-            elif action == "math":
-                math_spec = step.get("math") or {}
-                mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
-                clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
-            elif action == "whiteboard":
-                clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
-            elif action == "listing":
-                listing = step.get("listing") or {}
-                clip = make_manim_view_clip("listing", listing, audio, title="Code")
-            else:  # slide
-                slide = step.get("slide") or {}
-                stitle = slide.get("title") or ""
-                clip = make_manim_view_clip("slide", slide, audio, title=stitle)
-        else:
-            target = step.get("file") or active_file
-            add_code = step.get("add", "")
-            cmd = step.get("cmd", "").strip()
-            output = step.get("output", "")
-
-            if action == "open":
-                if target not in files_state:
-                    files_state[target] = ""
-                clip = make_hold_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                )
-            elif action == "create":
-                if target not in files_state:
-                    files_state[target] = ""
-                if add_code:
-                    cell_add = _notebook_cell_add(add_code, active_cell_code)
-                    clip = make_type_clip(
-                        step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code,
-                    )
-                else:
-                    clip = make_hold_clip(
-                        step_data.get("title", ""), files_state, target, terminal_lines, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code,
-                    )
-            elif action == "run":
-                cell_output, _ = _resolve_run_output(prev_full_output, output or "", output or "")
-                if not active_cell_code.strip():
-                    active_cell_code = files_state.get(target, "")
-                clip = make_run_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, cmd, cell_output, audio,
-                    focus=focus,
-                    completed_cells=completed_cells,
-                    active_code=active_cell_code,
-                    exec_n=exec_n,
-                )
-            else:  # type
-                if target not in files_state:
-                    files_state[target] = ""
-                cell_add = _notebook_cell_add(add_code, active_cell_code)
-                clip = make_type_clip(
-                    step_data.get("title", ""), files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                    completed_cells=completed_cells, active_code=active_cell_code,
-                )
-
-        return sync_clip_to_audio(clip, audio)
-
-    except Exception as e:
-        print(f"Error generating clip for step {step_index}: {e}", file=sys.stderr)
-        return None
-
-
 def _load_manim_clip_exact(out_mp4, dur):
     """Load a rendered Manim mp4 and trim/pad it to exactly `dur` seconds so
     concatenation stays frame-accurate regardless of Manim's own rounding."""
@@ -1855,7 +2043,10 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
         diagram = {}
 
     from manim_engine import (
-        manim_available, render_manim_diagram, resolve_diagram, _cache_key,
+        _cache_key,
+        manim_available,
+        render_manim_diagram,
+        resolve_diagram,
     )
 
     if not manim_available():
@@ -1868,6 +2059,14 @@ def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"
             "(phone, load_balancer, server, servers, database, redis, dns, table, …)."
         )
 
+    # Stash `reveal` in the resolved dict rather than threading a new argument
+    # through the key, the scene builder and the prefetch: `_cache_key` hashes
+    # this dict, so the prefetch and the real render key on it identically and
+    # cannot warm one variant while the clip loop asks for the other. Only a
+    # non-default value is stamped, so existing cached clips stay valid.
+    resolved = dict(resolved)
+    if str(reveal or "progressive") != "progressive":
+        resolved["reveal"] = str(reveal)
     dtitle = resolved.get("title") or title
     key = _cache_key(resolved, dur, dtitle, FPS)
     out_mp4 = os.path.join(MANIM_CACHE_DIR, f"diagram_{key}.mp4")
@@ -1884,8 +2083,8 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
     """listing / whiteboard / math / slide — all rendered through Manim
     (manim_views.py) so they share the diagram views' visual language."""
     dur = snap_duration(audio_clip.duration or 0.5)
-    from manim_views import render_manim_view, require_math_backend
     from manim_engine import manim_available
+    from manim_views import render_manim_view, require_math_backend
 
     if not manim_available():
         raise SystemExit("Manim is required for theory views. Run: pip install manim")
@@ -1911,25 +2110,11 @@ def make_manim_view_clip(kind, payload, audio_clip, title=""):
 # TTS
 # ============================================================================
 
-def generate_voice_deepgram(text, out_path, model="aura-2-arcas-en"):
-    """Generate TTS using Deepgram API. Returns file path."""
-    from deepgram import DeepgramClient
-
-    api_key = os.environ.get("DEEPGRAM_API_KEY")
-    if not api_key:
-        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
-
-    deepgram = DeepgramClient(api_key=api_key)
-    with open(out_path, "wb") as f:
-        for chunk in deepgram.speak.v1.audio.generate(text=text, model=model):
-            f.write(chunk)
-    return out_path
-
-
 def generate_voice_silent(out_path, duration=3.5, sample_rate=44100):
     """Generate a silent audio mp3 file for silent test videos."""
     import subprocess
-    import soundfile as sf
+
+    import soundfile as sf  # type: ignore[import-not-found]  # tts-local extra
     num_samples = max(1000, int(duration * sample_rate))
     silence = np.zeros((num_samples, 2), dtype=np.float32)
     temp_wav = out_path.rsplit(".", 1)[0] + ".tmp.wav"
@@ -1944,61 +2129,122 @@ def generate_voice_silent(out_path, duration=3.5, sample_rate=44100):
     return mp3_path
 
 
-def voice_ext(voice) -> str:
-    """Audio container for a given voice engine (.wav for Groq Orpheus/Gemini, .mp3 for Piper/Deepgram/edge/silent)."""
-    if str(voice).startswith("groq:") or str(voice).startswith("gemini:"):
-        return ".wav"
-    return ".mp3"
+def voice_ext(voice, language=None) -> str:
+    """Audio container for a voice: .wav for Groq/Gemini, .mp3 for the rest.
+
+    Routed through `speech.plan_voice` so the extension matches the provider
+    that will actually speak. A script asking for `deepgram:` in a language
+    Deepgram cannot serve is narrated by edge_tts, and its clip is an .mp3 —
+    guessing from the authored spec alone would name it .wav and the muxer
+    would look for a file nobody wrote.
+    """
+    plan = speech.plan_voice(str(voice), language)
+    return ".wav" if plan.provider in ("groq", "gemini") else ".mp3"
 
 
-async def generate_voice(text, voice, out_path, duration=3.5):
-    """Groq Orpheus for `groq:<name>`, Gemini for `gemini:<name>`, Deepgram for `deepgram:<name>`, Kokoro for `kokoro:<name>`, 'none'/'silent' for silence, else edge_tts."""
-    if str(voice).lower() in ("none", "silent", "no_audio", "null", "false", "0") or os.environ.get("SYNC_VIDEO_NO_AUDIO") == "1":
-        return generate_voice_silent(out_path, duration=duration)
-    if str(voice).startswith("groq:"):
-        orpheus_voice = voice.split(":", 1)[1] or "troy"
-        return generate_voice_groq(text, out_path, voice=orpheus_voice)
-    if str(voice).startswith("gemini:"):
-        gemini_voice = voice.split(":", 1)[1] or "Charon"
+def audio_path_for(assets_dir, index, voice, language=None) -> str:
+    """The one place a step's narration filename is spelled.
+
+    It used to be spelled in four: the prefetch and the duration probe passed
+    `language` to `voice_ext`, the muxer and the clip worker did not. For a
+    legacy script (`"voice": "bangla"`, `"language": "bn"`) those disagree —
+    `plan_voice` reads a bare language name as a *provider* request only when
+    no language field is present, so dropping the argument re-routed edge ->
+    gemini and turned `.mp3` into `.wav`. The muxer then opened a `step_NNN.wav`
+    this render never wrote and narrated the video with whatever an earlier
+    render had left in the assets directory. Callers now derive the path here,
+    once, and carry it — see `prefetch_all_voices`, whose return value is what
+    the muxer actually reads.
+    """
+    return os.path.join(assets_dir, f"step_{index:03d}{voice_ext(voice, language)}")
+
+
+def purge_stale_audio(assets_dir, keep) -> int:
+    """Delete `step_*` clips in `assets_dir` that this render did not write.
+
+    An assets directory is per script, but it is not per *render*: change a
+    script's voice, language or step count and the previous render's clips stay
+    behind under names the new one never touches. They are pure liability —
+    nothing reuses a narration clip, every render regenerates every step — so
+    the only thing they can do is get muxed in by mistake. Returns how many were
+    removed.
+    """
+    keep = {os.path.normcase(os.path.abspath(p)) for p in keep}
+    removed = 0
+    for name in os.listdir(assets_dir):
+        if not name.startswith("step_") or not name.endswith((".mp3", ".wav")):
+            continue
+        path = os.path.join(assets_dir, name)
+        if os.path.normcase(os.path.abspath(path)) in keep:
+            continue
         try:
-            return generate_voice_gemini(text, out_path, voice=gemini_voice)
-        except Exception as e:
-            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    if str(voice).startswith("deepgram:"):
-        deepgram_voice = voice.split(":", 1)[1] or "aura-2-odysseus-en"
-        try:
-            return generate_voice_deepgram(text, out_path, voice=deepgram_voice)
-        except Exception as e:
-            print(f"Deepgram TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "en-US-AndrewNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    if str(voice).startswith("kokoro:"):
-        kokoro_voice = voice.split(":", 1)[1] or "af_heart"
-        return generate_voice_kokoro(text, out_path, voice=kokoro_voice)
-    if voice == "bangla":
-        try:
-            return generate_voice_gemini(text, out_path, voice="Charon")
-        except Exception as e:
-            print(f"Gemini TTS failed ({e}), falling back to edge_tts")
-            communicate = edge_tts.Communicate(text, "bn-IN-BashkarNeural", rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
-            await communicate.save(out_path)
-            return out_path
-    communicate = edge_tts.Communicate(text, voice, rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
+            os.remove(path)
+            removed += 1
+        except OSError:
+            pass  # locked by a player or another render; it stays unreferenced
+    return removed
+
+
+async def _edge_voice(text, edge_voice, out_path):
+    communicate = edge_tts.Communicate(text, edge_voice, rate=TTS_RATE, pitch=TTS_PITCH, volume=TTS_VOLUME)
     await communicate.save(out_path)
     return out_path
 
 
-def generate_voice_groq(text, out_path, voice="troy"):
-    """Generate TTS using the Groq Orpheus API. Returns a wav file path."""
-    from groq import Groq
+async def generate_voice(text, voice, out_path, duration=3.5, language=None):
+    """Narrate `text` with the provider `speech.plan_voice` selects.
 
-    api_key = os.environ.get("GROQ_API_KEY")
-    if not api_key:
-        raise RuntimeError("GROQ_API_KEY not set in environment")
+    `language` defaults to English and falls back to English when unrecognised;
+    a known language whose provider cannot speak it is narrated by edge_tts in
+    that language rather than being read aloud in the wrong one. Any provider
+    failure also falls back to edge_tts *in the script's language*, which is the
+    bug this replaced: every fallback used to hardcode an English voice, so a
+    Bangla course that hit a Gemini quota switched to an English narrator
+    mid-render.
+    """
+    plan = speech.plan_voice(str(voice), language)
+    if plan.note:
+        print(f"  voice: {plan.note}")
+    if plan.is_silent:
+        return generate_voice_silent(out_path, duration=duration)
+
+    # Every hosted provider degrades the same way: if the call fails for any
+    # reason — quota exhausted on all keys, network, a bad voice name — the step
+    # is narrated by edge_tts in the script's language rather than aborting a
+    # render that is otherwise minutes from done.
+    hosted = {
+        "gemini": generate_voice_gemini,
+        "deepgram": generate_voice_deepgram,
+        "groq": generate_voice_groq,
+        "kokoro": generate_voice_kokoro,
+    }
+    fn = hosted.get(plan.provider)
+    if fn is not None:
+        try:
+            return fn(text, out_path, voice=plan.voice)
+        except Exception as e:
+            print(
+                f"{plan.provider} TTS failed ({e}), falling back to edge_tts "
+                f"({plan.fallback_voice})"
+            )
+            return await _edge_voice(text, plan.fallback_voice, out_path)
+
+    return await _edge_voice(text, plan.voice or plan.fallback_voice, out_path)
+
+
+def generate_voice_groq(text, out_path, voice="troy"):
+    """Generate TTS using the Groq Orpheus API. Returns a wav file path.
+
+    Key rotation works here exactly as it does for Gemini — see
+    `speech.KeyRing` — so `GROQ_API_KEY` accepts a comma-separated list.
+    """
+    ring = speech.key_ring("groq")
+    return ring.run(lambda api_key: _groq_tts_once(text, out_path, voice, api_key))
+
+
+def _groq_tts_once(text, out_path, voice, api_key):
+    """One Groq TTS attempt on one key. Raises so `KeyRing` can rotate."""
+    from groq import Groq
 
     client = Groq(api_key=api_key)
     response = client.audio.speech.create(
@@ -2012,13 +2258,22 @@ def generate_voice_groq(text, out_path, voice="troy"):
 
 
 def generate_voice_gemini(text, out_path, voice="Charon"):
-    """Generate TTS using Gemini API. Returns wav file path."""
+    """Generate TTS using the Gemini API. Returns a wav file path.
+
+    Rotates over however many keys the environment offers (see `speech.KeyRing`
+    and `.env.example`). A course of ~50 scripts is thousands of calls, so a
+    single key hitting its quota partway through is routine; a quota error moves
+    to the next key, while any other error is raised at once rather than being
+    replayed against every remaining key.
+    """
+    ring = speech.key_ring("gemini")
+    return ring.run(lambda api_key: _gemini_tts_once(text, out_path, voice, api_key))
+
+
+def _gemini_tts_once(text, out_path, voice, api_key):
+    """One Gemini TTS attempt on one key. Raises so `KeyRing` can rotate."""
     from google import genai
     from google.genai import types
-
-    api_key = os.environ.get("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY not set in environment")
 
     client = genai.Client(api_key=api_key)
     model = "gemini-3.1-flash-tts-preview"
@@ -2043,7 +2298,11 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
     sample_rate = 24000
     bits_per_sample = 16
 
-    for chunk in client.models.generate_content_stream(model=model, contents=contents, config=config):
+    for chunk in client.models.generate_content_stream(
+        model=model,
+        contents=contents,  # pyright: ignore[reportArgumentType]  # genai stub excludes list[Content]
+        config=config,
+    ):
         if chunk.parts is None:
             continue
         if chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
@@ -2058,7 +2317,11 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
                             sample_rate = int(param.split("=", 1)[1])
                         except (ValueError, IndexError):
                             pass
-            all_audio += data_buffer
+            # A streamed part can carry no bytes at all; `+=` on None would
+            # abort the whole voice mid-render. The empty-result case is caught
+            # by the check below.
+            if data_buffer:
+                all_audio += data_buffer
 
     if not all_audio:
         raise RuntimeError("Gemini TTS returned no audio data")
@@ -2080,12 +2343,21 @@ def generate_voice_gemini(text, out_path, voice="Charon"):
 
 
 def generate_voice_deepgram(text, out_path, voice="aura-2-odysseus-en"):
-    """Generate TTS using Deepgram API. Returns mp3 file path."""
-    import requests
+    """Generate TTS using Deepgram API. Returns mp3 file path.
 
-    api_key = os.environ.get("DEEPGRAM_API_KEY")
-    if not api_key:
-        raise RuntimeError("DEEPGRAM_API_KEY not set in environment")
+    Key rotation works here as it does for Gemini — see `speech.KeyRing` — so
+    `DEEPGRAM_API_KEY` accepts a comma-separated list. Deepgram reports a quota
+    as an HTTP status rather than an exception, and `_deepgram_tts_once` puts
+    that status into the error text, which is what `speech.is_rate_limited`
+    reads to decide whether rotating is worth it.
+    """
+    ring = speech.key_ring("deepgram")
+    return ring.run(lambda api_key: _deepgram_tts_once(text, out_path, voice, api_key))
+
+
+def _deepgram_tts_once(text, out_path, voice, api_key):
+    """One Deepgram TTS attempt on one key. Raises so `KeyRing` can rotate."""
+    import requests
 
     url = f"https://api.deepgram.com/v1/speak?model={voice}"
     headers = {
@@ -2113,7 +2385,7 @@ _KOKORO_PIPELINE = None
 def _get_kokoro_pipeline():
     global _KOKORO_PIPELINE
     if _KOKORO_PIPELINE is None:
-        from kokoro import KPipeline
+        from kokoro import KPipeline  # type: ignore[import-not-found]  # tts-local extra
         _KOKORO_PIPELINE = KPipeline(lang_code='a')
     return _KOKORO_PIPELINE
 
@@ -2148,8 +2420,9 @@ def _normalize_tts_text(text: str) -> str:
 def generate_voice_kokoro(text, out_path, voice="af_heart"):
     """Generate TTS using local Kokoro TTS. Returns mp3 file path."""
     import subprocess
-    import soundfile as sf
+
     import numpy as np
+    import soundfile as sf  # type: ignore[import-not-found]  # tts-local extra
 
     pipeline = _get_kokoro_pipeline()
     text = _normalize_tts_text(text)
@@ -2157,14 +2430,14 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
 
     audio_chunks = []
     try:
-        for gs, ps, audio in pipeline(text, voice=voice):
+        for _gs, _ps, audio in pipeline(text, voice=voice):
             audio_chunks.append(audio)
     except Exception as e:
         print(f"Kokoro pipeline direct fallback ({e}), trying sentence splitting")
         sentences = [s.strip() for s in text.replace('!', '.').replace('?', '.').split('.') if s.strip()]
         for s in sentences:
             try:
-                for gs, ps, audio in pipeline(s, voice=voice):
+                for _gs, _ps, audio in pipeline(s, voice=voice):
                     audio_chunks.append(audio)
             except Exception:
                 continue
@@ -2185,19 +2458,23 @@ def generate_voice_kokoro(text, out_path, voice="af_heart"):
     return mp3_path
 
 
-async def prefetch_all_voices(steps, voice, assets_dir="assets"):
-    """Generate every step's TTS in parallel (same files/quality as sequential)."""
+async def prefetch_all_voices(steps, voice, assets_dir="assets", language=None):
+    """Generate every step's TTS in parallel (same files/quality as sequential).
+
+    `language` rides along so a provider failure mid-render falls back to
+    edge_tts *in the script's language* rather than in English.
+    """
     os.makedirs(assets_dir, exist_ok=True)
     sem = asyncio.Semaphore(8)  # cap concurrent Edge TTS connections
 
     async def one(i, step):
-        path = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+        path = audio_path_for(assets_dir, i, voice, language)
         say = (step.get("say") or "").strip() or " "
         dur = float(step.get("duration", 0))
         if dur <= 0:
             dur = max(3.0, min(10.0, len(say or step.get("add", "") or "     ") / 14.0))
         async with sem:
-            await generate_voice(say, voice, path, duration=dur)
+            await generate_voice(say, voice, path, duration=dur, language=language)
         return path
 
     paths = await asyncio.gather(*[one(i, s) for i, s in enumerate(steps)])
@@ -2206,6 +2483,83 @@ async def prefetch_all_voices(steps, voice, assets_dir="assets"):
 
 
 DEFAULT_DIAGRAM_TITLE = "Architecture"
+
+
+#: Cap on concurrent Manim processes during the view prefetch. Each one holds a
+#: full Manim import and an ffmpeg encode, so past a handful they contend for
+#: the same cores and the wall clock stops improving.
+VIEW_PREFETCH_WORKERS = int(os.environ.get("SYNC_VIDEO_VIEW_WORKERS") or 0)
+
+
+def _view_prefetch_workers(n_jobs: int) -> int:
+    """How many processes to warm the view cache with.
+
+    PROCESSES, not threads, and that distinction is load-bearing: Manim's
+    `tempconfig` mutates process-global config, so two scenes rendering
+    concurrently in one process corrupt each other (verified — one job silently
+    produced no output while the other succeeded). A separate process has its
+    own config and its own Manim import, so it is safe where a thread is not.
+    Set SYNC_VIDEO_VIEW_WORKERS=1 to force the serial path.
+    """
+    if VIEW_PREFETCH_WORKERS:
+        return max(1, min(VIEW_PREFETCH_WORKERS, n_jobs))
+    if n_jobs < 2:
+        return 1
+    # Each worker pays a one-off Manim import, so a short job list is not worth
+    # spreading thin. The cap of 4 is measured, not guessed: on a 12-core box,
+    # 20 diagram jobs took 63s serial, 43s on 4 workers, and got WORSE at 6 (56s)
+    # and 8 (54s) — Manim's own ffmpeg encode is threaded, so more workers just
+    # oversubscribe the same cores.
+    return max(1, min(4, (os.cpu_count() or 2) // 2, n_jobs))
+
+
+def _render_view_job(job):
+    """Render one prefetch job in this process. Must stay module level and
+    picklable — ProcessPoolExecutor uses spawn on Windows."""
+    kind, payload, title, dur, i = job
+    from manim_engine import render_manim_diagram
+    from manim_views import render_manim_view
+
+    tmp_out = os.path.join(MANIM_CACHE_DIR, f"_prefetch_tmp_{i}.mp4")
+    try:
+        if kind == "diagram":
+            success = render_manim_diagram(payload, dur, tmp_out, title=title, fps=FPS)
+        else:
+            success = render_manim_view(kind, payload, dur, tmp_out, title=title, fps=FPS)
+        return (i, kind, bool(success), "")
+    except Exception as exc:
+        return (i, kind, False, str(exc))
+    finally:
+        try:
+            os.remove(tmp_out)
+        except OSError:
+            pass
+
+
+def _prefetch_views_parallel(jobs, workers):
+    """Warm the view cache across processes. Falls back to serial on failure."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    ok = 0
+    failures = []
+    try:
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            for i, kind, success, msg in pool.map(_render_view_job, jobs):
+                if success:
+                    ok += 1
+                else:
+                    failures.append((i, kind, msg or "render returned False"))
+    except Exception as exc:
+        # A pool that cannot start (sandboxing, frozen interpreter) must not
+        # cost the render; the cache is just cold and the clip loop rebuilds.
+        print(f"[view prefetch] parallel prefetch unavailable ({exc}); serial")
+        for job in jobs:
+            i, kind, success, msg = _render_view_job(job)
+            if success:
+                ok += 1
+            else:
+                failures.append((i, kind, msg or "render returned False"))
+    return ok, failures
 
 
 def prefetch_all_views(steps, durations=None):
@@ -2252,6 +2606,10 @@ def prefetch_all_views(steps, durations=None):
             resolved = resolve_diagram(diagram)
             if not resolved:
                 continue
+            resolved = dict(resolved)
+            step_reveal = str(step.get("reveal") or "progressive")
+            if step_reveal != "progressive":
+                resolved["reveal"] = step_reveal
             title = resolved.get("title") or DEFAULT_DIAGRAM_TITLE
             jobs.append(("diagram", resolved, title, dur, i))
         elif action == "math":
@@ -2259,14 +2617,30 @@ def prefetch_all_views(steps, durations=None):
             title = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
             jobs.append(("math", math_spec, title, dur, i))
         elif action == "whiteboard":
-            jobs.append(("whiteboard", step.get("whiteboard") or {}, "Derivation", dur, i))
+            wb = dict(step.get("whiteboard") or {})
+            if "reveal" in step and "reveal" not in wb:
+                wb["reveal"] = step["reveal"]
+            jobs.append(("whiteboard", wb, "Derivation", dur, i))
         elif action == "listing":
-            jobs.append(("listing", step.get("listing") or {}, "Code", dur, i))
+            listing = dict(step.get("listing") or {})
+            if "reveal" in step and "reveal" not in listing:
+                listing["reveal"] = step["reveal"]
+            jobs.append(("listing", listing, "Code", dur, i))
         else:  # slide
-            slide = step.get("slide") or {}
+            slide = dict(step.get("slide") or {})
+            if "reveal" in step and "reveal" not in slide:
+                slide["reveal"] = step["reveal"]
             jobs.append(("slide", slide, slide.get("title") or "", dur, i))
 
     if not jobs:
+        return
+
+    workers = _view_prefetch_workers(len(jobs))
+    if workers > 1:
+        ok, failures = _prefetch_views_parallel(jobs, workers)
+        for i, kind, msg in failures:
+            print(f"[view prefetch] step {i} ({kind}): {msg}")
+        print(f"Prefetched {ok}/{len(jobs)} Manim views across {workers} processes.")
         return
 
     ok = 0
@@ -2325,7 +2699,7 @@ def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_
 
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide="jupyter"):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
 
     `completed_cells` are prior problems already run (each with its own Out[]).
@@ -2395,7 +2769,7 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
 
 
 def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide="jupyter"):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
     duration = snap_duration(audio_clip.duration or 0.5)
     cells = _notebook_view(completed_cells or [], active_code if active_code is not None else "")
     frame = frame_from_state(
@@ -2410,7 +2784,7 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
-                  focus=None, completed_cells=None, active_code="", exec_n=1, ide="jupyter"):
+                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE):
     """Run the active cell: Out[n] appears immediately (no running… delay)."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
@@ -2449,7 +2823,6 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
 # ============================================================================
 
 def main():
-    import sys
     # Paths: everything lives under projects/<slug>/ — see paths.py. Naming the
     # script is enough; its video and assets directory are derived from it.
     script_arg = os.environ.get("SYNC_VIDEO_SCRIPT")
@@ -2482,11 +2855,14 @@ def main():
     os.makedirs(assets_dir, exist_ok=True)
     paths.ensure_caches()
 
-    with open(script_path, "r", encoding="utf-8") as f:
+    with open(script_path, encoding="utf-8") as f:
         data = normalize_script(json.load(f))
 
     title = data.get("title", "AI Tutorial")
-    files = dict(data["files"])
+    # Only the files that already have a body are on screen at frame one; the
+    # empty declarations appear at the step that creates or opens them. Same
+    # rule the validator replays — see `script_model.workspace_seed`.
+    files = sm.workspace_seed(data)
     active_file = data["active_file"]
     terminal_lines = []
     # Notebook state: each type/create grows the active cell; each run freezes
@@ -2496,8 +2872,14 @@ def main():
     active_cell_code = ""
     prev_full_output = ""
     next_exec = 1
-    voice = data.get("voice", DEFAULT_VOICE)
-    ide = data.get("ide", "jupyter")
+    # Resolve the narration language and provider once, here, and pass the
+    # concrete spec downstream. Everything after this point — the clip-task
+    # tuples, `voice_ext`, the muxer — sees a spec that is already routed, so
+    # the audio filenames and the files TTS actually writes cannot disagree.
+    plan = speech.plan_voice(data.get("voice", DEFAULT_VOICE), data.get("language"))
+    voice = plan.spec
+    language = plan.language.code
+    ide = data.get("ide", DEFAULT_IDE)
     steps = data.get("steps", [])
 
     if not steps:
@@ -2507,6 +2889,9 @@ def main():
     print(f"Output:  {out_path}")
     print(f"Assets:  {assets_dir}")
     print(f"IDE:     {ide}")
+    print(f"Voice:   {voice} ({plan.language.name})")
+    if plan.note:
+        print(f"         note: {plan.note}")
     print(f"Workers: {NUM_WORKERS}")
     print(f"GPU:     {'Enabled' if USE_GPU and _check_gpu_available() else 'Disabled'}")
 
@@ -2521,12 +2906,23 @@ def main():
 
     # Parallel warm-up: all TTS first (exact durations), then diagrams with those durations
     print(f"Prefetching {len(steps)} voices + diagrams concurrently...")
-    asyncio.run(prefetch_all_voices(steps, voice, assets_dir=assets_dir))
+    # The prefetch's return value — not a second guess at the same filenames —
+    # is what every later stage reads. See `audio_path_for`.
+    audio_paths = asyncio.run(
+        prefetch_all_voices(steps, voice, assets_dir=assets_dir, language=language)
+    )
+    missing = [p for p in audio_paths if not os.path.exists(p)]
+    if missing:
+        raise SystemExit(
+            f"TTS produced no file for {len(missing)} step(s), first: {missing[0]}"
+        )
+    stale = purge_stale_audio(assets_dir, audio_paths)
+    if stale:
+        print(f"Removed {stale} stale narration clip(s) from a previous render.")
     durations = []
-    for i in range(len(steps)):
-        p = os.path.join(assets_dir, f"step_{i:03d}{voice_ext(voice)}")
+    for path in audio_paths:
         try:
-            durations.append(snap_duration(AudioFileClip(p).duration or 0.5))
+            durations.append(snap_duration(AudioFileClip(path).duration or 0.5))
         except Exception:
             durations.append(None)
     prefetch_all_views(steps, durations=durations)
@@ -2556,10 +2952,15 @@ def main():
         cmd = step.get("cmd", "").strip()
         output = step.get("output", "")
 
+        # An IDE action is what brings its file into existence on screen; a
+        # view step (slide/diagram/…) must not, or a `slide` before the first
+        # `create` would open that file's tab early.
+        if action in sm.CODE_ACTIONS and target:
+            files.setdefault(target, "")
+
         # If switching to a new file/module, start a fresh notebook session
         if (action == "create" or (target and target != active_file)):
-            if target not in files:
-                files[target] = ""
+            files.setdefault(target, "")
             active_file = target
             completed_cells = []
             active_cell_code = ""
@@ -2568,14 +2969,14 @@ def main():
 
         clip_tasks.append((
             step, dict(files), active_file, list(terminal_lines),
-            list(completed_cells), active_cell_code, voice, assets_dir, states, i,
+            list(completed_cells), active_cell_code, audio_paths[i], states, i,
             prev_full_output, next_exec,
         ))
         
         # Update state for next step
         if action in ("create", "type") and add_code:
             cell_add = _notebook_cell_add(add_code, active_cell_code)
-            files[active_file] += add_code
+            files[active_file] = files.get(active_file, "") + add_code
             active_cell_code += cell_add
         elif action == "run":
             real_output = output
@@ -2588,6 +2989,8 @@ def main():
                         real_output = code_runner.condense_traceback(real_output)
                     if result.timed_out:
                         real_output = result.stderr
+                else:
+                    _note_execute_fallback(result, cmd)
 
             cell_output, full_output = _resolve_run_output(
                 prev_full_output, real_output or "", output or "",
@@ -2612,16 +3015,18 @@ def main():
     video_clips = []
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
-         active_cell_code, voice, assets_dir, states, step_index,
+         active_cell_code, audio_path, states, step_index,
          prev_full_output, exec_n) = task
         action = step.get("action", "type")
-        
+
         print(f"Processing step {i + 1}/{len(clip_tasks)} [{action}]")
-        
+
+        # Deliberately outside the try below: that handler logs and moves on, so
+        # a narration clip that failed to load would silently drop the step from
+        # the video instead of stopping the render.
+        audio = AudioFileClip(audio_path)
+
         try:
-            audio_path = os.path.join(assets_dir, f"step_{step_index:03d}{voice_ext(voice)}")
-            audio = AudioFileClip(audio_path)
-            
             focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
             
             if action in VIEW_ACTIONS:
@@ -2635,12 +3040,19 @@ def main():
                     mtitle = (math_spec.get("caption") if isinstance(math_spec, dict) else None) or "Equation"
                     clip = make_manim_view_clip("math", math_spec, audio, title=mtitle)
                 elif action == "whiteboard":
-                    clip = make_manim_view_clip("whiteboard", step.get("whiteboard") or {}, audio, title="Derivation")
+                    wb = dict(step.get("whiteboard") or {})
+                    if "reveal" in step and "reveal" not in wb:
+                        wb["reveal"] = step["reveal"]
+                    clip = make_manim_view_clip("whiteboard", wb, audio, title="Derivation")
                 elif action == "listing":
-                    listing = step.get("listing") or {}
+                    listing = dict(step.get("listing") or {})
+                    if "reveal" in step and "reveal" not in listing:
+                        listing["reveal"] = step["reveal"]
                     clip = make_manim_view_clip("listing", listing, audio, title="Code")
                 else:  # slide
-                    slide = step.get("slide") or {}
+                    slide = dict(step.get("slide") or {})
+                    if "reveal" in step and "reveal" not in slide:
+                        slide["reveal"] = step["reveal"]
                     stitle = slide.get("title") or ""
                     clip = make_manim_view_clip("slide", slide, audio, title=stitle)
             else:
@@ -2681,6 +3093,8 @@ def main():
                                 real_output = code_runner.condense_traceback(real_output)
                             if result.timed_out:
                                 real_output = result.stderr
+                        else:
+                            _note_execute_fallback(result, cmd)
 
                     cell_output, _ = _resolve_run_output(
                         prev_full_output, real_output or "", output or "",
@@ -2737,10 +3151,12 @@ def main():
         codec=codec,
         audio_codec="aac",
         temp_audiofile=temp_audio,
-        remove_temp=True,
+        # Deliberately not remove_temp=True — see _drop_temp_audio.
+        remove_temp=False,
         threads=threads,
         ffmpeg_params=extra_args,
     )
+    _drop_temp_audio(temp_audio)
     print(f"Done! {out_path} created.")
 
 

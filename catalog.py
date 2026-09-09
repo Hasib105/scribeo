@@ -49,6 +49,14 @@ _SYS = ("system_design",)
 _ML = ("ml",)
 _MATH = ("math",)
 _SEC = ("security",)
+#: Natural-science tags. Deliberately sparse: the drawn shapes that genuinely
+#: serve these subjects are tagged here, and everything else comes from the
+#: `icon:`/`plot` providers rather than from pretending this table covers them.
+_CHEM = ("chemistry",)
+_BIO = ("biology",)
+_ELEC = ("electronics",)
+_ASTRO = ("astronomy",)
+_PHYS = ("physics",)
 
 SHAPES: tuple[ShapeSpec, ...] = (
     # ---- Icon shapes (manim_icons.build_icon — neon system-design glyphs) ----
@@ -73,32 +81,32 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("dns", ("book",), "icon",
               "Open-book glyph — DNS resolution. NOTE: 'book' is an alias of this "
               "icon (not a literal drawn book) because the icon dispatch runs first.",
-              _SYS + ("docs",)),
+              (*_SYS, "docs")),
     ShapeSpec("table", ("schema", "card"), "icon",
               "A DB schema card with a header and field rows. Set title/label for "
               "the header; fields is a list of row strings (pipe '|' for columns).",
               _SYS + _DS, supports=("fields", "card_width", "title", "label")),
 
     # ---- Basic geometry ----
-    ShapeSpec("circle", category="geometry", use_for="A plain circle outline.", topics=_MATH + _ALGO),
+    ShapeSpec("circle", category="geometry", use_for="A plain circle outline — also a particle, a body, a cell.", topics=_MATH + _ALGO + _CHEM + _BIO + _ASTRO),
     ShapeSpec("diamond", category="geometry", use_for="A rotated square — generic decision/branch marker.", topics=_ALGO),
     ShapeSpec("cloud", category="geometry", use_for="A cloud made of overlapping circles — 'the internet' or external service.", topics=_SYS + _NET),
     ShapeSpec("hexagon", category="geometry", use_for="6-sided polygon — generic concept node.", topics=_MATH),
-    ShapeSpec("triangle", category="geometry", use_for="3-sided polygon — generic concept node.", topics=_MATH),
+    ShapeSpec("triangle", category="geometry", use_for="3-sided polygon — generic concept node, a ramp, a prism.", topics=_MATH + _PHYS),
     ShapeSpec("star", category="geometry", use_for="5-pointed star — highlight / featured item.", topics=()),
     ShapeSpec("pentagon", category="geometry", use_for="5-sided polygon — generic concept node.", topics=_MATH),
     ShapeSpec("octagon", category="geometry", use_for="8-sided polygon — also the stand-in for heptagon/decagon.", topics=_MATH),
-    ShapeSpec("cylinder", category="geometry", use_for="3D cylinder — physical storage / a tank in a physics diagram.", topics=_MATH),
-    ShapeSpec("arrow", ("arrow_right",), "geometry", "Horizontal arrow — flow / direction.", _ALGO + _SYS),
-    ShapeSpec("arrow_up", category="geometry", use_for="Vertical arrow pointing up.", topics=_ALGO),
-    ShapeSpec("arrow_down", category="geometry", use_for="Vertical arrow pointing down.", topics=_ALGO),
+    ShapeSpec("cylinder", category="geometry", use_for="3D cylinder — physical storage, a tank, a gas column.", topics=_MATH + _PHYS + _CHEM),
+    ShapeSpec("arrow", ("arrow_right",), "geometry", "Horizontal arrow — flow, direction, a force vector.", _ALGO + _SYS + _PHYS),
+    ShapeSpec("arrow_up", category="geometry", use_for="Vertical arrow pointing up — lift, normal force.", topics=_ALGO + _PHYS),
+    ShapeSpec("arrow_down", category="geometry", use_for="Vertical arrow pointing down — weight, gravity.", topics=_ALGO + _PHYS),
     ShapeSpec("capsule", ("stadium",), "geometry", "Rounded-end rectangle — pill-shaped label.", ()),
     ShapeSpec("parallelogram", category="geometry", use_for="Slanted rectangle — flowchart input/output (legacy; prefer 'data').", topics=_ALGO),
     ShapeSpec("trapezoid", category="geometry", use_for="Tapered rectangle — generic concept node.", topics=()),
     ShapeSpec("cross", category="geometry", use_for="Plus sign.", topics=()),
     ShapeSpec("ring", category="geometry", use_for="Circle with a hole — a ring/loop/donut shape (also covers 'donut').", topics=_DS),
     ShapeSpec("blob", category="geometry", use_for="Organic random shape (also the stand-in for 'heart').", topics=()),
-    ShapeSpec("wave", category="geometry", use_for="Sine wave line — a signal or oscillation.", topics=("physics",)),
+    ShapeSpec("wave", category="geometry", use_for="Sine wave line — a signal, an oscillation, a waveform.", topics=_PHYS + _ELEC),
     ShapeSpec("xbar", category="geometry",
               use_for="A crossed-out bar — 'this path is blocked / removed / not allowed'.",
               topics=_ALGO + _SYS),
@@ -174,7 +182,7 @@ SHAPES: tuple[ShapeSpec, ...] = (
     ShapeSpec("robot", category="ai", use_for="Robot head with antenna — an autonomous agent.", topics=_ML),
     ShapeSpec("gpu", category="ai", use_for="GPU card with pins — hardware acceleration / training compute.", topics=_ML + _OS),
     ShapeSpec("chip", category="ai", use_for="IC chip with pins — a generic accelerator/ASIC.", topics=_ML + _OS),
-    ShapeSpec("atom", category="ai", use_for="Nucleus with orbital rings — atomic/particle structure.", topics=(_MATH + ("physics",))),
+    ShapeSpec("atom", category="ai", use_for="Nucleus with orbital rings — atomic/particle structure.", topics=(*_MATH, "physics")),
 
     # ---- OS / Hardware ----
     ShapeSpec("cpu", category="hardware", use_for="Processor with pins — the CPU.", topics=_OS),
@@ -251,6 +259,118 @@ def shapes_for_topics(topics) -> list[ShapeSpec]:
     if not wanted:
         return list(SHAPES)
     return [s for s in SHAPES if wanted & set(s.topics)]
+
+
+@dataclass(frozen=True)
+class LayoutSpec:
+    """One diagram archetype: what kind of picture it is, and when to reach for it."""
+
+    name: str
+    use_for: str
+
+
+#: The arrangements `diagram_layout` can build. This is the vocabulary that
+#: replaced hand-computed x/y coordinates in a script: an author says what the
+#: picture IS and the renderer places it. Kept here beside the shapes because
+#: both are things a prompt has to enumerate accurately or the LLM invents.
+LAYOUTS: tuple[LayoutSpec, ...] = (
+    LayoutSpec("auto", "Default. Ranks nodes by following the edges — sources "
+                       "first, then each hop downstream. Right for most diagrams."),
+    LayoutSpec("flow", "Left-to-right pipeline: request path, ETL stages, a "
+                       "compiler's phases."),
+    LayoutSpec("layers", "Stacked bands, top to bottom: network layers, a tech "
+                         "stack, memory hierarchy."),
+    LayoutSpec("tree", "Hierarchy branching downward: class inheritance, a "
+                       "binary tree, a directory, recursion."),
+    LayoutSpec("cycle", "A ring: an event loop, a state machine, a feedback "
+                        "loop, the CPU fetch-decode-execute cycle."),
+    LayoutSpec("hub", "First node centered, the rest around it: a scheduler and "
+                      "its workers, a broker and its clients."),
+    LayoutSpec("grid", "Even rows and columns for peers with no flow between "
+                       "them: a cache's slots, a matrix, a comparison of many."),
+    LayoutSpec("compare", "Two columns, side by side. Set node.side to 'left' or "
+                          "'right' — before vs after, list vs tuple."),
+    LayoutSpec("timeline", "One row read left to right as elapsed time: a "
+                           "sequence of events, a schedule."),
+)
+
+LAYOUT_NAMES: tuple[str, ...] = tuple(spec.name for spec in LAYOUTS)
+
+
+def layout_prompt_block() -> str:
+    """The layout vocabulary, for an LLM prompt."""
+    lines = [
+        "DIAGRAM LAYOUTS — set diagram.layout to one of these and DO NOT emit "
+        "x/y/w/h. The renderer places every node, sizes it to its label, routes "
+        "the arrows around obstacles and keeps the title clear.",
+    ]
+    lines.extend(f"  {spec.name} — {spec.use_for}" for spec in LAYOUTS)
+    return "\n".join(lines)
+
+
+#: Shape namespaces resolved by a provider instead of by this table. The table
+#: can never be finished — covering chemistry, biology, electronics and
+#: astronomy by hand is a few hundred more drawn shapes — so a namespace lets an
+#: author name something the table has never heard of. See `visuals.py`.
+PROVIDER_PREFIXES: tuple[str, ...] = ("icon", "mol")
+#: Namespaces that are a bare word rather than a `prefix:value`, because their
+#: argument is a dict that cannot fit in a shape string.
+PROVIDER_WORDS: tuple[str, ...] = ("plot", "circuit")
+
+
+def is_provider_shape(shape) -> bool:
+    """Whether `shape` names a provider rather than a drawn primitive."""
+    raw = str(shape or "").strip().lower()
+    if raw in PROVIDER_WORDS:
+        return True
+    return any(raw.startswith(p + ":") and len(raw) > len(p) + 1
+               for p in PROVIDER_PREFIXES)
+
+
+def provider_prompt_block() -> str:
+    """The escape hatches, for an LLM prompt.
+
+    Deliberately short. The point of this module is that a prompt must never
+    advertise something that does not exist, and there are ~338,000 icon names
+    — so the model is taught the GRAMMAR and composes a value, instead of being
+    handed a list it would have to recall.
+    """
+    return "\n".join([
+        "BEYOND THE SHAPE LIST — for anything the names above don't cover:",
+        "  icon:<concept>  any of ~338,000 Iconify glyphs, looked up by concept.",
+        "                  Write the plain English idea: icon:beaker, icon:dna,",
+        "                  icon:resistor, icon:telescope, icon:magnet. Pin an",
+        "                  exact glyph as icon:<set>:<name> only if you know it.",
+        '  plot            a chart. Put the spec in the node\'s "plot" field:',
+        "                  " + _PLOT_HINT,
+        "  circuit         a schematic. Spec in the node's \"circuit\" field:",
+        '                  {"parts": [{"type":"battery","label":"9V"},',
+        '                   {"type":"resistor","label":"1k"}], "loop": true}',
+        "                  A SERIES chain only. Parts: " + _CIRCUIT_PART_NAMES,
+        "  mol:<SMILES>    a structural formula. mol:c1ccccc1 is benzene,",
+        "                  mol:CCO is ethanol. Any molecule, from a string.",
+        "Use plot — never an icon — for anything with axes: a distribution, a",
+        "titration curve, decay, a growth curve. No icon set contains those.",
+        "Use circuit for a wired schematic and mol for a molecule: an icon set",
+        "has a resistor GLYPH but no resistor in series with a capacitor.",
+    ])
+
+
+def _circuit_part_names() -> str:
+    try:
+        import domain_visuals
+        return ", ".join(sorted(domain_visuals.CIRCUIT_PARTS))
+    except Exception:  # the optional `stem` extra isn't installed
+        return "(install the 'stem' extra)"
+
+
+_CIRCUIT_PART_NAMES = _circuit_part_names()
+
+_PLOT_HINT = (
+    '{"kind":"function|line|scatter|bar", "expr":"7 + 5*tanh((x-25)/2.2)", '
+    '"domain":[0,50], "xlabel":"", "ylabel":"", "grid":true} '
+    '(or "x":[...], "y":[...]; "series":[{...}] for several lines)'
+)
 
 
 def catalog_prompt_block(topics=(), max_chars: int = 6000) -> str:

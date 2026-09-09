@@ -29,7 +29,35 @@ from dataclasses import asdict, dataclass, field
 
 import catalog
 import code_runner
+import languages
 import script_model as sm
+
+#: LaTeX commands worth catching in typed code (rule R6: math belongs in a
+#: `math` step). This is an explicit vocabulary rather than the older
+#: `\[a-zA-Z]{2,}` catch-all, which fired on every ordinary Python escape
+#: followed by letters — `print("a\nb")` and `io.StringIO("x\nsecond")` both
+#: read as LaTeX. Some overlap is unavoidable (`\times` is also tab + "imes"),
+#: but LaTeX is much the likelier reading for a name on this list.
+_LATEX_COMMANDS = (
+    "frac|dfrac|tfrac|sqrt|sum|prod|int|oint|lim|exp|"
+    "alpha|beta|gamma|delta|epsilon|varepsilon|zeta|theta|vartheta|iota|kappa|"
+    "lambda|sigma|tau|upsilon|varphi|chi|omega|"
+    "Gamma|Delta|Theta|Lambda|Sigma|Upsilon|Phi|Psi|Omega|"
+    "cdot|times|div|pm|mp|leq|geq|neq|equiv|propto|approx|"
+    "infty|partial|nabla|forall|exists|emptyset|subset|supset|cup|cap|"
+    "rightarrow|leftarrow|Rightarrow|Leftarrow|mapsto|"
+    "begin|end|textbf|textit|mathbb|mathbf|mathrm|mathcal|"
+    "hat|bar|vec|tilde|overline|underline|binom|matrix|quad|qquad"
+)
+#: The lookahead is letters-only, not `\b`: `\sum_{i=0}` and `\frac{a}{b}` are
+#: LaTeX, but `_` and `{` are word/boundary characters that `\b` gets wrong.
+#: `$...$` stays on one line, and its body must carry a superscript, subscript
+#: or command for the pair to count as math — otherwise two unrelated dollar
+#: signs in one string (`"$name owes $amount"`, `"$5 and $7"`) read as a formula.
+_LATEX_RE = re.compile(
+    rf"\\({_LATEX_COMMANDS})(?![a-zA-Z])"
+    r"|\$(?=[^$\n]*[\^_\\])[^$\n]+\$"
+)
 
 _STOPWORDS = {
     "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in",
@@ -94,10 +122,37 @@ class ScriptInvalid(Exception):
 # Identifier / literal extraction — the grounding vocabulary for a file
 # ---------------------------------------------------------------------------
 
-def _extract_vocabulary(source: str) -> set[str]:
+def _is_python(filename: str) -> bool:
+    lang = languages.for_filename(filename or "")
+    return lang is not None and lang.name == "python"
+
+
+def _names_missing_file(cmd: str, files) -> bool:
+    """True when the reason a command won't run is a filename that doesn't exist
+    yet — a script bug worth an error, as opposed to a command shape the runner
+    simply can't execute, which is only worth a warning."""
+    named = [t for t in cmd.split() if not t.startswith("-") and "." in t]
+    if not named:
+        return False
+    return not any(t in files for t in named)
+
+
+def _extract_vocabulary(source: str, filename: str = "") -> set[str]:
     """Every identifier and string-literal token a file's code could legitimately
-    produce as printed output."""
+    produce as printed output.
+
+    Python goes through the AST, which distinguishes a name from a keyword.
+    Every other language takes the regex pass below: coarser, so it over-accepts
+    rather than raising a false alarm. Real grounding for those comes from
+    executing the code (E-OUTPUT-MISMATCH), which is exact.
+    """
     vocab: set[str] = set()
+    if filename and not _is_python(filename):
+        vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", source))
+        for m in re.findall(r"""(['"])((?:(?!\1).)*)\1""", source):
+            vocab.update(re.findall(r"[A-Za-z_][A-Za-z0-9_]*|-?\d+(?:\.\d+)?", m[1]))
+        vocab.update(re.findall(r"-?\d+(?:\.\d+)?", source))
+        return vocab
     try:
         tree = ast.parse(source)
     except SyntaxError:
@@ -160,6 +215,63 @@ def _print_call_count(source: str) -> int:
     )
 
 
+# Names a non-Python line introduces. Ordered most-specific first; every
+# pattern captures the new identifier in group 1.
+_NAME_PATTERNS = (
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*:="),                                   # Go short decl
+    re.compile(r"\b(?:let|const|var|val|mut|my|our|local)\s+([A-Za-z_$][\w$]*)"),  # JS/TS/Rust/Perl/Lua
+    re.compile(r"\$([A-Za-z_]\w*)\s*=(?!=)"),                                     # PHP/Perl scalars
+    re.compile(r"^\s*(?:[A-Za-z_$][\w$:<>\[\]*&]*\s+)+([A-Za-z_$][\w$]*)\s*=(?!=)"),  # typed decl
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*(?:=(?!=)|<-)"),                        # plain assignment / R
+)
+
+
+def _declared_names(add: str, filename: str = "") -> set[str]:
+    """Identifiers a chunk of typed code introduces.
+
+    Python uses its AST (exact). Other languages use the registry's declaration
+    regex plus the assignment forms above — a heuristic, but the alternative was
+    what this replaced: `ast.parse` throwing on every non-Python snippet, which
+    silently switched off the narration checks entirely rather than loosening
+    them.
+    """
+    names: set[str] = set()
+    if filename and not _is_python(filename):
+        decl_re = sync_scope_re(filename)
+        for line in (add or "").splitlines():
+            m = decl_re.match(line)
+            if m:
+                names.add(m.group(3))
+            # Not `continue`: a one-line body declares a name too, as in
+            # `fn compute(x: i32) -> i32 { let result = x * 2; result }`.
+            for pattern in _NAME_PATTERNS:
+                m = pattern.search(line)
+                if m:
+                    names.add(m.group(1))
+                    break
+        return names
+
+    try:
+        tree = ast.parse(add)
+    except SyntaxError:
+        return names
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            names.add(node.id)
+    return names
+
+
+def sync_scope_re(filename: str):
+    """The declaration regex the renderer's breadcrumb uses, so the validator
+    and the video agree on what counts as a declaration."""
+    lang = languages.for_filename(filename)
+    if lang is None:
+        return languages.declaration_re("")
+    return languages.declaration_re(lang.name)
+
+
 def _identifier_origin(states: list) -> dict[str, int]:
     """First step index that introduces each identifier via `add`."""
     origin: dict[str, int] = {}
@@ -167,17 +279,8 @@ def _identifier_origin(states: list) -> dict[str, int]:
         add = (st.step.get("add") or "") if st.action in sm.CODE_ACTIONS else ""
         if not add:
             continue
-        try:
-            tree = ast.parse(add)
-        except SyntaxError:
-            continue
-        for node in ast.walk(tree):
-            name = None
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                name = node.name
-            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
-                name = node.id
-            if name and name not in origin:
+        for name in _declared_names(add, st.target):
+            if name not in origin:
                 origin[name] = st.index
     return origin
 
@@ -194,6 +297,129 @@ def _narration_forms(identifier: str) -> set[str]:
 # ---------------------------------------------------------------------------
 # Main validation
 # ---------------------------------------------------------------------------
+
+def _check_provider_node(i, node, shape, err, warn) -> None:
+    """Validate a provider-backed shape (`icon:…` / `plot`).
+
+    What is checkable differs by provider, and saying so beats pretending:
+
+    * `plot` — fully checkable offline. The expression goes through the same AST
+      whitelist the renderer uses, so a typo or a disallowed call is an ERROR
+      here rather than a blank panel in a finished video.
+    * `icon:` — NOT checkable offline. There are ~338,000 glyph names behind a
+      network call, so the only honest checks are the name grammar and, when the
+      resolver has already learned that a concept has no glyph anywhere, saying
+      so. An unknown name stays silent: the render resolves it, and if it can't,
+      the node falls back to a drawn shape and the renderer logs it.
+    """
+    raw = str(shape or "").strip().lower()
+
+    if raw == "plot":
+        spec = node.get("plot")
+        if not isinstance(spec, dict) or not spec:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                "a 'plot' node has no 'plot' spec.",
+                'add plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}')
+            return
+        kind = str(spec.get("kind") or "function").lower()
+        import plots
+        if kind not in plots.KINDS:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot.kind",
+                f"unknown plot kind {kind!r}.",
+                f"use one of: {', '.join(plots.KINDS)}")
+        raw_series = spec.get("series")
+        series: list = raw_series if isinstance(raw_series, list) else [spec]
+        saw_data = False
+        for s in series:
+            if not isinstance(s, dict):
+                continue
+            if s.get("expr"):
+                saw_data = True
+                try:
+                    plots.eval_expr(s["expr"], [1.0, 2.0])
+                except plots.ExprError as exc:
+                    err("E-PLOT-EXPR", i, "diagram.nodes[].plot.expr",
+                        f"{exc}",
+                        "expressions may use x, + - * / ** %, and "
+                        "sin/cos/exp/log/sqrt/tanh/erf/abs/min/max")
+            elif s.get("x") is not None or s.get("y") is not None:
+                saw_data = True
+                if len(s.get("x") or []) != len(s.get("y") or []):
+                    err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                        "x and y have different lengths.")
+        if not saw_data:
+            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+                "the plot spec has neither an 'expr' nor 'x'/'y' data.")
+        if spec.get("expr") and not spec.get("domain"):
+            warn("W-PLOT-DOMAIN", i, "diagram.nodes[].plot.domain",
+                 "a function plot with no 'domain' is drawn over [0, 1].",
+                 "set domain: [lo, hi] to the range that shows the behaviour")
+        return
+
+    if raw == "circuit":
+        spec = node.get("circuit")
+        if not isinstance(spec, dict) or not spec.get("parts"):
+            err("E-CIRCUIT-SPEC", i, "diagram.nodes[].circuit",
+                "a 'circuit' node has no 'circuit' spec with parts.",
+                'add circuit: {"parts": [{"type": "battery", "label": "9V"}]}')
+            return
+        try:
+            import domain_visuals
+        except ImportError:
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "'circuit' needs the optional 'stem' extra; this node will "
+                 "render as its plain shape.", "uv sync --extra stem")
+            return
+        for part in spec["parts"]:
+            if not isinstance(part, dict):
+                continue
+            kind = str(part.get("type") or "").lower()
+            if kind not in domain_visuals.CIRCUIT_PARTS:
+                err("E-CIRCUIT-PART", i, "diagram.nodes[].circuit.parts[].type",
+                    f"unknown circuit part {kind!r}.",
+                    f"use one of: {', '.join(sorted(domain_visuals.CIRCUIT_PARTS))}")
+        return
+
+    if raw.startswith("mol:"):
+        # A SMILES string is fully checkable offline, which makes it the only
+        # provider argument besides a plot expression that can be a hard error
+        # rather than a surprise in a finished video.
+        smiles = str(shape).strip()[4:].strip()
+        try:
+            import domain_visuals
+        except ImportError:
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "'mol:' needs the optional 'stem' extra; this node will render "
+                 "as its plain shape.", "uv sync --extra stem")
+            return
+        if not domain_visuals.available("mol"):
+            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
+                 "rdkit is not installed, so this molecule will render as its "
+                 "plain shape.", "uv sync --extra stem")
+        elif domain_visuals.parse_smiles(smiles) is None:
+            err("E-SMILES", i, "diagram.nodes[].shape",
+                f"{smiles!r} is not a valid SMILES string.",
+                "e.g. c1ccccc1 (benzene), CCO (ethanol), "
+                "CC(=O)Oc1ccccc1C(=O)O (aspirin)")
+        return
+
+    # icon:<something>
+    import icon_pack
+    query = raw.split(":", 1)[1].strip()
+    icon_set, name = icon_pack.split_name(query)
+    if not name:
+        err("E-SHAPE", i, "diagram.nodes[].shape",
+            f"{raw!r} names no icon.", "write icon:<concept>, e.g. icon:beaker")
+        return
+    if icon_set:
+        return  # an explicitly pinned set:name is taken at face value
+    known = icon_pack.cached_lookup(name)
+    if known is False:
+        warn("W-ICON-UNKNOWN", i, "diagram.nodes[].shape",
+             f"no glyph anywhere for {name!r} — this node will render as its "
+             f"plain shape instead.",
+             "name a more common object, or use 'plot' if it is really a chart")
+
 
 def validate_script(data: dict, *, warnings_as_errors: bool = False,
                      execute: bool = False,
@@ -215,6 +441,15 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         err("E-SCHEMA", None, "steps", f"schema validation failed: {exc}")
         return Report(issues)  # can't safely simulate a malformed script
 
+    if data.get("ide") == "jupyter":
+        non_py = [n for n in (data.get("files") or {})
+                  if languages.language_id(n) != "python"]
+        if non_py:
+            warn("W-IDE-JUPYTER", None, "ide",
+                 f"ide is 'jupyter' but {non_py[0]!r} isn't Python — the renderer "
+                 f"will fall back to the vscode layout.",
+                 "drop the \"ide\" field to get the vscode default.")
+
     steps = data.get("steps") or []
     for i, step in enumerate(steps):
         action = step.get("action", "type")
@@ -231,11 +466,34 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             nodes = diagram.get("nodes") or []
             if not nodes:
                 err("E-DIAGRAM-EMPTY", i, "diagram.nodes", "diagram has no nodes.")
+
+            layout = str(diagram.get("layout") or "auto").lower()
+            if layout not in catalog.LAYOUT_NAMES:
+                err("E-LAYOUT", i, "diagram.layout",
+                    f"unknown layout {layout!r}.",
+                    f"use one of: {', '.join(catalog.LAYOUT_NAMES)}")
+            # Pinning is legal but almost never what an author wants now: the
+            # renderer sizes nodes to their labels and routes arrows around
+            # them, and it can do neither for coordinates it was handed.
+            pinned = [n for n in nodes if n.get("x") is not None and n.get("y") is not None]
+            if pinned and len(pinned) == len(nodes) and len(nodes) > 1:
+                warn("W-DIAGRAM-PINNED", i, "diagram.nodes[].x",
+                     f"all {len(nodes)} nodes carry explicit x/y, so the layout "
+                     f"engine is bypassed entirely.",
+                     "drop x/y and set diagram.layout instead unless this "
+                     "diagram genuinely needs hand placement")
+            elif pinned:
+                warn("W-DIAGRAM-PARTIAL-XY", i, "diagram.nodes[].x",
+                     f"{len(pinned)} of {len(nodes)} nodes carry x/y — the rest "
+                     f"are auto-placed and may land on top of them.",
+                     "pin all of them or none")
+
             seen_ids = set()
             for node in nodes:
                 shape = node.get("shape", "box")
-                canonical = catalog.resolve_shape(shape)
-                if canonical is None:
+                if catalog.is_provider_shape(shape):
+                    _check_provider_node(i, node, shape, err, warn)
+                elif catalog.resolve_shape(shape) is None:
                     if shape in catalog.DEAD_SHAPES:
                         err("E-SHAPE-DEAD", i, "diagram.nodes[].shape",
                             f"shape {shape!r} has no implementation — it silently renders a plain box.",
@@ -250,6 +508,27 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 elif nid in seen_ids:
                     err("E-NODE-ID", i, "diagram.nodes[].id", f"duplicate node id {nid!r}.")
                 seen_ids.add(nid)
+            for ann in diagram.get("annotations") or []:
+                if not isinstance(ann, dict):
+                    continue
+                near = str(ann.get("near") or "")
+                if near and near not in seen_ids:
+                    err("E-NODE-ID", i, "diagram.annotations[].near",
+                        f"annotation anchors to unknown node id {near!r}.",
+                        f"use one of: {', '.join(sorted(seen_ids)) or '(no nodes)'}")
+                elif not near and ann.get("x") is None and ann.get("y") is None:
+                    warn("W-ANNOTATION-FLOATING", i, "diagram.annotations[]",
+                         "annotation has neither 'near' nor x/y, so it lands at a "
+                         "default spot that has nothing to do with the diagram.",
+                         'set near: "<node id>" (and optionally side: '
+                         "above|below|left|right)")
+                side = str(ann.get("side") or "above").lower()
+                if near and side not in ("above", "below", "under", "bottom",
+                                         "left", "right", "top"):
+                    warn("W-ANNOTATION-SIDE", i, "diagram.annotations[].side",
+                         f"unknown side {side!r} — treated as 'above'.",
+                         "use above, below, left or right")
+
             for edge in diagram.get("edges") or []:
                 frm, to = edge.get("from") or edge.get("from_"), edge.get("to")
                 if frm not in seen_ids or to not in seen_ids:
@@ -277,7 +556,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             add = step.get("add") or ""
             if not add.strip():
                 err("E-NO-PAYLOAD", i, "add", f"{action!r} step has empty add.")
-            if re.search(r"\\[a-zA-Z]{2,}|\\frac|\\sum|\\sigma|\$[^$]+\$", add):
+            if _LATEX_RE.search(add):
                 err("E-LATEX-IN-CODE", i, "add",
                     "typed code looks like it contains LaTeX — put math in a 'math' step instead.")
             for line in add.splitlines():
@@ -318,9 +597,17 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             source = st.files_after.get(st.target, "")
 
             if cmd:
-                m = re.match(r"(?:python3?|py)\s+(\S+)", cmd)
-                if m and m.group(1) not in st.files_after:
-                    err("E-CMD-FILE", i, "cmd", f"run command references {m.group(1)!r} which isn't a known file at this point.")
+                # The runner's own resolver decides what a valid command is, so
+                # the validator can never disagree with what will actually run.
+                plan, why = code_runner.plan_for(cmd, st.files_after)
+                if plan is None:
+                    if _names_missing_file(cmd, st.files_after):
+                        err("E-CMD-FILE", i, "cmd", f"run command {cmd!r} references a file that isn't known at this point.",
+                            why)
+                    else:
+                        warn("W-CMD-UNRUNNABLE", i, "cmd",
+                             f"run command {cmd!r} can't be executed, so its output can't be verified.",
+                             f"{why}. Runnable launchers: {', '.join(languages.launcher_prefixes())}.")
 
             # Real execution is authoritative — if it confirms the scripted
             # output verbatim, skip the static heuristics below entirely.
@@ -335,6 +622,10 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 result = code_runner.execute(st.files_after, cmd, cfg)
                 if result.source == "refused":
                     warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
+                elif result.source == "unavailable":
+                    warn("W-EXEC-UNAVAILABLE", i, "cmd",
+                         f"{result.reason} — the written output can't be verified on this machine.",
+                         "Install the toolchain to check it, or confirm the output by hand.")
                 elif result.executed or result.source == "cached":
                     real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
                     if real.rstrip("\n") != output.rstrip("\n"):
@@ -345,7 +636,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         confirmed_by_execution = True
 
             if output and not confirmed_by_execution:
-                vocab = _extract_vocabulary(source)
+                vocab = _extract_vocabulary(source, st.target)
                 word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
                 num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
                 ungrounded_words = {
@@ -362,34 +653,31 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         err("E-OUTPUT-UNGROUNDED", i, "output",
                             f"output mentions {tok!r} which doesn't appear anywhere in the code typed so far.")
 
-                if not _has_computation(source):
-                    ungrounded_nums = {t for t in num_tokens if t not in vocab}
-                    for tok in ungrounded_nums:
-                        warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
-                             f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
+                # The two checks below read Python's AST to prove a negative
+                # ("this code cannot produce that"). There is no equivalent for
+                # the other languages without a parser each, so they are Python
+                # only — deliberately, rather than by accident of ast.parse
+                # failing. Executing the code covers every language instead.
+                if _is_python(st.target):
+                    if not _has_computation(source):
+                        ungrounded_nums = {t for t in num_tokens if t not in vocab}
+                        for tok in ungrounded_nums:
+                            warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
+                                 f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
 
-                n_prints = _print_call_count(source)
-                n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
-                if not _has_computation(source) and n_prints and n_out_lines > n_prints:
-                    err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
-                        f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
-                        f"and no loop/comprehension to produce more.")
+                    n_prints = _print_call_count(source)
+                    n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
+                    if not _has_computation(source) and n_prints and n_out_lines > n_prints:
+                        err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
+                            f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
+                            f"and no loop/comprehension to produce more.")
             elif cmd and not output:
                 warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
 
         # Narration/code grounding
         if action in ("type", "create") and st.added_range:
             add = step.get("add") or ""
-            try:
-                new_names = {
-                    n.id if isinstance(n, ast.Name) else n.name
-                    for n in ast.walk(ast.parse(add))
-                    if (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store))
-                    or isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-                }
-            except SyntaxError:
-                new_names = set()
-            new_names = {n for n in new_names if len(n) > 2}
+            new_names = {n for n in _declared_names(add, st.target) if len(n) > 2}
             say_lower = (step.get("say") or "").lower()
 
             if new_names:
@@ -424,7 +712,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="actually run each 'run' step's code and check scripted output for real")
     parser.add_argument("--no-run-cache", action="store_true")
     parser.add_argument("--allow-unsafe-exec", action="store_true",
-                         help="skip the AST safety gate (only for scripts you trust completely)")
+                         help="skip the source safety gate (only for scripts you trust completely)")
     args = parser.parse_args(argv)
 
     with open(args.path, encoding="utf-8") as f:

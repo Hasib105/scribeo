@@ -14,6 +14,13 @@ from pathlib import Path
 
 import numpy as np
 
+import diagram_layout as dl
+import visuals
+from canvas import HEIGHT as CANVAS_H
+from canvas import THEME, mono_font_family
+from canvas import WIDTH as CANVAS_W
+from paths import MANIM_CACHE_DIR
+
 
 def _stable_seed(*parts) -> int:
     """Deterministic replacement for abs(hash(x)) — Python's str hash is
@@ -27,17 +34,16 @@ def _stable_seed(*parts) -> int:
     return int.from_bytes(digest[:4], "big")
 
 
-from canvas import THEME, mono_font_family
-
-
-from paths import MANIM_CACHE_DIR
-
 # Shared, content-hashed Manim clip cache — see paths.py for the repo layout.
 ASSETS_MANIM_DIR = str(MANIM_CACHE_DIR)
-# PIXEL_W, PIXEL_H = 1080, 1920
-# FRAME_W, FRAME_H = 8.0, 14.222  # 9:16 — vertical shorts format
-PIXEL_W, PIXEL_H = 1920, 1080
-FRAME_W, FRAME_H = 14.222, 8.0  # 16:9 — unchanged: pixel density only, same frame
+# Frame size follows canvas.WIDTH/HEIGHT, which SYNC_VIDEO_RATIO drives — so a
+# 9:16 render produces 1080x1920 Manim clips instead of letterboxed 16:9 ones.
+# The short side is always 8.0 Manim units (Manim's own default frame height),
+# so a diagram authored in pixel coordinates keeps the same on-screen scale in
+# either orientation.
+PIXEL_W, PIXEL_H = CANVAS_W, CANVAS_H
+_UNITS_PER_PX = 8.0 / min(PIXEL_W, PIXEL_H)
+FRAME_W, FRAME_H = PIXEL_W * _UNITS_PER_PX, PIXEL_H * _UNITS_PER_PX
 
 # IDE warm-charcoal palette (shared with canvas.py / the editor frames).
 BG = THEME["bg"]
@@ -78,11 +84,16 @@ ICON_SHAPES = {
 # rather than the reverse, so a shape added later doesn't silently regress
 # into the overlap this set exists to prevent.
 CONTAINER_SHAPES = {
-    "box", "circle", "diamond", "hexagon", "triangle", "star", "pentagon",
+    "box", "circle", "diamond", "hexagon", "triangle", "pentagon",
     "octagon", "cylinder", "capsule", "stadium", "parallelogram", "trapezoid",
     "process", "decision", "data", "terminator", "use_case", "shield",
-    "function", "blob", "wave", "cloud",
+    "function", "blob", "cloud",
 }
+# `star` and `wave` used to be listed above, i.e. treated as empty containers.
+# They are not: a wave IS a stroke across the middle of its own box, so a
+# centered label got a line drawn straight through it, and a star's points
+# leave no room for text at the width its label needs. Both now caption below,
+# like every other glyph that draws its own detail.
 
 # NOTE: there used to be a BUILTIN_SHAPES constant here documenting the
 # geometry/glyph shapes below. It was dead — referenced nowhere, dispatch
@@ -138,9 +149,17 @@ def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str |
         return Text(content, font_size=font_size, color=color)
 
 
-def _label_lines(text) -> list[str]:
-    """Split a node/edge label into non-empty visual lines."""
+def _label_lines(text, wrap: int = 0) -> list[str]:
+    """Split a node/edge label into non-empty visual lines.
+
+    `wrap` turns on word wrapping at that column, and node labels use it. They
+    used to be a single line that `_fit_mobject` could only SHRINK, so a long
+    label ("Incoming HTTP Request Handler") came out illegible beside a
+    normally sized edge label in the same frame. Explicit newlines always win.
+    """
     raw = str(text or "").replace("\\n", "\n")
+    if wrap and "\n" not in raw:
+        return dl.wrap_label(raw, width=wrap)
     return [ln.strip() for ln in raw.split("\n") if ln.strip()]
 
 
@@ -215,7 +234,9 @@ def _boxes_overlap(a: tuple, b: tuple) -> bool:
 
 
 def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
-                       obstacle_boxes: list | None = None):
+                       obstacle_boxes: list | None = None,
+                       anchor: np.ndarray | None = None,
+                       prefer: np.ndarray | None = None):
     """Readable edge label: sit off the arrow (prefer above), on a solid pill.
 
     Midpoint-on-arrow placement collides with short edges and fat table cards
@@ -232,7 +253,8 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
     thread was still waiting). Now it falls back to the other side of the
     arrow, then a bigger lift, before accepting an overlap.
     """
-    lab = _stacked_text(_label_lines(text), font_size=20, color=color, weight="BOLD")
+    lab = _stacked_text(_label_lines(text, wrap=18), font_size=20, color=color,
+                        weight="BOLD")
     vec = end - start
     length = float(np.linalg.norm(vec[:2]))
     if length < 1e-6:
@@ -241,36 +263,116 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
     else:
         unit = vec / length
         mid = (start + end) / 2.0
+    # `anchor` is the midpoint of the ROUTED path; `start`/`end` only give the
+    # local direction there. Without it a label sat at the midpoint of the two
+    # node centers, which is not on an arrow that bows around an obstacle.
+    if anchor is not None:
+        mid = np.asarray(anchor, dtype=float)
     # Rotate 90°; the "upward" perpendicular is the preferred (not only) side.
     perp = np.array([-unit[1], unit[0], 0.0])
     if perp[1] < 0:
         perp = -perp
-    # Short edges need more lift so text clears both node borders.
-    lift = max(0.55, min(1.1, 0.45 + 0.65 * (1.5 / max(length, 0.35))))
-    # Also cap label width to the free gap so it never spans into both boxes.
-    free_w = max(0.9, length * 0.7)
-    _fit_mobject(lab, free_w, 0.7, pad=0.95)
+    # For a bowed arrow, `prefer` points from the straight chord out to the
+    # curve. Siding with it puts the label on the OUTSIDE of its own bow: two
+    # arcs between the same pair would otherwise stack both labels in the gap
+    # between them, where neither clearly belongs to either arrow.
+    if prefer is not None:
+        mag = float(np.linalg.norm(prefer[:2]))
+        if mag > 1e-6 and float(np.dot(perp[:2], prefer[:2])) < 0:
+            perp = -perp
+    # Enough lift to clear the stroke, not so much that the label reads as
+    # belonging to nothing. It used to scale up to 1.1 on short edges, which
+    # threw a label most of a node-width away from its own arrow.
+    lift = max(0.34, min(0.62, 0.30 + 0.30 * (1.5 / max(length, 0.35))))
+    # Width is capped to the gap, but with a floor: the old `length * 0.7` with
+    # no floor shrank a label on a short edge to half the size of the labels
+    # around it, so one frame carried three different text sizes.
+    free_w = max(2.4, length * 0.9)
+    _fit_mobject(lab, free_w, 1.0, pad=0.98)
     badge = _pill_badge(lab, color)
 
     def box_at(p):
         hw, hh = badge.width / 2, badge.height / 2
         return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
 
-    def clear(p):
-        if not obstacle_boxes:
-            return True
-        b = box_at(p)
-        return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
+    def cost(p):
+        """How bad this spot is: overlap area, plus a penalty for off-frame.
 
+        Picking `candidates[0]` when nothing was clear put the label wherever
+        the first guess landed — often off the top of the frame, where
+        `_clamp_to_frame` then slid it straight onto the title. Scoring means
+        the fallback is the least-bad real position instead of a fixed one.
+        """
+        b = box_at(p)
+        total = 0.0
+        for ob in (obstacle_boxes or []):
+            if _boxes_overlap(b, ob):
+                total += (min(b[2], ob[2]) - max(b[0], ob[0])) *                          (min(b[3], ob[3]) - max(b[1], ob[1]))
+        over_x = max(0.0, abs(p[0]) + badge.width / 2 - FRAME_W / 2)
+        over_y = max(0.0, abs(p[1]) + badge.height / 2 - FRAME_H / 2)
+        return total + (over_x + over_y) * 12.0
+
+    along = np.array([unit[0], unit[1], 0.0])
     candidates = [
         mid + perp * lift,
         mid - perp * lift,
-        mid + perp * lift * 1.7,
-        mid - perp * lift * 1.7,
+        mid + perp * lift * 1.9,
+        mid - perp * lift * 1.9,
+        mid + perp * lift * 1.9 + along * lift * 1.4,
+        mid + perp * lift * 1.9 - along * lift * 1.4,
+        mid - perp * lift * 1.9 + along * lift * 1.4,
+        mid - perp * lift * 1.9 - along * lift * 1.4,
+        mid + perp * lift * 3.0,
+        mid - perp * lift * 3.0,
     ]
-    pos = next((c for c in candidates if clear(c)), candidates[0])
+    pos = min(candidates, key=cost)
     badge.move_to(pos)
     return _clamp_to_frame(badge)
+
+
+#: How many mobjects may animate together in one beat. Small enough that a
+#: viewer still reads them as arriving in order, large enough to collapse the
+#: per-mobject encode that dominated render time.
+BEAT_MAX = 4
+
+
+def _beats(steps: list[tuple[str, object, float]],
+           reveal: str = "progressive") -> list[list[tuple]]:
+    """Group the deferred animation steps into staggered beats.
+
+    The title always gets its own beat (it sets the frame before anything else
+    appears), and an edge label rides along with the arrow it belongs to rather
+    than becoming its own encode.
+
+    `reveal: "all"` puts everything in one beat, so the whole diagram lands at
+    once. Scripts have carried that field since the schema was written and the
+    diagram renderer never read it — it was threaded from the script all the way
+    to `make_diagram_clip` and then dropped, so the knob did nothing. It is also
+    the fastest path: one beat is one encode.
+    """
+    if str(reveal or "").lower() == "all":
+        return [list(steps)] if steps else []
+    beats: list[list[tuple]] = []
+    for step in steps:
+        kind = step[0]
+        if not beats:
+            beats.append([step])
+            continue
+        # Never merge across the layout's reading order: the whole point of a
+        # sequence number is that rank N is on screen before rank N+1 starts.
+        if len(step) > 3 and len(beats[-1][-1]) > 3 and step[3] != beats[-1][-1][3]:
+            beats.append([step])
+            continue
+        # A label ("fade"/"write") belongs with the arrow just before it.
+        joinable = len(beats[-1]) < BEAT_MAX and not (
+            len(beats) == 1 and len(beats[0]) == 1 and beats[0][0][0] == "write"
+        )
+        if joinable and not (kind == "grow" and beats[-1][-1][0] == "grow"
+                             and len(beats[-1]) >= 2):
+            beats[-1].append(step)
+        else:
+            beats.append([step])
+    return beats
 
 
 # Bump whenever a change affects rendered pixels for unchanged input (e.g. the
@@ -286,71 +388,62 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
 # below the icon instead of centering the label on top of its own detail.
 # v8: edge labels avoid overlapping each other (a fan of edges into one
 # node no longer crowds every label into the same "above the arrow" spot).
-RENDERER_VERSION = 8
+# v11: reveal follows the layout's reading order (a flow builds stage by
+# stage instead of every node then every arrow).
+# v10: provider-backed shapes (icon:* fetched glyphs, plot charts).
+# v9: real layout engine (diagram_layout) instead of one-row/one-column;
+# titles wrap and fit; arrows route around nodes, clip to the actual shape,
+# fan apart when parallel and draw a loop when self-referential; node labels
+# wrap; animations batch into staggered beats.
+RENDERER_VERSION = 14
+
+
+# Only stamped into a cache key when it isn't the historic 16:9 default, so
+# adding orientation support doesn't invalidate every clip already cached.
+_PX_KEY = None if (PIXEL_W, PIXEL_H) == (1920, 1080) else [PIXEL_W, PIXEL_H]
 
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
-        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title, "fps": fps},
+        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title,
+         "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {}),
+         # Only stamped when the diagram actually uses a provider, so adding
+         # them doesn't invalidate every clip already cached. Without it,
+         # changing the default icon set would keep serving diagrams drawn
+         # with the old glyph.
+         **({"pv": visuals.version_key()} if _uses_providers(diagram) else {})},
         sort_keys=True,
         ensure_ascii=False,
     )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 
 
-def _layout_nodes(diagram: dict) -> dict:
-    """Ensure nodes have x/y; normalize diagram dict for Manim."""
+def _uses_providers(diagram: dict) -> bool:
+    nodes = (diagram or {}).get("nodes") or []
+    return any(visuals.is_provider_shape(n.get("shape")) for n in nodes
+               if isinstance(n, dict))
+
+
+def _layout_nodes(diagram: dict, has_title: bool = False) -> dict:
+    """Normalize a diagram and place every node that wasn't hand-placed.
+
+    Placement now lives in `diagram_layout`, which knows more than one
+    arrangement. The old `_autolayout` here could produce a single row or a
+    single column and nothing else, so every diagram whose author didn't supply
+    pixel coordinates came out as the same row of boxes — see that module's
+    docstring for why the author shouldn't be supplying them at all.
+    """
     resolved = resolve_diagram(diagram) or dict(diagram or {})
-    nodes = list(resolved.get("nodes") or [])
-    if _needs_layout(nodes):
-        nodes = _autolayout(nodes, direction=resolved.get("direction") or "LR")
-        resolved = dict(resolved)
-        resolved["nodes"] = nodes
+    resolved = dict(resolved)
+    resolved["nodes"] = dl.layout_nodes(
+        resolved.get("nodes") or [],
+        resolved.get("edges") or [],
+        layout=resolved.get("layout") or "auto",
+        direction=resolved.get("direction") or "LR",
+        frame=(PIXEL_W, PIXEL_H),
+        has_title=has_title or bool(resolved.get("title")),
+    )
     return resolved
-
-
-def _autolayout(nodes: list, direction: str = "LR") -> list:
-    laid = [dict(n) for n in nodes]
-    n = len(laid)
-    if n == 0:
-        return laid
-    gap = 80
-    if direction.upper() in ("TD", "TB"):
-        y = 120
-        for node in laid:
-            w = node.get("w", 180)
-            h = node.get("h", 100)
-            node["x"] = PIXEL_W // 2 - w // 2
-            node["y"] = y
-            node["w"] = w
-            node["h"] = h
-            y += h + gap
-    else:
-        total_w = sum(n.get("w", 180) for n in laid) + gap * max(0, n - 1)
-        x = max(60, (PIXEL_W - total_w) // 2)
-        for node in laid:
-            w = node.get("w", 180)
-            h = node.get("h", 100)
-            node["x"] = x
-            node["y"] = PIXEL_H // 2 - h // 2
-            node["w"] = w
-            node["h"] = h
-            x += w + gap
-    return laid
-
-
-def _needs_layout(nodes: list) -> bool:
-    if not nodes:
-        return False
-    if any("x" not in n or "y" not in n for n in nodes):
-        return True
-    for i, a in enumerate(nodes):
-        for b in nodes[i + 1:]:
-            aw, ah = a.get("w", 180), a.get("h", 100)
-            bw, bh = b.get("w", 180), b.get("h", 100)
-            if a["x"] < b["x"] + bw and a["x"] + aw > b["x"] and a["y"] < b["y"] + bh and a["y"] + ah > b["y"]:
-                return True
-    return False
 
 
 def resolve_diagram(diagram: dict | None) -> dict | None:
@@ -369,31 +462,67 @@ def resolve_diagram(diagram: dict | None) -> dict | None:
 def _build_scene_class(diagram: dict, title: str, duration: float):
     """Create a Manim Scene class closed over this diagram."""
     from manim import (
-        Scene, VGroup, RoundedRectangle, Rectangle, Circle, Polygon,
-        Arrow, Dot, Line, Cross, Create, Write, FadeIn, GrowArrow,
-        Arc, Ellipse, Square, Star, Triangle, RegularPolygon, VMobject,
+        Arc,
+        Arrow,
+        Circle,
+        Create,
+        Cross,
+        Dot,
+        Ellipse,
+        FadeIn,
+        GrowArrow,
+        LaggedStart,
+        Line,
+        Polygon,
+        Rectangle,
+        RoundedRectangle,
+        Scene,
+        Square,
+        VGroup,
+        VMobject,
+        Write,
     )
     # Cylinder is a 3D Surface mobject imported lazily inside the "cylinder"
     # shape branch only — a Manim build without it must not break every diagram.
 
-    data = _layout_nodes(diagram)
+    show_title = title or (diagram or {}).get("title") or ""
+    data = _layout_nodes(diagram, has_title=bool(show_title))
     nodes = list(data.get("nodes") or [])
     edges = list(data.get("edges") or [])
     annotations = list(data.get("annotations") or [])
-    show_title = title or data.get("title") or ""
 
     class SketchDiagramScene(Scene):
         def construct(self):
             draw_budget = max(0.5, duration * 0.82)
             hold = max(0.15, duration - draw_budget)
 
-            # Deferred anims: (kind, mobject, weight) — create Animation at play time
-            steps: list[tuple[str, object, float]] = []
+            # Deferred anims: (kind, mobject, weight, seq). `seq` is the
+            # layout's reading order (see dl.reveal_order) — the steps are
+            # stable-sorted by it before being grouped into beats, so a flow
+            # builds stage by stage instead of drawing every box and then every
+            # arrow. SEQ_TITLE/SEQ_LAST bracket everything else.
+            steps: list[tuple[str, object, float, int]] = []
+            node_seq, edge_seq = dl.reveal_order(nodes, edges, data.get("layout"))
+            SEQ_TITLE, SEQ_LAST = -1, 10_000
+
+            def add(kind, mob, weight, seq=SEQ_LAST):
+                steps.append((kind, mob, weight, seq))
 
             if show_title:
-                t = _text(show_title.upper(), font_size=42, color=_color("cyan"))
-                t.move_to(_to_manim(PIXEL_W / 2, 46))
-                steps.append(("write", t, 18.0))
+                # Wrap, then fit. The title used to be a single unmeasured
+                # 42pt line pinned at y=46, so anything long ran off BOTH
+                # edges of the frame — the first and last words simply were
+                # not on screen. `dl.TITLE_BAND` is the same reservation the
+                # layout keeps clear, so the title can never land on a node.
+                t = _stacked_text(
+                    dl.wrap_label(show_title.upper(), width=38, max_lines=2),
+                    font_size=42, color=_color("cyan"), buff=0.14,
+                )
+                _fit_mobject(t, FRAME_W * 0.92, _size(0, dl.TITLE_BAND)[1] * 0.92,
+                             pad=1.0)
+                t.move_to(_to_manim(PIXEL_W / 2, dl.MARGIN / 2 + dl.TITLE_BAND / 2))
+                _clamp_to_frame(t, margin=0.2)
+                add("write", t, 18.0, SEQ_TITLE)
 
             by_id = {}
             node_mobs = {}
@@ -404,7 +533,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 w, h = float(n.get("w", 140)), float(n.get("h", 70))
                 cx, cy = x + w / 2, y + h / 2
                 mw, mh = _size(w, h)
-                shape = (n.get("shape") or "box").lower().replace("-", "_")
+                shape = dl.normalize_shape(n.get("shape"))
                 stroke = _color(n.get("color") or n.get("stroke"), "cyan")
                 label = n.get("label") or ""
                 label_color = _color(
@@ -413,6 +542,45 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 )
                 code = n.get("code") or ""
                 center = _to_manim(cx, cy)
+
+                # --- Provider-backed nodes (icon:… / plot) ---
+                # Tried before the drawn primitives so a resolver can supply a
+                # glyph the table has never heard of. A provider that returns
+                # None falls through to the geometry below, which is why a cold
+                # network or an unknown name costs a node its glyph and not the
+                # whole render. See `visuals`.
+                if visuals.is_provider_shape(shape):
+                    room = 0.26 if label else 0.0
+                    # Fit the glyph to the area ABOVE the caption. Fitting it to
+                    # the whole box let it fill the space the caption was going
+                    # to occupy, so every label rendered on top of its icon.
+                    supplied = visuals.build(
+                        dict(n, shape=shape), mw, mh * (1.0 - room) * 0.96, stroke)
+                    if supplied is not None:
+                        # Group, not VGroup, when the provider handed back an
+                        # ImageMobject: VGroup only accepts VMobjects, so a
+                        # LABELLED plot/circuit/mol node raised. An unlabelled
+                        # one did not, which is why the first plot rendered fine
+                        # and the first molecule with a caption did not.
+                        from manim import Group
+                        container = (VGroup if isinstance(supplied, VMobject)
+                                     else Group)
+                        group = container() if label else None
+                        supplied.move_to([center[0], center[1] + mh * room / 2, 0])
+                        add("fade", supplied, 20.0, node_seq.get(nid, 0))
+                        if label and group is not None:
+                            lab = _stacked_text(
+                                _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
+                                font_size=18, color=label_color,
+                            )
+                            _fit_mobject(lab, mw * 0.98, mh * room * 0.92)
+                            lab.move_to([center[0],
+                                         center[1] - mh / 2 + mh * room / 2, 0])
+                            add("write", lab, 12.0, node_seq.get(nid, 0))
+                            group.add(supplied, lab)
+                        node_mobs[nid] = group if group is not None else supplied
+                        by_id[nid] = n
+                        continue
 
                 # --- Neon icon nodes (phone / LB / server / db / redis / …) ---
                 if shape in ICON_SHAPES:
@@ -443,7 +611,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                                     s = 0.6
                                 icon.scale(s)
                             icon.move_to(center)
-                            steps.append(("create", icon, 22.0))
+                            add("create", icon, 22.0, node_seq.get(nid, 0))
                             node_mobs[nid] = icon
                             by_id[nid] = n
                             continue
@@ -455,16 +623,16 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             icon.scale_to_fit_width(mw * 1.0)
                         if icon.height > icon_area_h * 1.1:
                             icon.scale_to_fit_height(icon_area_h * 0.95)
-                        steps.append(("create", icon, 22.0))
+                        add("create", icon, 22.0, node_seq.get(nid, 0))
                         group = VGroup(icon)
                         if label:
                             lab = _stacked_text(
-                                _label_lines(label.upper()),
+                                _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
                                 font_size=18, color=label_color,
                             )
                             _fit_mobject(lab, mw * 0.95, mh * max(label_room, 0.2) * 0.9)
                             lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
-                            steps.append(("write", lab, 12.0))
+                            add("write", lab, 12.0, node_seq.get(nid, 0))
                             group.add(lab)
                         node_mobs[nid] = group
                         by_id[nid] = n
@@ -479,8 +647,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     bar.move_to(center)
                     cross = Cross(bar, stroke_color=_color("red"), stroke_width=6)
-                    steps.append(("create", bar, 14.0))
-                    steps.append(("create", cross, 12.0))
+                    add("create", bar, 14.0, node_seq.get(nid, 0))
+                    add("create", cross, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(bar, cross)
                     by_id[nid] = n
                     continue
@@ -508,12 +676,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         for j in range(rows):
                             dots.add(Dot(point=[xs[i], ys[j], 0], radius=0.06, color=stroke))
                     group.add(lines, dots)
-                    steps.append(("create", lines, 16.0))
-                    steps.append(("fade", dots, 10.0))
+                    add("create", lines, 16.0, node_seq.get(nid, 0))
+                    add("fade", dots, 10.0, node_seq.get(nid, 0))
                     if label:
                         lab = _text(label, font_size=26, color=label_color)
                         lab.next_to(group, direction=np.array([0, -1, 0]), buff=0.15)
-                        steps.append(("write", lab, 10.0))
+                        add("write", lab, 10.0, node_seq.get(nid, 0))
                         group.add(lab)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -654,7 +822,6 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         pts.append([r * mw * 0.5 * 1.7 * np.cos(angle), r * mh * 0.5 * 1.7 * np.sin(angle), 0])
                     mob = Polygon(*pts, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                 elif shape == "wave":
-                    from manim import VMobject
                     mob = VMobject(stroke_color=stroke, stroke_width=4)
                     pts = []
                     for i in range(20):
@@ -681,11 +848,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     lb.move_to([center[0] - mw * 0.3, center[1], 0])
                     rb.move_to([center[0] + mw * 0.3, center[1], 0])
                     mob = VGroup(lb, rb)
-                    steps.append(("write", mob, 12.0))
+                    add("write", mob, 12.0, node_seq.get(nid, 0))
                     if label:
                         lab = _text(label, font_size=18, color=label_color)
                         lab.move_to(center)
-                        steps.append(("write", lab, 10.0))
+                        add("write", lab, 10.0, node_seq.get(nid, 0))
                         mob = VGroup(mob, lab)
                     node_mobs[nid] = mob
                     by_id[nid] = n
@@ -731,12 +898,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(body_mob, mw * 0.9, body_h * 0.85)
                         body_mob.move_to([center[0], center[1] - header_h / 2 + 0.02, 0])
-                    steps.append(("create", outer, 14.0))
-                    steps.append(("create", divider, 6.0))
-                    steps.append(("write", name_mob, 10.0))
+                    add("create", outer, 14.0, node_seq.get(nid, 0))
+                    add("create", divider, 6.0, node_seq.get(nid, 0))
+                    add("write", name_mob, 10.0, node_seq.get(nid, 0))
                     group = VGroup(outer, divider, name_mob)
                     if body_mob is not None:
-                        steps.append(("write", body_mob, 12.0))
+                        add("write", body_mob, 12.0, node_seq.get(nid, 0))
                         group.add(body_mob)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -881,7 +1048,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         name_lines, rest = name_lines[:1], name_lines[1:]
                         # Heuristic: lines ending with () go to methods
                         for ln in rest:
-                            if ln.endswith("()") or ln.startswith("+") and "(" in ln:
+                            if ln.endswith("()") or (ln.startswith("+") and "(" in ln):
                                 methods.append(ln)
                             else:
                                 attrs.append(ln)
@@ -904,10 +1071,10 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     _fit_mobject(name_mob, mw * 0.9, panes[0][1] * 0.75)
                     name_mob.move_to([center[0], panes[0][0], 0])
                     group.add(name_mob)
-                    steps.append(("create", group[0], 8.0))  # first pane frame
+                    add("create", group[0], 8.0, node_seq.get(nid, 0))  # first pane frame
                     for i in range(1, 3):
-                        steps.append(("create", group[i], 6.0))
-                    steps.append(("write", name_mob, 10.0))
+                        add("create", group[i], 6.0, node_seq.get(nid, 0))
+                    add("write", name_mob, 10.0, node_seq.get(nid, 0))
                     if attrs:
                         attr_mob = _stacked_text(
                             attrs[:5], font_size=15, color=_color("ink"),
@@ -915,7 +1082,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(attr_mob, mw * 0.9, panes[1][1] * 0.8)
                         attr_mob.move_to([center[0], panes[1][0], 0])
-                        steps.append(("write", attr_mob, 10.0))
+                        add("write", attr_mob, 10.0, node_seq.get(nid, 0))
                         group.add(attr_mob)
                     if methods:
                         meth_mob = _stacked_text(
@@ -924,7 +1091,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         )
                         _fit_mobject(meth_mob, mw * 0.9, panes[2][1] * 0.8)
                         meth_mob.move_to([center[0], panes[2][0], 0])
-                        steps.append(("write", meth_mob, 10.0))
+                        add("write", meth_mob, 10.0, node_seq.get(nid, 0))
                         group.add(meth_mob)
                     node_mobs[nid] = group
                     by_id[nid] = n
@@ -994,7 +1161,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
                     endpoints.arrange(buff=0.15)
                     endpoints.move_to([center[0], center[1] - mh * 0.15, 0])
-                    steps.append(("write", endpoints, 10.0))
+                    add("write", endpoints, 10.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, endpoints)
                     by_id[nid] = n
                     continue
@@ -1125,6 +1292,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     iris = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0)
                     pupil = Circle(radius=mw * 0.06, stroke_color=stroke, stroke_width=0,
                                    fill_color=stroke, fill_opacity=1)
+                    # `outer` needs centering too. Without it the eyelid stayed
+                    # at the scene origin while the iris moved to the node, so
+                    # the group's bounding box spanned both and the eye rendered
+                    # as an empty ellipse with its pupil floating off to one side.
+                    outer.move_to(center)
                     iris.move_to(center)
                     pupil.move_to(center)
                     group.add(outer, iris, pupil)
@@ -1697,13 +1869,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     )
 
                 mob.move_to(center)
-                steps.append(("create", mob, max(14.0, (mw + mh) * 8)))
+                add("create", mob, max(14.0, (mw + mh) * 8), node_seq.get(nid, 0))
 
                 content = VGroup()
                 if shape == "code" or code:
                     if label:
                         lab = _stacked_text(
-                            _label_lines(label), font_size=20, color=label_color,
+                            _label_lines(label, wrap=dl.WRAP_CHARS), font_size=20, color=label_color,
                         )
                         content.add(lab)
                     code_txt = _text(
@@ -1717,7 +1889,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     content.arrange(direction=np.array([0, -1, 0]), buff=0.12, aligned_edge=np.array([-1, 0, 0]))
                     content.move_to(center)
                     _fit_mobject(content, mw, mh, pad=0.88)
-                    steps.append(("write", content, 22.0 + 2.0 * len((code or "").splitlines())))
+                    add("write", content, 22.0 + 2.0 * len((code or "").splitlines()), node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, content)
                 elif label and shape not in CONTAINER_SHAPES:
                     # Detailed pictogram — caption below, not centered on
@@ -1730,19 +1902,19 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     if mob.height > icon_h * 1.05:
                         mob.scale_to_fit_height(icon_h * 0.95)
                     lab = _stacked_text(
-                        _label_lines(label), font_size=18, color=label_color,
+                        _label_lines(label, wrap=dl.WRAP_CHARS), font_size=18, color=label_color,
                     )
                     _fit_mobject(lab, mw * 0.95, mh * label_room * 0.9)
                     lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
-                    steps.append(("write", lab, 12.0))
+                    add("write", lab, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, lab)
                 elif label:
                     lab = _stacked_text(
-                        _label_lines(label), font_size=22, color=label_color,
+                        _label_lines(label, wrap=dl.WRAP_CHARS), font_size=22, color=label_color,
                     )
                     _fit_mobject(lab, mw, mh, pad=0.85)
                     lab.move_to(center)
-                    steps.append(("write", lab, 12.0))
+                    add("write", lab, 12.0, node_seq.get(nid, 0))
                     node_mobs[nid] = VGroup(mob, lab)
                 else:
                     node_mobs[nid] = mob
@@ -1759,6 +1931,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         c[0] + mob.width / 2, c[1] + mob.height / 2)
 
             obstacle_boxes = []
+            if show_title:
+                # Reserve the title's band. Without it a label lifted off a
+                # short edge near the top of the frame — a self-loop's, most
+                # often — was clamped straight onto the title text.
+                band_h = _size(0, dl.MARGIN + dl.TITLE_BAND)[1]
+                obstacle_boxes.append(
+                    (-FRAME_W / 2, FRAME_H / 2 - band_h, FRAME_W / 2, FRAME_H / 2)
+                )
             for n in nodes:
                 ncx = n["x"] + n.get("w", 140) / 2
                 ncy = n["y"] + n.get("h", 70) / 2
@@ -1766,72 +1946,114 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 nmw, nmh = _size(n.get("w", 140), n.get("h", 70))
                 obstacle_boxes.append((nc[0] - nmw / 2, nc[1] - nmh / 2, nc[0] + nmw / 2, nc[1] + nmh / 2))
 
-            def border_point(node, toward):
-                cx = node["x"] + node.get("w", 140) / 2
-                cy = node["y"] + node.get("h", 70) / 2
-                w = node.get("w", 140)
-                h = node.get("h", 70)
-                tx, ty = toward[0], toward[1]
-                # toward is manim coords — convert node center to manim and work in manim space
-                c = _to_manim(cx, cy)
-                mw, mh = _size(w, h)
-                dx, dy = tx - c[0], ty - c[1]
-                if abs(dx) < 1e-6 and abs(dy) < 1e-6:
-                    return c
-                sx = (mw / 2) / abs(dx) if abs(dx) > 1e-6 else 1e9
-                sy = (mh / 2) / abs(dy) if abs(dy) > 1e-6 else 1e9
-                s = min(sx, sy)
-                return np.array([c[0] + dx * s, c[1] + dy * s, 0.0])
+            def _dl_box(node):
+                return dl.Box(float(node["x"]), float(node["y"]),
+                              float(node.get("w", 140)), float(node.get("h", 70)),
+                              str(node.get("shape") or "box").lower().replace("-", "_"))
 
-            for e in edges:
-                src = by_id.get(str(e.get("from") or e.get("from_") or ""))
-                dst = by_id.get(str(e.get("to") or ""))
+            # Routing is decided in pixel space by `diagram_layout` (testable
+            # without Manim) and only converted for drawing here.
+            route_boxes = {str(n.get("id")): _dl_box(n) for n in nodes}
+            all_boxes = list(route_boxes.values())
+            fan = dl.sibling_groups(edges)
+
+            def _arrow_from(points, color, width, dashed):
+                """Build an edge. Returns `(mobject, animation_kind)`.
+
+                The kind has to come from what was actually built, not from the
+                point count: GrowArrow calls `get_start()`, which only an Arrow
+                has, so a dashed straight edge — a VGroup — crashed the render.
+                """
+                pts = [_to_manim(px, py) for px, py in points]
+                # A dashed edge cannot take the Arrow shortcut: Arrow draws one
+                # solid stroke, so `style: "dashed"` was silently dropped for
+                # every STRAIGHT edge and only showed up on routed ones.
+                if len(pts) == 2 and not dashed:
+                    return Arrow(
+                        pts[0], pts[1], buff=0.0, stroke_width=width, color=color,
+                        max_tip_length_to_length_ratio=0.14,
+                        # Without a floor, a short edge gets a tip so small the
+                        # arrow reads as a plain line and loses its direction.
+                        tip_length=max(0.16, min(0.32, 0.14 * float(
+                            np.linalg.norm(pts[1] - pts[0])))),
+                    ), "grow"
+                # The arrowhead is drawn by hand rather than with `add_tip`:
+                # that method lives on TipableVMobject (Line, Arrow), not on the
+                # plain VMobject a routed polyline needs, and which classes
+                # carry it varies between Manim releases.
+                tip_len, tip_w = 0.26, 0.21
+                d = pts[-1] - pts[-2]
+                norm = float(np.linalg.norm(d)) or 1.0
+                d = d / norm
+                perp = np.array([-d[1], d[0], 0.0])
+                apex = pts[-1]
+                base = apex - d * tip_len
+                tip = Polygon(
+                    apex, base + perp * tip_w / 2, base - perp * tip_w / 2,
+                    stroke_width=0, color=color, fill_color=color, fill_opacity=1,
+                )
+                # Stop the stroke at the tip's base so it doesn't show through.
+                curve = VMobject(stroke_color=color, stroke_width=width)
+                curve.set_points_smoothly([*pts[:-1], base])
+                if dashed:
+                    from manim import DashedVMobject
+                    curve = DashedVMobject(curve, num_dashes=max(8, len(pts) * 2))
+                return VGroup(curve, tip), "create"
+
+            for ei, e in enumerate(edges):
+                sid = str(e.get("from") or e.get("from_") or "")
+                did = str(e.get("to") or "")
+                src, dst = by_id.get(sid), by_id.get(did)
                 if not src or not dst:
                     continue
-                sc = _to_manim(
-                    src["x"] + src.get("w", 140) / 2,
-                    src["y"] + src.get("h", 70) / 2,
+                k, total_k = fan[ei] if ei < len(fan) else (0, 1)
+                points = dl.route_edge(
+                    route_boxes[sid], route_boxes[did], all_boxes,
+                    sibling_index=k, sibling_count=total_k,
+                    top_limit=(dl.MARGIN + dl.TITLE_BAND) if show_title else dl.MARGIN,
                 )
-                dc = _to_manim(
-                    dst["x"] + dst.get("w", 140) / 2,
-                    dst["y"] + dst.get("h", 70) / 2,
-                )
-                start = border_point(src, dc)
-                end = border_point(dst, sc)
                 col = _color(e.get("color"), "blue")
-                arrow = Arrow(
-                    start, end,
-                    buff=0.05,
-                    stroke_width=float(e.get("width") or 4),
-                    color=col,
-                    max_tip_length_to_length_ratio=0.12,
-                )
-                steps.append(("grow", arrow, 16.0))
+                # `style: "dashed"` has been in the script model all along and
+                # the renderer never read it, so every edge drew solid.
+                dashed = str(e.get("style") or "").lower() in ("dashed", "dotted")
+                arrow, arrow_kind = _arrow_from(
+                    points, col, float(e.get("width") or 4), dashed)
+                add(arrow_kind, arrow, 16.0, edge_seq.get(ei, 1))
 
                 if e.get("label"):
+                    # Anchor to the midpoint OF THE ROUTED PATH. Using the two
+                    # endpoints' midpoint put the label nowhere near an arrow
+                    # that bows around an obstacle.
+                    mx, my = dl.path_midpoint(points)
+                    ax, ay = points[max(0, len(points) // 2 - 1)]
+                    bx, by = points[min(len(points) - 1, len(points) // 2 + 1)]
+                    anchor = _to_manim(mx, my)
+                    chord = (_to_manim(*points[0]) + _to_manim(*points[-1])) / 2
                     badge = _edge_label_badge(
                         str(e["label"]),
                         _color(e.get("label_color") or e.get("color"), "orange"),
-                        start,
-                        end,
+                        _to_manim(ax, ay), _to_manim(bx, by),
                         obstacle_boxes=obstacle_boxes,
+                        anchor=anchor,
+                        prefer=anchor - chord,
                     )
-                    steps.append(("fade", badge, 12.0))
+                    add("fade", badge, 12.0, edge_seq.get(ei, 1))
                     obstacle_boxes.append(_box_of(badge))
 
                 if e.get("icon") == "cloud":
-                    mid = (start + end) / 2 + np.array([0, 0.55, 0])
+                    mx, my = dl.path_midpoint(points)
+                    mid = _to_manim(mx, my) + np.array([0, 0.55, 0])
                     cloud = VGroup(
                         Circle(radius=0.22, stroke_color=_color("white"), stroke_width=2, fill_opacity=0),
                         Circle(radius=0.28, stroke_color=_color("white"), stroke_width=2, fill_opacity=0).shift([0.2, 0, 0]),
                         Circle(radius=0.2, stroke_color=_color("white"), stroke_width=2, fill_opacity=0).shift([0.05, 0.15, 0]),
                     )
                     cloud.move_to(mid)
-                    steps.append(("create", cloud, 10.0))
+                    add("create", cloud, 10.0, edge_seq.get(ei, 1))
                     if e.get("icon_label"):
                         il = _text(str(e["icon_label"]), font_size=18, color=_color("white"))
                         il.next_to(cloud, direction=np.array([0, -1, 0]), buff=0.08)
-                        steps.append(("write", il, 8.0))
+                        add("write", il, 8.0, edge_seq.get(ei, 1))
 
             ann_margin = 0.12
 
@@ -1850,18 +2072,41 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 _fit_mobject(lab, max_ann_w, FRAME_H * 0.25, pad=0.98)
                 badge = _pill_badge(lab, color)
 
-                def box_at(p):
+                def box_at(p, badge=badge):
                     hw, hh = badge.width / 2 + ann_margin, badge.height / 2 + ann_margin
                     return (p[0] - hw, p[1] - hh, p[0] + hw, p[1] + hh)
 
-                def clear_of_obstacles(p):
+                def clear_of_obstacles(p, box_at=box_at):
                     b = box_at(p)
                     return not any(_boxes_overlap(b, ob) for ob in obstacle_boxes)
 
-                # Annotations use left-edge anchoring historically — the given
-                # x/y is the anchor's left edge, not the badge's center.
-                anchor = _to_manim(float(ann.get("x", 100)), float(ann.get("y", 100)))
-                pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
+                # `near` anchors the callout to a NODE, which is what an
+                # annotation is almost always about. Nodes stopped needing
+                # coordinates when the layout engine landed, so requiring them
+                # here left one field in the diagram still demanding pixels —
+                # and a pixel guessed against a layout the author cannot see.
+                near = str(ann.get("near") or "")
+                if near and near in route_boxes:
+                    nb = route_boxes[near]
+                    side = str(ann.get("side") or "above").lower()
+                    gap = badge.height / 2 + ann_margin * 2
+                    if side in ("below", "under", "bottom"):
+                        anchor_px = (nb.cx, nb.y1)
+                        pos = _to_manim(*anchor_px) - np.array([0.0, gap, 0.0])
+                    elif side in ("left",):
+                        pos = _to_manim(nb.x, nb.cy) - np.array(
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                    elif side in ("right",):
+                        pos = _to_manim(nb.x1, nb.cy) + np.array(
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                    else:  # above
+                        pos = _to_manim(nb.cx, nb.y) + np.array([0.0, gap, 0.0])
+                else:
+                    # Historic form: an explicit x/y, anchored at the badge's
+                    # LEFT edge rather than its center. Still honoured exactly.
+                    anchor = _to_manim(float(ann.get("x", 100)),
+                                       float(ann.get("y", 100)))
+                    pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
 
                 if not clear_of_obstacles(pos):
                     half_h = badge.height / 2 + ann_margin
@@ -1877,20 +2122,33 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
 
                 badge.move_to(pos)
                 _clamp_to_frame(badge)
-                steps.append(("write", badge, 12.0))
+                add("write", badge, 12.0, SEQ_LAST)
                 obstacle_boxes.append(_box_of(badge))
 
-            total_w = sum(w for _, _, w in steps) or 1.0
-            for kind, mob, w in steps:
-                rt = max(0.08, draw_budget * (w / total_w))
+            # One self.play() per mobject meant one partial-movie file — and
+            # one ffmpeg pass — per node, arrow and label: a 7-node diagram
+            # paid for ~16 encodes. Beats of related mobjects now animate
+            # together under a single LaggedStart, which cuts the encode count
+            # to a handful AND looks better: elements stagger in instead of
+            # arriving one strictly after another.
+            def _anim(kind, mob):
                 if kind == "create":
-                    self.play(Create(mob), run_time=rt)
-                elif kind == "write":
-                    self.play(Write(mob), run_time=rt)
-                elif kind == "grow":
-                    self.play(GrowArrow(mob), run_time=rt)
-                elif kind == "fade":
-                    self.play(FadeIn(mob), run_time=rt)
+                    return Create(mob)
+                if kind == "write":
+                    return Write(mob)
+                if kind == "grow":
+                    return GrowArrow(mob)
+                return FadeIn(mob)
+
+            total_w = sum(st[2] for st in steps) or 1.0
+            ordered = sorted(steps, key=lambda st: st[3])  # stable
+            for beat in _beats(ordered, data.get("reveal") or "progressive"):
+                rt = max(0.18, draw_budget * (sum(st[2] for st in beat) / total_w))
+                anims = [_anim(st[0], st[1]) for st in beat]
+                if len(anims) == 1:
+                    self.play(anims[0], run_time=rt)
+                else:
+                    self.play(LaggedStart(*anims, lag_ratio=0.35), run_time=rt)
 
             self.wait(hold)
 

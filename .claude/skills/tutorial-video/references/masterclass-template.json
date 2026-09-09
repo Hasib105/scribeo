@@ -1,0 +1,86 @@
+{
+  "title": "Python Object-Oriented Programming Masterclass",
+  "files": {},
+  "active_file": "01_empty_class.py",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "steps": [
+    {
+      "action": "slide",
+      "say": "Welcome to the definitive guide on Python Object-Oriented Programming. In this deep dive, we explore classes, inheritance, encapsulation, and magic methods. Here is the roadmap of our core chapters.",
+      "reveal": "all",
+      "slide": {
+        "title": "Python OOP Masterclass",
+        "bullets": [
+          "Classes vs Objects (The Blueprint)",
+          "The Constructor & Self in Depth",
+          "Instance Variables vs Class Variables",
+          "Class Methods & Static Methods",
+          "Inheritance & the Super Function",
+          "Polymorphism & Multiple Inheritance",
+          "Encapsulation, Getters, and Setters",
+          "Advanced Magic (Dunder) Methods"
+        ],
+        "style": "numbered"
+      }
+    },
+    {
+      "action": "slide",
+      "say": "Let's start at the absolute foundation. What exactly is a class, and how does it differ from an object? Let's build one from scratch.",
+      "reveal": "all",
+      "slide": {
+        "title": "Chapter 1: The Blueprint",
+        "subtitle": "Classes vs Objects",
+        "centered": true
+      }
+    },
+    {
+      "action": "create",
+      "file": "01_empty_class.py",
+      "say": "A class is a blueprint. Creating a User class and instantiating user1 creates a unique object in memory.",
+      "add": "class User:\n    pass\n\nuser1 = User()\nprint(user1.__class__.__name__)\n"
+    },
+    {
+      "action": "run",
+      "file": "01_empty_class.py",
+      "cmd": "python 01_empty_class.py",
+      "output": "User",
+      "say": "Printing the class name confirms that user1 was instantiated directly from our User blueprint."
+    },
+    {
+      "action": "create",
+      "file": "02_dynamic_attrs.py",
+      "say": "Python is dynamic, allowing us to attach attributes like name and role directly to user1.",
+      "add": "class User: pass\n\nuser1 = User()\nuser1.name = \"Alice\"\nuser1.role = \"Admin\"\nprint(f\"{user1.name} is an {user1.role}\")\n"
+    },
+    {
+      "action": "run",
+      "file": "02_dynamic_attrs.py",
+      "cmd": "python 02_dynamic_attrs.py",
+      "output": "Alice is an Admin",
+      "say": "The attributes name and role were bound to that specific instance."
+    },
+    {
+      "action": "slide",
+      "say": "To guarantee that every object has the exact same starting attributes, we use a constructor.",
+      "reveal": "all",
+      "slide": {
+        "title": "Chapter 2: The Constructor",
+        "subtitle": "Init and Self",
+        "centered": true
+      }
+    },
+    {
+      "action": "create",
+      "file": "03_init.py",
+      "say": "The dunder init constructor binds name and age to self upon object creation in User.",
+      "add": "class User:\n    def __init__(self, name, age):\n        self.name = name\n        self.age = age\n\nu = User(\"Bob\", 30)\nprint(f\"{u.name}: {u.age}\")\n"
+    },
+    {
+      "action": "run",
+      "file": "03_init.py",
+      "cmd": "python 03_init.py",
+      "output": "Bob: 30",
+      "say": "The User constructor initialized both attributes cleanly."
+    }
+  ]
+}

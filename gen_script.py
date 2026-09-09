@@ -21,10 +21,10 @@ import argparse
 import json
 import os
 import re
-
 from pathlib import Path
 
 import catalog
+import languages
 import paths
 import script_model as sm
 import validate_script as vs
@@ -33,8 +33,23 @@ import validate_script as vs
 # Topic intent + domain
 # ---------------------------------------------------------------------------
 
+#: Every language the pipeline can actually run, plus the spellings people use
+#: for them. Built from the registry so a new `Language(...)` entry makes
+#: "write me a zig tutorial" read as a code topic without editing this file.
+_LANG_NAMES = re.compile(
+    r"\b(" + "|".join(
+        sorted(
+            set(languages.executable_names())
+            | {"c\\+\\+", "cpp", "golang", "js", "ts", "node", "c#", "csharp",
+               "kotlin", "scala", "dart", "sql", "shell", "bash"},
+            key=len, reverse=True,
+        )
+    ) + r")\b",
+    re.I,
+)
+
 _CODE_HINTS = re.compile(
-    r"\b(code|coding|implement|implementation|python|javascript|java|typescript|"
+    r"\b(code|coding|implement|implementation|"
     r"program|script|function|class|debug|refactor|api|project|run|terminal|"
     r"vs\s*code|ide)\b",
     re.I,
@@ -47,7 +62,9 @@ _THEORY_HINTS = re.compile(
 
 
 def detect_intent(topic: str) -> str:
-    has_code = bool(_CODE_HINTS.search(topic))
+    # Naming a language is a code hint on its own: "explain go channels" is a
+    # mixed topic, not a theory-only one.
+    has_code = bool(_CODE_HINTS.search(topic) or _LANG_NAMES.search(topic))
     has_theory = bool(_THEORY_HINTS.search(topic))
     if has_theory and not has_code:
         return "theory"
@@ -65,25 +82,72 @@ def detect_intent(topic: str) -> str:
     return "code"
 
 
+#: Actions that render through Manim rather than the IDE. Kept as one name so
+#: the gate below and the stripper in postprocess cannot drift apart.
+VIEW_ACTIONS = ("slide", "diagram", "whiteboard", "math", "listing")
+
+
+def allows_views(intent: str, *, explain: bool = False) -> bool:
+    """Whether this script may use Manim view steps at all.
+
+    Long videos are IDE-only by default. A diagram or a slide is an
+    *explanation* of the topic, and explanations are opt-in: either the topic
+    itself asks for one (`_THEORY_HINTS` — "explain", "why", "diagram",
+    "intuition", "what is") or the caller passes --explain. A bare
+    "python decorators" gets typing and real terminal output, nothing else.
+
+    Without this the code track still spent five of its ten beats on slides
+    and whiteboards, because the structure block prescribed them.
+    """
+    return explain or intent in ("theory", "mixed")
+
+
 def detect_domain(topic: str) -> str:
-    """system_design | physics | math | programming | ml | cs_theory | general"""
+    """One of the keys of DOMAIN_GUIDES.
+
+    The natural sciences are named separately from `physics` because they need
+    different VISUALS, not just different words: chemistry and biology are icon
+    subjects, electronics is a component subject, statistics is a plot subject.
+    Falling through to `general` handed them the unfiltered CS shape list and no
+    hint that the `icon:`/`plot` escape hatches existed at all.
+    """
     t = topic.lower()
     if re.search(r"system\s*design|microservice|load\s*balanc|cdn|kafka|redis|postgres|"
                  r"architecture|distributed|rate\s*limit|message\s*queue|api\s*gateway", t):
         return "system_design"
+    # Trailing `\w*`, not a closing `\b`: a subject is named in the plural at
+    # least as often as the singular, and `\b(resistor)\b` misses "resistors"
+    # while `\b(molecul)\b` misses both "molecules" and "molecular".
+    if re.search(r"\b(chemistry|chemical\w*|molecul\w*|reaction\w*|acid\w*|"
+                 r"titration\w*|periodic\s*table|stoichiometry|catalyst\w*|"
+                 r"solvent\w*|isotope\w*|covalent|ionic\s*bond)\b", t):
+        return "chemistry"
+    if re.search(r"\b(biolog\w*|cell\w*|dna|rna|gene\w*|protein\w*|enzyme\w*|"
+                 r"neuron\w*|mitochondri\w*|photosynthesis|evolution|virus\w*|"
+                 r"bacteri\w*|immun\w*|metabolis\w*|organism\w*|replicat\w*)\b", t):
+        return "biology"
+    if re.search(r"\b(circuit\w*|resistor\w*|capacitor\w*|inductor\w*|"
+                 r"transistor\w*|diode\w*|ohm\w*|voltage\w*|kirchhoff|"
+                 r"breadboard\w*|electronic\w*)\b", t):
+        return "electronics"
+    if re.search(r"\b(astronom\w*|astrophysic\w*|planet\w*|orbit\w*|galax\w*|"
+                 r"stellar|star\w*|telescope\w*|cosmolog\w*|black\s*hole\w*|"
+                 r"solar\s*system|nebula\w*)\b", t):
+        return "astronomy"
     if re.search(r"\bphysics|newton|force|velocity|acceleration|momentum?|energy|"
-                 r"circuit|ohm|voltage|current|wave|optics|thermodynamics\b", t):
+                 r"wave|optics|thermodynamics|relativity|quantum\b", t):
         return "physics"
     if re.search(r"\b(data\s*structure|algorithm|binary\s*tree|linked\s*list|hash\s*table|"
                  r"graph|automat|grammar|complexity|big\s*o|recursion|sort|search)\b", t):
         return "cs_theory"
     if re.search(r"\bmath|calculus|algebra|derivative|integral|matrix|vector|"
-                 r"probability|statistics|geometry|trigonometry|linear\s*algebra\b", t):
+                 r"probability|statistic|distribution|variance|geometry|"
+                 r"trigonometry|linear\s*algebra\b", t):
         return "math"
     if re.search(r"\b(neural|gradient|backprop|regression|ml|machine\s*learning|"
                  r"deep\s*learning|perceptron|transformer)\b", t):
         return "ml"
-    if re.search(r"\b(python|javascript|java|code|program|function|class|api)\b", t):
+    if re.search(r"\b(code|program|function|class|api)\b", t) or _LANG_NAMES.search(t):
         return "programming"
     return "general"
 
@@ -91,7 +155,11 @@ def detect_domain(topic: str) -> str:
 # catalog.py topic tags to pull the shape reference from for each domain.
 _DOMAIN_TOPICS = {
     "system_design": ("system_design",),
-    "physics": ("math",),
+    "physics": ("physics", "math"),
+    "chemistry": ("chemistry",),
+    "biology": ("biology",),
+    "electronics": ("electronics", "physics"),
+    "astronomy": ("astronomy", "physics"),
     "cs_theory": ("cs_datastructures", "cs_algorithms"),
     "math": ("math",),
     "ml": ("ml",),
@@ -102,13 +170,43 @@ _DOMAIN_TOPICS = {
 DOMAIN_GUIDES = {
     "system_design": """DOMAIN = SYSTEM DESIGN:
 - Diagrams MUST use Manim icon nodes (NOT Mermaid, NOT Excalidraw boxes).
-- Always set x,y,w,h for layout. Labels under icons in ALL CAPS when shown.
+- Set diagram.layout ("flow" for a request path, "hub" for a broker and its
+  clients, "layers" for a stack). Never set x/y/w/h.
 - Use diverse shapes: phone -> LB -> servers -> database -> redis.
 - Use whiteboard for tradeoffs. Avoid fake code unless implementing.""",
     "physics": """DOMAIN = PHYSICS:
 - Start with whiteboard (intuition).
 - Use Manim diagram with arrow, triangle, circle, cylinder, process, decision for forces/processes.
-- Use math for key laws. Whiteboard for multi-step derivations.""",
+- icon:magnet, icon:thermometer, icon:speedometer, icon:scale-balance and
+  icon:lightbulb cover apparatus the shape list has no drawn shape for.
+- Use "plot" for anything with axes: a decay curve, a v-t graph, an
+  interference pattern. math for the laws, whiteboard for derivations.""",
+    "chemistry": """DOMAIN = CHEMISTRY:
+- The shape list has NO chemistry shapes; that is what icon: is for.
+  icon:beaker, icon:flask, icon:test-tube, icon:molecule, icon:atom,
+  icon:thermometer, icon:pill.
+- Use "plot" for a titration curve, a reaction rate, a solubility curve or an
+  energy profile. No icon set contains those — they are charts.
+- layout "flow" for a procedure, "cycle" for a catalytic cycle, "compare" for
+  reactants against products.""",
+    "biology": """DOMAIN = BIOLOGY:
+- The shape list has NO biology shapes; that is what icon: is for.
+  icon:dna, icon:virus, icon:bacteria, icon:cell, icon:leaf, icon:heart-pulse,
+  icon:microscope.
+- Use "plot" for a growth curve, an enzyme rate curve or a population model.
+- layout "cycle" for a metabolic or life cycle, "tree" for taxonomy or a
+  phylogeny, "flow" for a pathway.""",
+    "electronics": """DOMAIN = ELECTRONICS:
+- icon:resistor, icon:battery, icon:lightning-bolt, icon:lightbulb for parts;
+  "plot" for a waveform, an I-V curve or a frequency response.
+- The renderer draws components as glyphs, NOT a wired schematic. Keep a circuit
+  to a handful of parts joined by labelled edges and put the arithmetic in a
+  math step; do not try to describe a full schematic in one diagram.""",
+    "astronomy": """DOMAIN = ASTRONOMY:
+- icon:telescope, icon:earth, icon:weather-sunny for bodies and instruments.
+- layout "hub" for a system with one central mass, "cycle" for an orbit or a
+  stellar life cycle, "timeline" for cosmological epochs.
+- Use "plot" for a light curve, a spectrum or a Hubble diagram.""",
     "cs_theory": """DOMAIN = COMPUTER SCIENCE THEORY (data structures / algorithms):
 - slide (problem) -> diagram (the structure) -> whiteboard (the invariant/complexity)
   -> type+run (a short executable Python model of the concept, so the video shows
@@ -138,38 +236,124 @@ DOMAIN_GUIDES = {
 }
 
 
-def build_prompt(topic: str, intent: str, domain: str) -> str:
+#: The half of ACTION RULES that only makes sense once views are on. Held out
+#: of the IDE-only prompt: rules for building a diagram read as permission
+#: to build one.
+VIEW_ACTION_RULES = """
+- "diagram" -> FIRST decide what kind of picture the idea needs, then set
+  "layout" to it (see DIAGRAM LAYOUTS below) and describe the content:
+  nodes[] with id/shape/label, edges[] with from/to/label. Never emit x, y, w or
+  h -- the renderer places and sizes everything. Use a shape name from the
+  reference above, or an icon:<concept> / plot escape hatch (see BEYOND THE
+  SHAPE LIST). Never invent a bare shape name.
+  Pick the layout from the IDEA, not from habit: a pipeline is "flow", a
+  hierarchy is "tree", a loop is "cycle", two options are "compare" (with
+  node.side), a stack of levels is "layers". Reaching for the same layout in
+  every diagram is the single thing that makes a course look repetitive.
+  VARY shapes too -- 2-4 different shapes per diagram.
+  Edges may set "style": "dashed" for an implied or optional relationship, and
+  "from" == "to" draws a self-loop (a retry, a recursive call).
+- "math" -> one equation. formula = matplotlib mathtext WITHOUT $...$.
+- "whiteboard" -> ALWAYS {{"lines":[...]}}. Each line mathtext or plain -- do not mix a math
+  symbol into an otherwise-English sentence, it renders wrong; keep math-only lines separate.
+- "slide" -> {{"title","bullets":[3-4 short strings],"highlight":""}}. No syntax on a slide."""
+
+
+def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False) -> str:
+    views = allows_views(intent, explain=explain)
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
-    shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
+    # The shape catalog, layout table and provider guide only describe how to
+    # build a Manim view. On the IDE-only track they are worse than unused
+    # tokens: a 120-shape menu in the prompt is itself an invitation to draw a
+    # diagram nobody asked for. The domain guide goes too, for the same reason
+    # — every entry in it is visual advice.
+    if views:
+        shape_reference = catalog.catalog_prompt_block(topics=_DOMAIN_TOPICS.get(domain, ()))
+        layout_reference = catalog.layout_prompt_block()
+        provider_reference = catalog.provider_prompt_block()
+        view_action_rules = VIEW_ACTION_RULES
+    else:
+        domain_guide = f"""DOMAIN = {domain.upper().replace('_', ' ')}, taught IDE-only:
+- create/type/run are the only actions. Real code, real output.
+- Narration carries the explanation; there is no slide to lean on."""
+        shape_reference = layout_reference = provider_reference = ""
+        view_action_rules = ""
 
     if intent == "theory":
         structure = """STRUCTURE (THEORY / EXPLAIN -- NO CODE unless essential):
-1. slide -- title + 3-4 bullets introducing the idea
-2. diagram -- Manim neon icon architecture / flow (REQUIRED for system design)
-3. whiteboard -- intuition / a short derivation
-4. math -- key equation(s) when relevant
-5. slide -- takeaways
+1. slide -- human intro hook: visible bullets match the scenario, never "welcome" text
+2. slide -- roadmap with honest coverage and boundaries; narration names the visible items
+3. diagram -- mental model / architecture / flow (REQUIRED for system design)
+4. whiteboard -- intuition, invariant, or short derivation
+5. math -- key equation(s) when relevant
+6. slide -- takeaways and what comes next if this is part of a broad topic
 Do NOT use type/open/create/run. files may be {}.
 Actions only: slide | diagram | math | whiteboard | listing."""
     elif intent == "mixed":
         structure = """STRUCTURE (EXPLAIN + CODE):
-1. slide + Manim diagram + whiteboard as needed
-2. Then create/type/run to implement, one small step at a time"""
+1. slide -- human intro hook using a real scenario, not a definition; visible bullets match the scenario
+2. slide -- roadmap: visible bullets match what will be covered and what is left for another part
+3. diagram/whiteboard -- mental model before syntax
+4. create/type -- naive or first-pass code from the real scenario
+5. run -- real output, including the bug/limitation if there is one
+6. whiteboard -- explain why that result happened
+7. create/type -- improved code
+8. run -- real output proving the fix
+9. slide/whiteboard -- rule of thumb and real-world uses"""
+    elif views:
+        structure = """STRUCTURE (CODE PRIMARY + EXPLANATION -- explanation was asked for):
+1. slide -- human intro hook: real problem -> pain -> promise, under 30 seconds; visible bullets match the audio
+2. slide -- roadmap with honest topic coverage; narration names the visible roadmap items
+3. whiteboard/diagram -- mental model before syntax
+4. create/type -- naive or first-pass code from the scenario
+5. run -- REAL output for exactly the code typed so far
+6. whiteboard -- why the result happened
+7. create/type -- improved code or next concept, one small step at a time
+8. run -- REAL output proving the point
+9. Repeat for each major concept using fresh files when terminal output would get noisy
+10. slide -- takeaways, common mistakes, and next part if the topic is broad"""
     else:
-        structure = """STRUCTURE (CODE PRIMARY -- top priority track):
-1. slide -- what this concept is and why it matters (no syntax yet)
-2. create/type -- a MINIMAL snippet (1-6 lines), narration names the new identifiers
-3. run -- with REAL output for exactly the code typed so far
-4. whiteboard -- the rule generalized in 1-3 short lines
-5. Repeat for the next concept in a new file
-6. slide -- takeaways"""
+        structure = """STRUCTURE (CODE ONLY -- IDE, no Manim views):
+1. create/type -- open on the real scenario in code, not on a title card. The
+   first thing on screen is a file being written.
+2. run -- REAL output for exactly the code typed so far, including the bug or
+   limitation if there is one
+3. create/type -- the next small step, one concept at a time
+4. run -- REAL output proving the point
+5. Repeat for each major concept, using fresh files when terminal output would
+   get noisy
+6. Finish on a `run` whose output IS the takeaway -- say the rule of thumb over
+   it in narration
 
-    return f"""Write a clear educational tutorial as micro-steps for topic: {topic}
+Actions ONLY: create | type | open | run.
+Do NOT emit slide, diagram, whiteboard, math or listing -- not for the intro,
+not for a roadmap, not for a recap. Everything taught here is taught by writing
+code and running it, with the teaching in the narration. The scenario, the
+mental model and the takeaways all go in `say` over an IDE frame."""
+
+    return f"""Write a deep, human-teacher educational tutorial as micro-steps for topic: {topic}
 
 Detected intent: {intent}
 Detected domain: {domain}
 
 {domain_guide}
+
+DEPTH AND SCOPE:
+- First classify the topic as narrow, medium, or broad.
+- Narrow topics can be one focused 5-8 minute lesson.
+- Medium topics need a complete 10-18 minute lesson or clear multi-part split.
+- Broad topics like OOP, Python basics, DSA, system design, or machine learning
+  MUST NOT be compressed into a shallow 6 minute video. Either create a
+  roadmap-style Part 1 script with honest boundaries, or split into multiple
+  scripts if the caller requested a series.
+- If the topic is OOP, do not stop at class Dog. Include the real map:
+  dictionary/function pain point, classes, instances, self, __init__, methods,
+  class vs instance state, encapsulation, inheritance vs composition,
+  polymorphism, dunder methods, and a real refactor. If that cannot fit, make
+  this script Part 1 and say what later parts cover.
+- If the topic is Python lists, cover real usage, order, indexing, slicing,
+  mutation, loops, comprehensions, copying vs aliasing, nested lists, common
+  bugs, and when not to use a list. If that cannot fit, make this script Part 1.
 
 {structure}
 
@@ -187,7 +371,7 @@ Return ONLY a JSON object:
       "add": "code lines ending in \\n",
       "cmd": "",
       "output": "",
-      "diagram": {{"title": "STATELESS", "nodes": [...], "edges": [...], "annotations": []}},
+      "diagram": {{"layout": "flow", "title": "STATELESS", "nodes": [...], "edges": [...], "annotations": []}},
       "math": {{"formula":"matplotlib mathtext", "parts":[], "caption":""}},
       "whiteboard": {{"lines":["...", "..."]}},
       "slide": {{"title":"...", "bullets":["...", "..."], "highlight":""}}
@@ -197,19 +381,56 @@ Return ONLY a JSON object:
 
 {shape_reference}
 
-ACTION RULES:
-- "diagram" -> nodes[] using ONLY shape names from the reference above. Never invent a name.
-  Always set x,y,w,h. VARY shapes across diagrams -- 2-4 different shapes per diagram.
-- "math" -> one equation. formula = matplotlib mathtext WITHOUT $...$.
-- "whiteboard" -> ALWAYS {{"lines":[...]}}. Each line mathtext or plain -- do not mix a math
-  symbol into an otherwise-English sentence, it renders wrong; keep math-only lines separate.
-- "slide" -> {{"title","bullets":[3-4 short strings],"highlight":""}}. No syntax on a slide.
+{layout_reference}
+
+{provider_reference}
+
+ACTION RULES:{view_action_rules}
 - "type"/"run"/"open"/"create" -> real code only, never LaTeX.
 - "run".output MUST be exactly what the code TYPED SO FAR would really print. Never
   describe output for a function/variable that a LATER step introduces.
 
+LANGUAGE:
+- Default to Python. If the topic names another language, use it: give every file
+  that language's extension ("main.go", "app.js", "Main.java") and set
+  "active_file" to match. There is no language field -- the extension IS the
+  declaration.
+- "run".cmd must be the idiomatic launcher for one existing file:
+  python main.py | go run main.go | node app.js | java Main.java | ruby app.rb |
+  php index.php | perl x.pl | bash demo.sh | Rscript a.R | lua a.lua |
+  elixir a.exs | julia a.jl | swift a.swift | zig run a.zig | runghc a.hs |
+  tsx a.ts. For c/cpp/rust, use two steps: "gcc main.c -o app" then "./app".
+- No shell operators in cmd -- no pipes, redirects, &&, or $(...). One file per cmd.
+- Tab-indented languages (Go) use real \\t in "add".
+
 QUALITY:
-- Narration teaches; do not just read bullets. Narrate what's on screen THIS step.
+- Narration teaches like a human; do not just read bullets. Narrate what's on screen THIS step.
+- Manim views are OPT-IN. Unless the STRUCTURE block above lists slide /
+  diagram / whiteboard / math / listing, use only create/type/open/run, and do
+  not emit a view step for any reason — an intro, a roadmap and a recap are all
+  narration over an IDE frame. Steps that break this are dropped before the
+  script is written, which loses their narration too.
+- Never start with: "Welcome", "Welcome back", "Today we will learn",
+  "In this masterclass", "I am your instructor", or "Let's dive in".
+- Start with a concrete scenario: cart, invoice, user, timeout, cache, request,
+  payment, ticket queue, bank account, or another realistic anchor.
+- Use plain teacher language: "notice", "watch", "this is the bug",
+  "here is the fix", "what should this print?"
+- Avoid AI filler: "production-grade", "robust", "scalable",
+  "architectural pitfalls", "mastering these nuances",
+  "modern software engineering", "foundational best practice".
+- Every major concept needs: scenario -> naive code or mental model -> result
+  -> explanation -> fix or rule of thumb.
+- Slide narration MUST match the slide title, bullets, and highlight. Do not
+  narrate an intro story while showing roadmap bullets, or narrate roadmap
+  bullets while showing a problem story.
+- Do not create many unrelated cells in one growing file. Use fresh files for
+  independent subtopics so terminal output stays clean.
+- Do not emit an "ide" field. The renderer defaults to the VS Code layout;
+  notebook cells are Python-only and opt-in.
+- Keep "add" to 2-5 lines (6 maximum) and give each one enough "say" to cover
+  the typing. The renderer paces keys to the narration at a readable speed, so
+  a long block under a short line will run past the audio.
 - Each diagram should use 2-4 DIFFERENT shapes for visual variety.
 - NEVER put LaTeX into type/add.
 """
@@ -242,7 +463,28 @@ def call_groq(client, prompt: str, *, repair_context: str | None = None) -> dict
     return json.loads(resp.choices[0].message.content)
 
 
-def postprocess(data: dict, intent: str) -> dict:
+def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
+    # The prompt asks for IDE-only; this makes it true. A model that slips a
+    # roadmap slide in anyway would otherwise put Manim back into a video the
+    # caller never asked to explain, and the prompt is advice while this is a
+    # gate. Dropped rather than converted: the step's narration describes a
+    # slide that will not exist, so it cannot be spoken over an IDE frame.
+    if not allows_views(intent, explain=explain):
+        steps = data.get("steps") or []
+        kept = [s for s in steps if s.get("action") not in VIEW_ACTIONS]
+        # All-views means the model ignored the structure block outright.
+        # Keeping them lets validation fail loudly and the repair pass retry,
+        # which beats writing an empty script.
+        if kept:
+            if len(kept) < len(steps):
+                dropped = [s.get("action") for s in steps if s.get("action") in VIEW_ACTIONS]
+                print(f"[gen] dropped {len(dropped)} view step(s) {dropped} — "
+                      "views are opt-in; pass --explain to keep them.")
+            data["steps"] = kept
+        elif steps:
+            print("[gen] every step was a view step and none were asked for; "
+                  "leaving them for validation to reject.")
+
     if "files" not in data or data["files"] is None:
         data["files"] = {}
     if not data["files"] and intent != "theory":
@@ -287,17 +529,22 @@ def postprocess(data: dict, intent: str) -> dict:
     return data
 
 
-def generate(topic: str, *, voice: str = "en-US-AndrewNeural") -> tuple[dict, vs.Report]:
-    """Generate + validate + one repair round-trip. Returns (data, final_report)."""
+def generate(topic: str, *, voice: str = "kokoro:am_puck",
+             explain: bool = False) -> tuple[dict, vs.Report]:
+    """Generate + validate + one repair round-trip. Returns (data, final_report).
+
+    `explain` forces the Manim view track on for a topic that reads as
+    code-only; see allows_views.
+    """
     from groq import Groq  # deferred: gen_script.py stays importable without the groq package
 
     intent = detect_intent(topic)
     domain = detect_domain(topic)
-    prompt = build_prompt(topic, intent, domain)
+    prompt = build_prompt(topic, intent, domain, explain=explain)
 
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
     raw = call_groq(client, prompt)
-    data = postprocess(raw, intent)
+    data = postprocess(raw, intent, explain=explain)
     data["voice"] = voice
     data["intent"] = intent
     data["domain"] = domain
@@ -306,7 +553,7 @@ def generate(topic: str, *, voice: str = "en-US-AndrewNeural") -> tuple[dict, vs
     if report.errors:
         print(f"generation had {len(report.errors)} error(s); asking Groq for one repair pass...")
         raw2 = call_groq(client, prompt, repair_context=report.format())
-        data2 = postprocess(raw2, intent)
+        data2 = postprocess(raw2, intent, explain=explain)
         data2["voice"] = voice
         data2["intent"] = intent
         data2["domain"] = domain
@@ -328,6 +575,10 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=None,
                         help="explicit output path; normally omit and let --project decide")
     parser.add_argument("--force", action="store_true", help="write even if validation still has errors")
+    parser.add_argument("--explain", action="store_true",
+                        help="allow Manim views (slide/diagram/whiteboard/math/listing). "
+                             "Off by default: a video is IDE-only unless the topic asks to "
+                             "explain the subject, or this flag does.")
     args = parser.parse_args(argv)
 
     topic = " ".join(args.topic) or "URL shortener system design: architecture and request flow"
@@ -341,7 +592,7 @@ def main(argv=None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     args.out = str(out_path)
 
-    data, report = generate(topic)
+    data, report = generate(topic, explain=args.explain)
 
     print(report.format())
     if report.errors and not args.force:

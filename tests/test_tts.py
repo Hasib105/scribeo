@@ -1,12 +1,17 @@
 """Test all TTS engines: Deepgram, Gemini, edge_tts.
 
-Run: python tests/test_tts.py
+Every test here reaches a hosted provider and needs that provider's key, so
+they are all marked `network`. CI runs `-m "not network"`: a missing key or a
+flaky provider must not read as "this pull request broke the renderer".
+
+Run: python tests/test_tts.py, or `pytest -m network` with keys in .env.
 """
 
 import asyncio
 import os
 import sys
-import tempfile
+
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -20,6 +25,7 @@ os.makedirs(TMP_DIR, exist_ok=True)
 TEST_TEXT = "Hello, this is a TTS test."
 
 
+@pytest.mark.network
 def test_deepgram():
     from deepgram import DeepgramClient
 
@@ -38,10 +44,12 @@ def test_deepgram():
     print(f"  Deepgram: OK ({size} bytes)")
 
 
+@pytest.mark.network
 def test_gemini():
+    import struct
+
     from google import genai
     from google.genai import types
-    import struct
 
     api_key = os.environ.get("GEMINI_API_KEY")
     assert api_key, "GEMINI_API_KEY not set"
@@ -59,7 +67,11 @@ def test_gemini():
     )
 
     all_audio = b""
-    for chunk in client.models.generate_content_stream(model="gemini-3.1-flash-tts-preview", contents=contents, config=config):
+    for chunk in client.models.generate_content_stream(
+        model="gemini-3.1-flash-tts-preview",
+        contents=contents,  # pyright: ignore[reportArgumentType]  # genai stub excludes list[Content]
+        config=config,
+    ):
         if chunk.parts and chunk.parts[0].inline_data and chunk.parts[0].inline_data.data:
             all_audio += chunk.parts[0].inline_data.data
 
@@ -88,6 +100,7 @@ def test_gemini():
     print(f"  Gemini: OK ({size} bytes)")
 
 
+@pytest.mark.network
 def test_edge_tts():
     import edge_tts
 

@@ -36,9 +36,21 @@ CACHE_DIR = Path(os.environ.get("SYNC_VIDEO_CACHE") or (ROOT / ".cache"))
 
 MANIM_CACHE_DIR = CACHE_DIR / "manim"
 RUNS_CACHE_DIR = CACHE_DIR / "runs"
+#: build caches for the compilers `run` steps invoke (Go, Rust, …). Shared and
+#: persistent on purpose: a per-run cache means recompiling the standard
+#: library on every single step, which is slower than the step's timeout.
+TOOLCHAIN_CACHE_DIR = CACHE_DIR / "toolchains"
 
 #: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
 ICONS_DIR = ROOT / "icons"
+#: icons fetched on demand for types the vendored baseline doesn't cover
+ICONS_CACHE_DIR = CACHE_DIR / "icons"
+
+#: Diagram visuals resolved by a provider rather than looked up in a table —
+#: fetched icon glyphs and generated plots. See `visuals.py`; the vendored
+#: offline baseline for these lives in `icons/diagram/`.
+VISUALS_CACHE_DIR = CACHE_DIR / "visuals"
+DIAGRAM_ICONS_DIR = ROOT / "icons" / "diagram"
 
 #: project used when the caller names no project — keeps ad-hoc renders out of root
 DEFAULT_PROJECT = "scratch"
@@ -79,7 +91,7 @@ class Project:
         return self.dir / "build"
 
     # -- creation --------------------------------------------------------
-    def ensure(self) -> "Project":
+    def ensure(self) -> Project:
         for d in (self.scripts_dir, self.videos_dir, self.assets_dir, self.build_dir):
             d.mkdir(parents=True, exist_ok=True)
         return self
@@ -231,3 +243,5 @@ def _resolve_script(script) -> Path:
 def ensure_caches() -> None:
     MANIM_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     RUNS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    VISUALS_CACHE_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
-"""Real Python execution for `run` steps.
+"""Real execution for `run` steps, in any language `languages.py` knows how to
+launch.
 
 The core fix for "terminal shows answers for code that isn't implemented yet":
 instead of trusting the LLM-authored `output` string, actually run the
@@ -6,14 +7,21 @@ accumulated files and use the real stdout/stderr. A nonzero exit is shown as a
 real (path-scrubbed, condensed) traceback — that's a legitimate teaching
 moment, not a build failure.
 
+Which languages can run, which toolchain each one uses, and what their source
+is not allowed to do all live in `languages.py`. This module is the executor:
+it gates, materializes, compiles, runs, scrubs and caches. Adding a language
+never touches this file.
+
 Security model (mode="local"): no shell, no shell metacharacters, a hard
-command allowlist (only `python <file-that-was-typed>`), a static AST gate
-that refuses network/subprocess/filesystem-write/eval before anything runs, a
-scrubbed environment, a throwaway temp cwd, and a wall-clock timeout. This is
-NOT a sandbox — sufficiently indirect code can defeat a static filter. Treat it
-as "I would have run this snippet by hand anyway", which for a tutorial you
-are personally authoring is normally true. Untrusted topics should use a real
-container (not implemented here).
+launcher allowlist, a source gate that runs *before* anything executes, a
+scrubbed environment (including a work-dir HOME so nothing touches the real
+one), offline-pinned toolchain env, a throwaway temp cwd, and a wall-clock
+timeout. Python's gate is a static AST walk; every other language's is a
+pattern match, which is weaker — see the note in `languages.py`. This is NOT a
+sandbox: sufficiently indirect code defeats a static filter in any language.
+Treat it as "I would have run this snippet by hand anyway", which for a
+tutorial you are personally authoring is normally true. Untrusted topics need a
+real container (not implemented here).
 """
 
 from __future__ import annotations
@@ -23,18 +31,23 @@ import hashlib
 import json
 import os
 import re
-import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import time
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
-from paths import RUNS_CACHE_DIR
+import languages
+from paths import RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
 
-RUNNER_VERSION = 1
+# Bumped when the execution contract changes in a way that could alter output.
+# v2: multi-language execution — the cache key now carries the language and the
+# resolved toolchain version instead of just this interpreter's.
+RUNNER_VERSION = 2
 # Shared, content-hashed run cache — see paths.py for the repo layout.
 CACHE_DIR = str(RUNS_CACHE_DIR)
 
@@ -57,49 +70,106 @@ class RunResult:
     exit_code: int = 0
     timed_out: bool = False
     executed: bool = False
-    source: str = "scripted"  # "executed" | "cached" | "scripted" | "refused"
+    # "executed" | "cached" | "scripted" | "refused" | "unavailable"
+    source: str = "scripted"
     reason: str = ""
     duration_s: float = 0.0
+    language: str = ""
 
 
 @dataclass(frozen=True)
 class RunnerConfig:
     mode: str = "local"  # "off" | "local"
     timeout_s: float = 10.0
+    compile_timeout_s: float = 60.0
     cache_dir: str = CACHE_DIR
     use_cache: bool = True
     allow_unsafe: bool = False
 
 
-def parse_python_cmd(cmd: str) -> str | None:
-    """Return the target .py filename if `cmd` is exactly `python(3)/py <file>`,
-    else None. Rejected before shlex if it contains shell metacharacters."""
-    if not cmd or re.search(r"[|&;<>$`]", cmd):
-        return None
+#: Shared default. Frozen, so one instance is safe to hand to every caller —
+#: and a singleton keeps it out of a mutable-argument-default position.
+DEFAULT_CONFIG = RunnerConfig()
+
+
+# ---------------------------------------------------------------------------
+# Toolchain discovery. Probed once per process: the version string goes into
+# the cache key, so upgrading a compiler re-runs the snippets instead of
+# replaying output the new toolchain might not produce.
+# ---------------------------------------------------------------------------
+
+def _resolve_program(toolchain: languages.Toolchain) -> str | None:
+    """Absolute path to the program this toolchain launches, or None if it isn't
+    installed. `prefer` wins over PATH — see `Toolchain.prefer` for why PATH is
+    sometimes the wrong answer."""
+    if toolchain.program == "{python}":
+        return sys.executable
+    for candidate in toolchain.prefer:
+        if os.path.isfile(candidate):
+            return candidate
+    return shutil.which(toolchain.program)
+
+
+@lru_cache(maxsize=64)
+def _probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
+    """(available, version_string). An installed toolchain that refuses to
+    report a version is still considered available — its identity just falls
+    back to the resolved path."""
+    resolved = _resolve_program(toolchain)
+    if not resolved:
+        return False, ""
+    argv = [resolved if a in ("{python}", toolchain.program) else a for a in toolchain.probe]
     try:
-        parts = shlex.split(cmd, posix=(os.name != "nt"))
-    except ValueError:
-        return None
-    if len(parts) != 2:
-        return None
-    interpreter, target = parts
-    if interpreter not in ("python", "python3", "py"):
-        return None
-    if not target.endswith(".py") or target.startswith("-") or ".." in target or os.path.isabs(target):
-        return None
-    return target
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=20, stdin=subprocess.DEVNULL,
+        )
+        # `java -version` and friends report on stderr.
+        version = (proc.stdout or "") + (proc.stderr or "")
+    except (OSError, subprocess.SubprocessError):
+        return True, resolved
+    return True, " ".join(version.split())[:200] or resolved
+
+
+def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | None, str]:
+    """The first toolchain of `plan`'s language that is actually installed.
+
+    A plan names the toolchain its authored command implies (`tsx a.ts` means
+    tsx), but a language with several interchangeable launchers should not fail
+    just because the author wrote the one they don't have — so a missing named
+    toolchain falls back to any sibling that is present.
+    """
+    available, version = _probe(plan.toolchain)
+    if available:
+        return plan.toolchain, version
+    for tool in plan.language.toolchains:
+        if tool is plan.toolchain:
+            continue
+        available, version = _probe(tool)
+        if available:
+            return tool, version
+    return None, ""
+
+
+# ---------------------------------------------------------------------------
+# Gates
+# ---------------------------------------------------------------------------
+
+def plan_for(cmd: str, files) -> tuple[languages.CommandPlan | None, str]:
+    """Public wrapper over `languages.resolve_command`, so callers that only
+    want to know "is this a runnable command, and in what language" don't need
+    to import the registry."""
+    return languages.resolve_command(cmd, files)
 
 
 def gate_command(cmd: str, files) -> tuple[bool, str]:
-    target = parse_python_cmd(cmd)
-    if target is None:
-        return False, f"command {cmd!r} is not a recognized `python <file>` invocation"
-    if target not in files:
-        return False, f"{target!r} is not one of the script's files"
+    plan, reason = languages.resolve_command(cmd, files)
+    if plan is None:
+        return False, reason
     return True, ""
 
 
-def _check_source(source: str) -> str | None:
+def _check_python_source(source: str) -> str | None:
     """Returns a refusal reason, or None if the source passes the static gate."""
     try:
         tree = ast.parse(source)
@@ -135,20 +205,32 @@ def _check_source(source: str) -> str | None:
 
 
 def gate_source(files: dict, *, allow_unsafe: bool = False) -> tuple[bool, str]:
+    """Gate every file that has a gate: Python on its AST, everything else on
+    the patterns in `languages.py`. Files in a language with no runner (`.sql`,
+    `.md`) are data as far as execution is concerned and pass untouched."""
     if allow_unsafe:
         return True, ""
     for name, content in files.items():
-        if not name.endswith(".py"):
+        lang = languages.for_filename(name)
+        if lang is None or not lang.executable:
             continue
-        reason = _check_source(content)
+        if lang.gate == "ast":
+            reason = _check_python_source(content)
+        else:
+            reason = languages.check_source(name, content)
         if reason:
             return False, f"{name}: {reason}"
     return True, ""
 
 
-def _hash_key(files: dict, cmd: str) -> str:
+# ---------------------------------------------------------------------------
+# Cache
+# ---------------------------------------------------------------------------
+
+def _hash_key(files: dict, cmd: str, lang: str, phase: str, version: str) -> str:
     payload = json.dumps(
-        {"files": sorted(files.items()), "cmd": cmd, "py": sys.version, "v": RUNNER_VERSION},
+        {"files": sorted(files.items()), "cmd": cmd, "lang": lang,
+         "phase": phase, "toolchain": version, "v": RUNNER_VERSION},
         sort_keys=True, ensure_ascii=False,
     )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:20]
@@ -174,94 +256,209 @@ def _save_cache(cfg: RunnerConfig, key: str, result: RunResult) -> None:
             "stdout": result.stdout, "stderr": result.stderr, "exit_code": result.exit_code,
             "timed_out": result.timed_out, "executed": result.executed,
             "reason": result.reason, "duration_s": result.duration_s,
+            "language": result.language,
         }, f)
 
 
-def execute(files: dict, cmd: str, cfg: RunnerConfig = RunnerConfig()) -> RunResult:
-    """Run `cmd` (must be `python <file-in-files>`) against a snapshot of
-    `files` materialized into a throwaway temp directory. Falls back to a
-    RunResult(executed=False, source="refused"/"off", ...) whenever the
-    command or source doesn't pass the safety gates."""
+# ---------------------------------------------------------------------------
+# Execution
+# ---------------------------------------------------------------------------
+
+def _exe_name(artifact: str) -> str:
+    stem = artifact or "program"
+    if os.name == "nt" and not stem.lower().endswith(".exe"):
+        return stem + ".exe"
+    return stem
+
+
+def _substitute(argv, mapping: dict, program: str, resolved: str) -> list[str]:
+    """Fill the templates, and pin argv[0] to the program we actually resolved —
+    otherwise a `prefer`red path is found during probing and then thrown away in
+    favour of whatever PATH hands the subprocess."""
+    out = []
+    for i, token in enumerate(argv):
+        if i == 0 and token in ("{python}", program):
+            out.append(resolved)
+            continue
+        for placeholder, value in mapping.items():
+            token = token.replace(placeholder, value)
+        out.append(token)
+    return out
+
+
+def _build_env(work: Path, toolchain: languages.Toolchain) -> dict:
+    """A deliberately small environment. Everything a toolchain wants to cache
+    or write is pointed inside `work`, so a render can't leave anything behind
+    in the real home directory."""
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "PATHEXT": os.environ.get("PATHEXT", ""),
+        "TEMP": str(work), "TMP": str(work), "TMPDIR": str(work),
+        "HOME": str(work), "USERPROFILE": str(work),
+        "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8",
+    }
+    # Windows toolchains (MinGW gcc, the JDK launcher) need a few more of these
+    # to find their own runtime at all.
+    for passthrough in ("WINDIR", "COMSPEC", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE"):
+        value = os.environ.get(passthrough)
+        if value:
+            env[passthrough] = value
+    for key, value in toolchain.env:
+        env[key] = value.replace("{work}", str(work)).replace("{toolcache}", str(TOOLCHAIN_CACHE_DIR))
+    return env
+
+
+def _spawn(argv: list[str], work: Path, env: dict, timeout: float):
+    """Run `argv` to completion. Returns (stdout, stderr, exit_code, timed_out)."""
+    try:
+        proc = subprocess.run(
+            argv, cwd=work, env=env, capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+        )
+        return proc.stdout, proc.stderr, proc.returncode, False
+    except subprocess.TimeoutExpired as exc:
+        stdout = exc.stdout or ""
+        stderr = (exc.stderr or "")
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", "replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
+        return stdout, stderr + f"\n[timed out after {timeout}s]", -1, True
+    except OSError as exc:
+        return "", f"[could not start {argv[0]!r}: {exc}]", -1, False
+
+
+def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG) -> RunResult:
+    """Run `cmd` against a snapshot of `files` materialized into a throwaway
+    temp directory.
+
+    `cmd` must resolve through `languages.resolve_command` — a launcher on the
+    allowlist plus one file that is actually in `files`. Returns
+    RunResult(executed=False) with `source` explaining why whenever the command
+    is refused, the toolchain isn't installed, or execution is off; every caller
+    then falls back to the script's written `output`.
+    """
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
 
-    ok, reason = gate_command(cmd, files)
-    if not ok:
+    plan, reason = languages.resolve_command(cmd, files)
+    if plan is None:
         return RunResult(source="refused", reason=reason)
 
     ok, reason = gate_source(files, allow_unsafe=cfg.allow_unsafe)
     if not ok:
-        return RunResult(source="refused", reason=reason)
+        return RunResult(source="refused", reason=reason, language=plan.language.name)
 
-    key = _hash_key(files, cmd)
+    toolchain, version = toolchain_for(plan)
+    if toolchain is None:
+        wanted = plan.toolchain.program
+        return RunResult(
+            source="unavailable", language=plan.language.name,
+            reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r})",
+        )
+
+    key = _hash_key(files, cmd, plan.language.name, plan.phase, version)
     if cfg.use_cache:
         cached = _load_cache(cfg, key)
         if cached is not None:
             return cached
 
-    target = parse_python_cmd(cmd)
-    assert target is not None  # already validated by gate_command above
     work = Path(tempfile.mkdtemp(prefix="ctvg_run_"))
     try:
+        work_resolved = work.resolve()
         for name, content in files.items():
             dest = (work / name).resolve()
-            if work.resolve() not in dest.parents and dest != work.resolve():
+            if work_resolved not in dest.parents and dest != work_resolved:
                 continue  # refuse to write outside the sandbox dir
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
-            "PATHEXT": os.environ.get("PATHEXT", ""),
-            "TEMP": str(work), "TMP": str(work),
-            "PYTHONIOENCODING": "utf-8",
-            "PYTHONDONTWRITEBYTECODE": "1",
-            "PYTHONHASHSEED": "0",
-            "PYTHONUTF8": "1",
+        exe = work / _exe_name(plan.artifact)
+        mapping = {
+            "{python}": sys.executable,
+            "{file}": plan.target,
+            "{stem}": os.path.splitext(os.path.basename(plan.target))[0],
+            "{exe}": str(exe),
+            "{work}": str(work),
+            "{toolcache}": str(TOOLCHAIN_CACHE_DIR),
         }
+        env = _build_env(work, toolchain)
+        resolved = _resolve_program(toolchain) or toolchain.program
+        TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
         t0 = time.monotonic()
+        stdout = stderr = ""
+        exit_code = 0
         timed_out = False
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-E", "-s", "-B", str(work / target)],
-                cwd=work, env=env, capture_output=True, text=True,
-                encoding="utf-8", errors="replace", timeout=cfg.timeout_s,
-                stdin=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
-            )
-            stdout, stderr, exit_code = proc.stdout, proc.stderr, proc.returncode
-        except subprocess.TimeoutExpired as exc:
-            timed_out = True
-            stdout = str(exc.stdout or "")
-            stderr = str(exc.stderr or "") + f"\n[timed out after {cfg.timeout_s}s]"
-            exit_code = -1
-        duration = time.monotonic() - t0
 
-        stdout = _scrub_paths(str(stdout), work)
-        stderr = _scrub_paths(str(stderr), work)
+        # ---- compile pass, when the language has one ----
+        if toolchain.compile:
+            argv = _substitute(toolchain.compile, mapping, toolchain.program, resolved)
+            c_out, c_err, c_code, c_timed = _spawn(argv, work, env, cfg.compile_timeout_s)
+            if plan.phase == languages.PHASE_COMPILE or c_code != 0 or c_timed:
+                # A compile step shows the compiler's own diagnostics; a failed
+                # compile in any phase shows them too — that's the real output.
+                result = _finish(
+                    c_out, c_err, c_code, c_timed, work,
+                    plan.language.name, time.monotonic() - t0,
+                )
+                if cfg.use_cache and not c_timed:
+                    _save_cache(cfg, key, result)
+                return result
 
-        result = RunResult(
-            stdout=stdout, stderr=stderr, exit_code=exit_code, timed_out=timed_out,
-            executed=True, source="executed", duration_s=duration,
+        # ---- run pass ----
+        # A launcher that compiles on the way in (`go run`, `java` in source
+        # mode) needs a build budget, not the budget for interpreted code.
+        budget = toolchain.build_timeout_s or cfg.timeout_s
+        argv = _substitute(toolchain.run, mapping, toolchain.program, resolved)
+        stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget)
+        result = _finish(
+            stdout, stderr, exit_code, timed_out, work,
+            plan.language.name, time.monotonic() - t0,
         )
-        if cfg.use_cache:
+        if cfg.use_cache and not timed_out:
             _save_cache(cfg, key, result)
         return result
     finally:
-        import shutil as _shutil
-        _shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def _finish(stdout, stderr, exit_code, timed_out, work, language, duration) -> RunResult:
+    return RunResult(
+        stdout=_scrub_paths(str(stdout), work),
+        stderr=_scrub_paths(str(stderr), work),
+        exit_code=exit_code, timed_out=timed_out,
+        executed=True, source="executed", duration_s=duration,
+        language=language,
+    )
+
+
+# Any source extension we might launch, for scrubbing absolute paths out of
+# compiler and runtime diagnostics.
+_SOURCE_EXTS = "|".join(
+    sorted({ext.lstrip(".") for lang in languages.LANGUAGES for ext in lang.exts}, key=len, reverse=True)
+)
+_PY_FRAME = re.compile(r'File "[^"]*[\\/]([^\\/"]+\.py)"')
+_ANY_PATH = re.compile(rf'(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
 
 
 def _scrub_paths(text: str, work: Path) -> str:
+    """Strip the throwaway directory out of diagnostics so the terminal shows
+    `main.go:7` the way a viewer's own would, not a temp path nobody can read."""
     if not text:
         return text
     work_str = str(work)
     text = text.replace(work_str + os.sep, "").replace(work_str, "")
-    # Also strip any other temp-dir prefix that might leak (e.g. resolved symlinks)
-    text = re.sub(r'File "[^"]*[\\/]([^\\/"]+\.py)"', r'File "\1"', text)
-    return text
+    if os.sep != "/":
+        text = text.replace(work_str.replace(os.sep, "/") + "/", "")
+    # Python tracebacks first (their quoting is specific), then any other
+    # absolute path that still leaks a source file — resolved symlinks on macOS,
+    # gcc's own `/tmp/...` echo.
+    text = _PY_FRAME.sub(r'File "\1"', text)
+    return _ANY_PATH.sub(r"\1", text)
 
 
 def condense_traceback(stderr: str, *, max_frames: int = 1) -> str:
@@ -294,6 +491,3 @@ def wrap_lines(text: str, width: int, *, max_lines: int | None = None) -> list[s
         omitted = len(out) - len(head) - 1
         out = [*head, f"… {omitted} more line(s) …", out[-1]]
     return out
-
-
-import re  # placed after use sites above for readability; safe at module load

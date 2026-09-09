@@ -7,12 +7,10 @@ mathtext is the math backend everywhere since there is no LaTeX install.
 
 import os
 import re
+import sys
 from functools import lru_cache
 
 from PIL import Image, ImageFont
-
-
-import sys
 
 _ratio = os.environ.get("SYNC_VIDEO_RATIO", os.environ.get("CANVAS_RATIO", "")).strip().lower()
 if not _ratio:
@@ -298,8 +296,9 @@ def render_latex_to_image(latex_str, fontsize=56, color=(217, 224, 238), dpi=160
     try:
         import matplotlib
         matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
         from io import BytesIO
+
+        import matplotlib.pyplot as plt
     except ImportError:
         return None
 
