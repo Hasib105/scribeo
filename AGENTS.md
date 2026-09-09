@@ -36,8 +36,8 @@ pointers only — never copy rules into them, or they drift:
 | Agent | Reads | Wrapper |
 | --- | --- | --- |
 | Claude Code | `CLAUDE.md` + `.claude/skills/` | native |
-| Codex | `AGENTS.md` | this file |
-| opencode | `AGENTS.md` + `.claude/skills/*/SKILL.md`, both natively; `CLAUDE.md` only via config | [.opencode/opencode.jsonc](.opencode/opencode.jsonc) |
+| Codex | `AGENTS.md` + `.agents/skills/*/SKILL.md`; **never** `.claude/skills/` | this file + [.codex/config.toml](.codex/config.toml) |
+| opencode | `AGENTS.md` + `.claude/skills/` *and* `.agents/skills/`, all natively; `CLAUDE.md` only via config | [.opencode/opencode.jsonc](.opencode/opencode.jsonc) |
 | Antigravity | `AGENTS.md` | this file (plus [.antigravity/rules/inherit-agents.md](.antigravity/rules/inherit-agents.md)) |
 | Cursor | `.cursor/rules/*.mdc` | [.cursor/rules/inherit-agents.mdc](.cursor/rules/inherit-agents.mdc) |
 
@@ -50,6 +50,17 @@ force every skill into every context.
 
 Every `SKILL.md` therefore needs YAML frontmatter with `name` (matching its folder)
 and `description` — opencode skips a skill that lacks it.
+
+Codex scans `.agents/skills/` walking up from the cwd to the repo root and does
+not know about `.claude/skills/` at all, so `.agents/skills/<name>/SKILL.md` holds
+a **pointer** to the canonical file — frontmatter (which Codex requires) plus a
+link, never a copy. opencode reads that folder too, so one set of pointers serves
+both. A new skill needs a new pointer beside it.
+
+[.codex/config.toml](.codex/config.toml) adds `project_doc_fallback_filenames`
+so `CLAUDE.md` is picked up alongside `AGENTS.md`, and raises
+`project_doc_max_bytes` past the 32 KiB default. Codex loads a project `.codex/`
+layer only once you have trusted the repo.
 
 Adding another agent means adding one more pointer file that says "follow
 AGENTS.md" — not another copy of the spec.
