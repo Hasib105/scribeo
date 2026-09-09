@@ -1,3 +1,8 @@
+---
+name: shorts
+description: Author 9:16 Python Shorts scripts for code-tutorial-video-gen using a real-world problem -> solution -> concept structure, British English narration, Kokoro EM_Punk voice, and code shown only inside the IDE editor.
+---
+
 # Python Shorts Skill
 
 Create Python Shorts using a **real-world problem → solution → concept** approach.

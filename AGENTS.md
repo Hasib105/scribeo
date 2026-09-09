@@ -37,9 +37,19 @@ pointers only — never copy rules into them, or they drift:
 | --- | --- | --- |
 | Claude Code | `CLAUDE.md` + `.claude/skills/` | native |
 | Codex | `AGENTS.md` | this file |
-| opencode | `AGENTS.md`, plus `instructions` in `opencode.json` | [opencode.json](opencode.json) |
+| opencode | `AGENTS.md` + `.claude/skills/*/SKILL.md`, both natively; `CLAUDE.md` only via config | [opencode.json](opencode.json) |
 | Antigravity | `AGENTS.md` | this file (plus [.antigravity/rules/inherit-agents.md](.antigravity/rules/inherit-agents.md)) |
 | Cursor | `.cursor/rules/*.mdc` | [.cursor/rules/inherit-agents.mdc](.cursor/rules/inherit-agents.mdc) |
+
+opencode discovers `AGENTS.md` and the skills in `.claude/skills/` on its own, so
+[opencode.json](opencode.json) exists for one reason: opencode takes the **first**
+instruction file it finds and stops, so a local `AGENTS.md` shadows `CLAUDE.md`
+entirely. The `instructions` key merges `CLAUDE.md` back in. Skills are *not* listed
+there on purpose — they load on demand, and globbing them into `instructions` would
+force every skill into every context.
+
+Every `SKILL.md` therefore needs YAML frontmatter with `name` (matching its folder)
+and `description` — opencode skips a skill that lacks it.
 
 Adding another agent means adding one more pointer file that says "follow
 AGENTS.md" — not another copy of the spec.

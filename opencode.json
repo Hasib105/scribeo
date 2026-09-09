@@ -1,9 +1,4 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "instructions": [
-    "AGENTS.md",
-    "CLAUDE.md",
-    ".claude/skills/*/SKILL.md",
-    ".claude/skills/*/references/*.md"
-  ]
+  "instructions": ["CLAUDE.md"]
 }
