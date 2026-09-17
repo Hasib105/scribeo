@@ -426,6 +426,7 @@ QUALITY:
   bullets while showing a problem story.
 - Do not create many unrelated cells in one growing file. Use fresh files for
   independent subtopics so terminal output stays clean.
+- Keep cell and command output <= 15 lines so it fits the screen without truncation. If an output genuinely needs more lines, set "max_out_lines" on the step.
 - Do not emit an "ide" field. The renderer defaults to the VS Code layout;
   notebook cells are Python-only and opt-in.
 - Keep "add" to 2-5 lines (6 maximum) and give each one enough "say" to cover

@@ -1337,7 +1337,7 @@ def _draw_run_button(draw, x1, y0, h, font, green, pressed):
 TERM_COLS = 93
 TERM_ROWS_DEFAULT = 8
 CELL_GAP = 18          # vertical space between stacked notebook cells
-MAX_OUT_LINES = 10     # cap Out[] height so one noisy cell can't eat the frame
+MAX_OUT_LINES = int(os.environ.get("SYNC_VIDEO_MAX_OUT_LINES") or 15)  # cap Out[] height so one noisy cell can't eat the frame
 MAX_CODE_LINES = 22    # tall cells scroll internally rather than blowing the layout
 
 
@@ -1355,7 +1355,7 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
             drop_whitespace=False, break_long_words=True, break_on_hyphens=False,
         ) or [""]
         out.extend((w, is_cmd) for w in wrapped)
-    if len(out) > max_rows:
+    if max_rows is not None and max_rows > 0 and len(out) > max_rows:
         # Tail only, marker on top — the way a real scrollback reads. Keeping
         # the first line instead pinned the oldest `$ cmd` above the newest
         # output, so in a multi-file lesson one file's command captioned
@@ -1432,8 +1432,11 @@ def _cell_heights(cells, code_font, term_font, wrap_w, line_h, term_line_h):
         h_out = 0
         if cell.get("output") is not None:
             raw = (cell.get("output") or "").splitlines() or [""]
+            max_rows = cell.get("max_out_lines")
+            if max_rows is None:
+                max_rows = MAX_OUT_LINES
             wrapped = wrap_terminal_lines(
-                raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+                raw, width=_terminal_wrap_cols(term_font), max_rows=max_rows,
             )
             n_out = max(1, len(wrapped))
             h_out = 10 + CELL_PAD_Y * 2 + n_out * term_line_h
@@ -1606,8 +1609,11 @@ def _paint_cell(draw, cell, cell_top, is_active, *, code_font, line_h,
     out_text = cell.get("output")
     if out_text is not None:
         raw = (out_text or "").splitlines() or [""]
+        max_rows = cell.get("max_out_lines")
+        if max_rows is None:
+            max_rows = MAX_OUT_LINES
         wrapped = wrap_terminal_lines(
-            raw, width=_terminal_wrap_cols(term_font), max_rows=MAX_OUT_LINES,
+            raw, width=_terminal_wrap_cols(term_font), max_rows=max_rows,
         )
         n_out = max(1, len(wrapped))
         h_out = CELL_PAD_Y * 2 + n_out * term_line_h
@@ -1644,7 +1650,8 @@ def _cell_sprite(sprite_key):
     _paint_cell(
         ImageDraw.Draw(strip),
         {"code": spec["code"], "cursor": spec["cursor"],
-         "output": spec["output"], "n": spec["n"]},
+         "output": spec["output"], "n": spec["n"],
+         "max_out_lines": spec.get("max_out_lines")},
         0, False,
         filename=spec.get("filename", ""),
         code_font=code_font,
@@ -1743,6 +1750,7 @@ def render_ide_image(title, files, active_file, terminal_lines=None, cursor="",
                     "cursor": cell.get("cursor") or "",
                     "output": cell.get("output"),
                     "n": cell.get("n"),
+                    "max_out_lines": cell.get("max_out_lines"),
                     "h_block": h_block,
                     "code_font_size": code_font_size,
                     # In the key because it picks the lexer: the same source
@@ -2682,19 +2690,22 @@ def _notebook_cell_add(add_code, active_cell_code):
     return add_code
 
 
-def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_n=None, output=None):
+def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_n=None, output=None, max_out_lines=None):
     """Build the cells list shown on screen for a given notebook moment."""
     cells = [dict(c) for c in completed_cells]
     # Show an open input cell when typing, or when run has an output, or empty book.
     show_active = bool(active_code) or bool(cursor) or output is not None or not cells
     if show_active:
-        cells.append({
+        active_cell = {
             "code": active_code or "",
             "output": output,
             "n": exec_n,
             "active": True,
             "cursor": cursor or "",
-        })
+        }
+        if max_out_lines is not None:
+            active_cell["max_out_lines"] = max_out_lines
+        cells.append(active_cell)
     return cells
 
 
@@ -2784,7 +2795,8 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
-                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE):
+                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE,
+                  max_out_lines=None):
     """Run the active cell: Out[n] appears immediately (no running… delay)."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
@@ -2793,7 +2805,7 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
     cell_out = output if output is not None else ""
     # Instant result — cell already has its Out[] for the whole clip.
     cells = _notebook_view(
-        completed_snap, active, exec_n=exec_n, output=cell_out,
+        completed_snap, active, exec_n=exec_n, output=cell_out, max_out_lines=max_out_lines,
     )
 
     # vscode mode has no cells — the terminal panel shows this run's own
@@ -2803,7 +2815,8 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
         if cmd:
             term_after.append(f"$ {cmd}")
         term_after.extend((cell_out or "").splitlines())
-        term_after = term_after[-TERM_ROWS_DEFAULT:]
+        max_term = max_out_lines if (max_out_lines is not None and max_out_lines > 0) else TERM_ROWS_DEFAULT
+        term_after = term_after[-max_term:]
 
     # Brief Run-button flash only (≤0.15s), output is already visible.
     flash_end = min(0.12, duration * 0.15)
@@ -2995,11 +3008,15 @@ def main():
             cell_output, full_output = _resolve_run_output(
                 prev_full_output, real_output or "", output or "",
             )
+            step_max_lines = step.get("max_out_lines")
+            if step_max_lines is None:
+                step_max_lines = data.get("max_out_lines")
             completed_cells.append({
                 "code": active_cell_code,
                 "output": cell_output,
                 "n": next_exec,
                 "active": False,
+                "max_out_lines": step_max_lines,
             })
             active_cell_code = ""
             next_exec += 1
@@ -3101,6 +3118,9 @@ def main():
                     )
                     if not active_cell_code.strip():
                         active_cell_code = files_state.get(target, "")
+                    step_max_lines = step.get("max_out_lines")
+                    if step_max_lines is None:
+                        step_max_lines = data.get("max_out_lines")
                     clip = make_run_clip(
                         title, files_state, target, terminal_lines, cmd, cell_output, audio,
                         focus=focus,
@@ -3108,6 +3128,7 @@ def main():
                         active_code=active_cell_code,
                         exec_n=exec_n,
                         ide=ide,
+                        max_out_lines=step_max_lines,
                     )
                 else:  # type
                     if target not in files_state:

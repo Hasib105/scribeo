@@ -64,6 +64,12 @@ environment up. Never `pip install` into `.venv` directly.
 done. Fix every ERROR; for each WARNING either fix it or be able to say why
 it's fine.
 
+- **Output lines cap**: Always keep command / cell output <= 15 lines so
+  learners see full results without truncation. Slices (`.head()`), concise
+  prints, or split sequential cells keep videos legible. If an example
+  genuinely requires more or full output, set `"max_out_lines"` (e.g. `20`, or
+  `0` for unlimited) on that `run` step or at the root of the script JSON.
+
 ## Engine changes must stay green
 
 `ruff check .`, `pyright` and `pytest -m "not network"` all pass on `main`, and
