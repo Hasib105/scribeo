@@ -10,6 +10,7 @@ you there. In short, from CLAUDE.md:
 - **Commands** — everything runs through `uv run …`; never `pip install` into
   `.venv`.
 - **Validation gate** — `validate_script.py` must pass with 0 errors.
+- **Output lines cap** — Keep cell / terminal output <= 15 lines whenever possible so full results remain visible without truncation. Use `"max_out_lines"` on the step or script root if longer output is genuinely required.
 - **Engine changes stay green** — `ruff check .`, `pyright`, and
   `pytest -m "not network"` all pass on `main`; `tests/test_frame_golden.py`
   is a one-pixel gate, re-baseline only when pixels were meant to change.

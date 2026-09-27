@@ -140,6 +140,7 @@ class Step(BaseModel):
     slide: Slide | None = None
     listing: Listing | None = None
     duration: float | None = None
+    max_out_lines: int | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -157,6 +158,7 @@ class Script(BaseModel):
     intent: str = ""
     domain: str = ""
     steps: list[Step] = Field(default_factory=list)
+    max_out_lines: int | None = None
 
     model_config = ConfigDict(extra="ignore")
 

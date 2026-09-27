@@ -355,6 +355,9 @@ how to get a full-screen chart or schematic. Fetched glyphs are cached under
 
 - **Line length**: Keep code lines <= 72 characters. Longer lines wrap and desynchronize the editor gutter (`W-CODE-WIDTH`).
 - **Slide bullets**: Keep each bullet <= 70 characters to fit on screen without clipping (`W-SAY-LENGTH`).
+- **Output lines & height cap**: The engine displays up to **15 lines** of output per cell by default (longer outputs truncate with `… N more line(s) …`).
+  - **Always author code outputs to stay within 15 lines** whenever possible. Keep prints concise, slice DataFrames / arrays (e.g. `.head()`, slicing), or split multi-output demonstrations into separate sequential code + run cells so learners always see complete output.
+  - **Dynamic override (`max_out_lines`)**: If an example genuinely requires displaying more lines (or full output without truncation), set `"max_out_lines"` on the `run` step (e.g. `"max_out_lines": 25`, or `"max_out_lines": 0` for unlimited). You can also set `"max_out_lines"` globally at the root of the script JSON.
 
 ---
 

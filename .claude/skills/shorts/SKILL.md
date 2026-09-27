@@ -61,7 +61,7 @@ REAL-WORLD PROBLEM
   structure to show off, and do not set `"ide"`.
 - The editor takes 60% of the pane area and the terminal 40%, so a `run`
   step's output is a first-class shot. Keep `output` short enough to read
-  on a phone.
+  on a phone (stay within 15 lines, ideally 1–6 lines; use `"max_out_lines"` if dynamic override is needed).
 - Code must be readable on a mobile screen
 - Keep code examples short
 - Use visual emphasis only when it helps explain the concept
