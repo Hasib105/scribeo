@@ -209,6 +209,29 @@ A workspace can run one dev server in the background:
 - `stop` shows `^C` and the server's own shutdown log. A server still running
   at the end of the script is stopped automatically.
 
+#### Frontends — browser steps
+
+With a server running, a `browser` step opens a page, does what it says and
+shows the result in a browser window — a real 2x screenshot after each action,
+with a cursor that travels to what is clicked and typing that appears as it
+happens:
+
+```json
+{"action": "serve", "cmd": "vite --port 5173", "say": "..."},
+{"action": "browser", "url": "/", "do": [{"click": "#add"}, {"click": "#add"}], "say": "..."},
+{"action": "browser", "url": "/", "do": [{"type": ["#name", "Ana"]}], "say": "..."}
+```
+
+Actions: `{"click": sel}`, `{"type": [sel, text]}`, `{"press": key}`,
+`{"wait": sel}` (e.g. `"text=Count: 2"`). Give clickable elements an `id`.
+Each `browser` step loads the page fresh. `"animate": true` captures a few
+extra frames after clicks so CSS transitions show. The step's `output` is the
+page's visible text — `--fill-outputs` writes it, the validator compares it.
+
+Needs `uv sync --extra browser` and an installed Chrome, Chromium or Edge (no
+browser download; `SYNC_VIDEO_BROWSER=/path/to/chrome` to pick one). Without
+them the validator warns and the video holds the editor instead.
+
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash

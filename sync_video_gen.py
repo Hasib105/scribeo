@@ -22,6 +22,7 @@ from pygments.lexers import get_lexer_by_name, guess_lexer_for_filename
 from pygments.token import Token
 from pygments.util import ClassNotFound
 
+import browser_view
 import code_runner
 import languages
 import paths
@@ -1088,7 +1089,7 @@ def coerce_view_fields(step):
     return step
 
 
-HANDLED_ACTIONS = {"type", "open", "create", "switch_scene"} | sm.TERMINAL_ACTIONS | VIEW_ACTIONS
+HANDLED_ACTIONS = {"type", "open", "create", "switch_scene", "browser"} | sm.TERMINAL_ACTIONS | VIEW_ACTIONS
 
 
 def _is_python_only(files) -> bool:
@@ -1350,6 +1351,35 @@ MAX_CODE_LINES = 22    # tall cells scroll internally rather than blowing the la
 STATUS_COLORS = False
 _FAIL_LINE = re.compile(r"\b(?:FAILED|FAIL|ERROR|failed|errors?)\b|^E\s|✖|\bnot ok\b|^Traceback|\w+Error:")
 _PASS_LINE = re.compile(r"\b(?:PASSED|passed|OK)\b|^ok\b|✔")
+
+
+#: Tool output loves symbols the monospace font doesn't have (Vite's ➜, node
+#: --test's ✔ and ℹ); each would draw as an empty box. These are the closest
+#: characters the font does have, tried in order.
+_GLYPH_FALLBACKS = {
+    "➜": "→>", "❯": "›>", "✔": "√", "✓": "√", "✖": "×x", "✗": "×x",
+    "ℹ": "i", "━": "─-", "↻": "↺", "⚠": "!",
+}
+
+
+@lru_cache(maxsize=4096)
+def _has_glyph(font, ch: str) -> bool:
+    def sig(c):
+        mask = font.getmask(c)
+        return mask.size, bytes(mask)
+    return sig(ch) != sig("\U0010fffd")
+
+
+def _drawable(text: str, font) -> str:
+    """`text` with characters the font can't draw swapped for close ones."""
+    if text.isascii():
+        return text
+    out = []
+    for ch in text:
+        if ch in _GLYPH_FALLBACKS and not _has_glyph(font, ch):
+            ch = next((c for c in _GLYPH_FALLBACKS[ch] if _has_glyph(font, c)), ch)
+        out.append(ch)
+    return "".join(out)
 
 
 def _status_color(text: str):
@@ -1928,7 +1958,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     ty = term_top
     for text, is_cmd in wrapped:
         fill = green if is_cmd else ((STATUS_COLORS and _status_color(text)) or text_color)
-        draw.text((sidebar_w + VS_PAD, ty), text, fill=fill, font=term_font)
+        draw.text((sidebar_w + VS_PAD, ty), _drawable(text, term_font), fill=fill, font=term_font)
         ty += term_line_h
 
     return img
@@ -2048,6 +2078,13 @@ def _load_manim_clip_exact(out_mp4, dur):
             pad = VideoClip(lambda t, _f=last: _f, duration=dur - (v.duration or 0)).with_fps(FPS)
             v = concatenate_videoclips([v, pad])
     return v.with_fps(FPS)
+
+
+def make_browser_clip(shots, url, audio_clip):
+    """A `browser` step: its screenshots in a browser window, with the cursor
+    and typing drawn over them (browser_view.py)."""
+    duration = snap_duration(audio_clip.duration or 0.5)
+    return VideoClip(browser_view.build(shots, url, duration), duration=duration).with_fps(FPS)
 
 
 def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"):
@@ -3009,6 +3046,9 @@ def main():
             cell_add = _notebook_cell_add(add_code, active_cell_code)
             files[active_file] = files.get(active_file, "") + add_code
             active_cell_code += cell_add
+        elif action == "browser":
+            if EXECUTE_RUN_STEPS:
+                code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
         elif action in sm.TERMINAL_ACTIONS:
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:
@@ -3062,7 +3102,24 @@ def main():
         try:
             focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
             
-            if action in VIEW_ACTIONS:
+            browser_clip = None
+            if action == "browser" and EXECUTE_RUN_STEPS:
+                result = code_runner.run_step(step, files_state, code_runner.RunnerConfig(), workspace=clip_ws)
+                if result.shots:
+                    url = sm.request_url(step, sm.serve_port(serve_cmd)).split("://", 1)[-1]
+                    browser_clip = make_browser_clip(list(result.shots), url, audio)
+                else:
+                    print(f"  [browser] no screenshots ({result.source}: {result.reason or result.stderr.strip()})"
+                          " — holding the editor instead", file=sys.stderr)
+
+            if browser_clip is not None:
+                clip = browser_clip
+            elif action == "browser":
+                clip = make_hold_clip(
+                    title, files_state, active_file, terminal_lines, audio,
+                    completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
+                )
+            elif action in VIEW_ACTIONS:
                 reveal = step.get("reveal", "progressive")
                 if action == "diagram":
                     diagram = step.get("diagram") or {}

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 from paths import WORKSPACE_CACHE_DIR
 
 if TYPE_CHECKING:
+    from browser import Browser
     from server import Server
     from stacks import StackEnv
 
@@ -78,6 +79,8 @@ class Workspace:
         self._pending: Path | None = None
         #: the dev server a `serve` step started, until `stop` or close()
         self.server: Server | None = None
+        #: the headless browser, started by the first `browser` step
+        self.browser: Browser | None = None
         # Removes the directory even if the caller never reaches close().
         self._cleanup = weakref.finalize(self, shutil.rmtree, self.root, True)
         self._ensure_links()
@@ -91,6 +94,9 @@ class Workspace:
         self.close()
 
     def close(self) -> None:
+        if self.browser is not None:
+            self.browser.close()
+            self.browser = None
         if self.server is not None:
             self.server.stop(grace=1.0)
             self.server = None

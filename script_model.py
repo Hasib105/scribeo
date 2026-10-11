@@ -25,12 +25,14 @@ from pydantic import BaseModel, ConfigDict, Field
 #: executes and exits; `serve` starts a background dev server, `request` sends
 #: it an HTTP request (shown as the equivalent curl), `stop` interrupts it.
 TERMINAL_ACTIONS = frozenset({"run", "serve", "request", "stop"})
-SERVER_ACTIONS = frozenset({"serve", "request", "stop"})
+#: Steps that need a running server. `browser` opens a page on it and is drawn
+#: as a browser window, not in the terminal.
+SERVER_ACTIONS = frozenset({"serve", "request", "stop", "browser"})
 CODE_ACTIONS = frozenset({"type", "open", "create"}) | TERMINAL_ACTIONS
 # "listing" and "slide" are recognized by schema even before their renderers
 # land (Phase 5) — validate_script warns rather than errors on those until then.
 VIEW_ACTIONS = frozenset({"diagram", "math", "whiteboard", "listing", "slide"})
-KNOWN_ACTIONS = CODE_ACTIONS | VIEW_ACTIONS | {"switch_scene"}
+KNOWN_ACTIONS = CODE_ACTIONS | VIEW_ACTIONS | {"switch_scene", "browser"}
 
 # Actions the CURRENT renderer (sync_video_gen.py) actually has a clip factory
 # for. Anything in KNOWN_ACTIONS but not here is schema-valid but would still
@@ -160,6 +162,12 @@ class Step(BaseModel):
     #: `serve`: regex for the server's "I'm up" line (default: the stack's,
     #: else the first local URL the server prints)
     ready: str = ""
+    # -- browser --------------------------------------------------------------
+    #: actions on the page: {"click": sel}, {"type": [sel, text]},
+    #: {"press": key}, {"wait": sel}; a screenshot follows each
+    do: list[dict] | None = None
+    #: capture a few frames after each click/press so CSS motion shows
+    animate: bool = False
 
     model_config = ConfigDict(extra="forbid")
 
@@ -237,6 +245,8 @@ def terminal_command(step: dict, port: str = "") -> str:
         return " ".join(parts)
     if action == "stop":
         return "^C"
+    if action == "browser":
+        return f"open {request_url(step, port)}"
     return (step.get("cmd") or "").strip()
 
 
@@ -385,7 +395,7 @@ def simulate(data: dict) -> list[StepState]:
         terminal_before = list(terminal_lines)
         added_range = None
 
-        if action in VIEW_ACTIONS or action == "switch_scene":
+        if action in VIEW_ACTIONS or action in ("switch_scene", "browser"):
             pass
         elif action == "open":
             if target not in files:

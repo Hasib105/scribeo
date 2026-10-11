@@ -46,6 +46,8 @@ WORKSPACE_CACHE_DIR = CACHE_DIR / "workspaces"
 #: per-stack package environments (a uv venv, a node_modules), built once per
 #: stack + version + package list and shared by every script on that stack.
 ENVS_CACHE_DIR = CACHE_DIR / "envs"
+#: `browser` step screenshots, keyed by everything that could change them.
+BROWSER_CACHE_DIR = CACHE_DIR / "browser"
 #: stack definitions — one TOML file per language or framework (stacks.py).
 STACKS_DIR = ROOT / "stacks"
 

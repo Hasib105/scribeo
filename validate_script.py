@@ -29,6 +29,7 @@ import re
 import urllib.parse
 from dataclasses import asdict, dataclass, field
 
+import browser as browser_mod
 import catalog
 import code_runner
 import languages
@@ -620,7 +621,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 
         if action in sm.SERVER_ACTIONS:
             serving = _check_server_step(
-                data, step, i, action, serving, err,
+                data, step, i, action, serving, err, warn,
                 ws=ws, execute=execute, cfg=runner_cfg, gen=gen, st=st, rules=rules,
             )
 
@@ -760,8 +761,9 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
-def _check_server_step(data, step, i, action, serving, err, *, ws, execute, cfg, gen, st, rules) -> bool:
-    """Static and (with --execute) live checks for serve/request/stop.
+def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute, cfg, gen, st,
+                       rules) -> bool:
+    """Static and (with --execute) live checks for serve/request/stop/browser.
     Returns whether a server is running after this step."""
     if not sm.uses_workspace(data):
         err("E-SERVE-WORKSPACE", i, "action",
@@ -786,6 +788,11 @@ def _check_server_step(data, step, i, action, serving, err, *, ws, execute, cfg,
             err("E-REQUEST-URL", i, "url", f"requests only go to the lesson's own server, not {url!r}.",
                 'use a path like "/items/1".')
 
+    if action == "browser":
+        bad = browser_mod.validate_actions(step.get("do"))
+        if bad:
+            err("E-BROWSER-ACTION", i, "do", bad)
+
     now_serving = (serving or action == "serve") and action != "stop"
     if not (execute and ws is not None):
         return now_serving
@@ -793,6 +800,14 @@ def _check_server_step(data, step, i, action, serving, err, *, ws, execute, cfg,
     result = code_runner.run_step(step, gen.merge(st.files_after), cfg or code_runner.RunnerConfig(),
                                   workspace=ws)
     gen.note_run(result.files)
+    if action == "browser" and result.source == "unavailable":
+        warn("W-BROWSER-UNAVAILABLE", i, "action",
+             f"no screenshots on this machine: {result.reason}.",
+             "the video will hold the editor here instead of showing the page.")
+        return now_serving
+    if action == "browser" and result.exit_code != 0:
+        err("E-BROWSER-FAILED", i, "do", f"the page action failed: {result.reason}")
+        return ws.serving
     if result.source not in ("executed", "cached"):
         err("E-SERVE-FAILED", i, "action", f"'{action}' could not run: {result.reason}")
         return now_serving and ws.serving
@@ -848,7 +863,7 @@ def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None,
     gen = _Generated()
     try:
         for st in states:
-            if st.action not in sm.TERMINAL_ACTIONS:
+            if st.action not in sm.TERMINAL_ACTIONS and st.action != "browser":
                 continue
             step = steps[st.index]
             nstep = norm["steps"][st.index]

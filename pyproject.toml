@@ -50,6 +50,10 @@ tts-local = [
     "torch>=2.4",
 ]
 
+# Browser screenshots for frontend lessons (`browser` steps). Drives an
+# installed Chrome/Chromium/Edge; no browser download is needed.
+browser = ["playwright>=1.45"]
+
 # Optional: black is preferred for formatting typed code when present.
 fmt = ["black>=24.0"]
 

@@ -20,6 +20,8 @@
 | `E-NO-SERVER` | `request` or `stop` with no server running. | Add a `serve` step before it. |
 | `E-REQUEST-METHOD` | Unknown HTTP method. | GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS. |
 | `E-REQUEST-URL` | `request.url` points somewhere other than the lesson's own server. | Use a path like `"/items/1"`. |
+| `E-BROWSER-ACTION` | A `browser` step's `do` list is malformed. | Each item is one of `{"click": sel}`, `{"type": [sel, text]}`, `{"press": key}`, `{"wait": sel}`. |
+| `E-BROWSER-FAILED` | With `--execute`: a page action failed (selector not found, timeout). | Check the selector; give the element an `id`. |
 | `E-SERVE-FAILED` | With `--execute`: the server never printed its ready line, or a server step could not run. | Check the server's output in the hint; set `ready` on the step if it prints no local URL. |
 | `E-OUTPUT-UNGROUNDED` | `output` contains words or identifiers that were never printed or created in the code so far. | Ensure the code actually computes or prints what is written in `output`. |
 | `E-OUTPUT-EXCEEDS-PRINTS` | `output` contains more output lines than `print()` calls in non-looping code. | Ensure every printed line corresponds to actual code execution. |
@@ -39,6 +41,7 @@
 
 | Code | Cause | Fix |
 |---|---|---|
+| `W-BROWSER-UNAVAILABLE` | No Playwright extra or no Chromium-family browser on this machine. | `uv sync --extra browser` and install Chrome/Chromium/Edge, or set `SYNC_VIDEO_BROWSER`. |
 | `W-SAY-CODE-MISMATCH` | A step introduces a new class, function, or variable name, but the narration does not mention it. | Mention the declared identifier (or a natural variation) in the step's `say` string. |
 | `W-CODE-WIDTH` | Source code line exceeds 72 characters. | Wrap long lines so code fits cleanly in the editor window without gutter overflow. |
 | `W-SAY-LENGTH` | Slide bullet exceeds 70 characters, or narration is under 4 words or over 70 words. | Keep bullets concise (<= 70 chars) and maintain natural, balanced narration pacing. |

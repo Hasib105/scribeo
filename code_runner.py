@@ -44,10 +44,11 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+import browser as browser_mod
 import languages
 import normalize
 import script_model as sm
-from paths import RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
+from paths import BROWSER_CACHE_DIR, RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
 from server import Server
 from workspace import Workspace
 
@@ -55,7 +56,8 @@ from workspace import Workspace
 # v2: multi-language execution — the cache key now carries the language and the
 # resolved toolchain version instead of just this interpreter's.
 # v3: tool stderr merged into stdout; relative paths no longer scrubbed.
-RUNNER_VERSION = 3
+# v4: URLs are no longer scrubbed as paths.
+RUNNER_VERSION = 4
 # Shared, content-hashed run cache — see paths.py for the repo layout.
 CACHE_DIR = str(RUNS_CACHE_DIR)
 
@@ -85,6 +87,8 @@ class RunResult:
     language: str = ""
     #: text files the command created or changed (workspace runs only)
     files: dict = field(default_factory=dict)
+    #: a `browser` step's screenshots: ({"path", "action", "cursor"}, ...)
+    shots: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -557,6 +561,8 @@ def run_step(step: dict, files: dict, cfg: RunnerConfig = DEFAULT_CONFIG, *,
         return request(files, step, cfg, workspace)
     if action == "stop":
         return stop(files, workspace)
+    if action == "browser":
+        return browse(files, step, cfg, workspace)
     return execute(files, (step.get("cmd") or "").strip(), cfg, workspace=workspace)
 
 
@@ -605,15 +611,9 @@ def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) ->
     if ws is None or ws.server is None:
         return RunResult(source="refused", reason="no server is running — add a serve step first")
     srv = ws.server
-    if ws.sync(files) or not srv.alive:
-        # The lesson edited code (or the server died): restart it, the way a
-        # dev server's reloader would, before asking it anything.
-        srv.stop(grace=1.0)
-        srv.start()
-        if not srv.wait_ready(cfg.serve_timeout_s):
-            return RunResult(stdout="", stderr=srv.take_output(), exit_code=7, executed=True,
-                             source="executed", reason="server failed to restart")
-    srv.take_output(settle=0.0)  # the restart's own log is not this step's output
+    failed = _refresh_server(files, cfg, ws)
+    if failed is not None:
+        return failed
 
     path = urllib.parse.urlsplit(sm.request_url(step))
     target = srv.base_url.rstrip("/") + (path.path or "/") + (f"?{path.query}" if path.query else "")
@@ -646,6 +646,74 @@ def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) ->
     ws.advance({"request": [method, target, data.decode() if data else None]})
     return RunResult(stdout=out, exit_code=0, executed=True, source="executed",
                      duration_s=time.monotonic() - t0, files=ws.collect(files))
+
+
+def _refresh_server(files: dict, cfg: RunnerConfig, ws: Workspace) -> RunResult | None:
+    """Sync the lesson's files; if any changed (or the server died), restart
+    it the way a dev server's reloader would. A RunResult means it failed."""
+    srv = ws.server
+    assert srv is not None
+    if ws.sync(files) or not srv.alive:
+        srv.stop(grace=1.0)
+        srv.start()
+        if not srv.wait_ready(cfg.serve_timeout_s):
+            return RunResult(stdout="", stderr=srv.take_output(), exit_code=7, executed=True,
+                             source="executed", reason="server failed to restart")
+    srv.take_output(settle=0.0)  # the restart's own log is not this step's output
+    return None
+
+
+def browse(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) -> RunResult:
+    """Open the step's page on the running server, do its actions, screenshot
+    after each. The output is the page's visible text at the end — what the
+    validator compares — and the shots are what the video shows."""
+    if ws is None or ws.server is None:
+        return RunResult(source="refused", reason="no server is running — add a serve step first")
+    ok, why = browser_mod.available()
+    if not ok:
+        return RunResult(source="unavailable", reason=why)
+    bad = browser_mod.validate_actions(step.get("do"))
+    if bad:
+        return RunResult(source="refused", reason=bad)
+    failed = _refresh_server(files, cfg, ws)
+    if failed is not None:
+        return failed
+
+    actions = step.get("do") or []
+    path = urllib.parse.urlsplit(sm.request_url(step))
+    page = (path.path or "/") + (f"?{path.query}" if path.query else "")
+    # Everything that could change the picture: the run so far (ws.chain),
+    # the code, the page, the actions, the capture settings.
+    authored = {k: v for k, v in files.items() if v and ws.generated.get(k) != v}
+    key = "br-" + hashlib.sha1(json.dumps(
+        {"chain": ws.chain, "files": sorted(authored.items()), "page": page, "do": actions,
+         "animate": bool(step.get("animate")), "viewport": browser_mod.VIEWPORT,
+         "scale": browser_mod.SCALE, "v": RUNNER_VERSION},
+        sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+    out_dir = BROWSER_CACHE_DIR / key
+    meta = out_dir / "meta.json"
+    ws.advance({"browser": key})
+    if cfg.use_cache and meta.exists():
+        raw = json.loads(meta.read_text(encoding="utf-8"))
+        return RunResult(stdout=raw["text"], executed=False, source="cached",
+                         shots=tuple(raw["shots"]))
+
+    if ws.browser is None:
+        ws.browser = browser_mod.Browser()
+    t0 = time.monotonic()
+    try:
+        shots, text = ws.browser.shoot(ws.server.base_url.rstrip("/") + page, actions, out_dir,
+                                       animate=bool(step.get("animate")))
+    except browser_mod.BrowserError as exc:
+        return RunResult(stdout="", stderr=f"browser: {exc}\n", exit_code=1, executed=True,
+                         source="executed", reason=str(exc))
+    text = "\n".join(line.rstrip() for line in text.splitlines()).strip() + "\n"
+    shot_dicts = tuple({"path": sh.path, "action": sh.action,
+                        "cursor": list(sh.cursor) if sh.cursor else None} for sh in shots)
+    if cfg.use_cache:
+        meta.write_text(json.dumps({"text": text, "shots": shot_dicts}), encoding="utf-8")
+    return RunResult(stdout=text, exit_code=0, executed=True, source="executed",
+                     duration_s=time.monotonic() - t0, shots=shot_dicts)
 
 
 def stop(files: dict, ws: Workspace | None) -> RunResult:
@@ -686,8 +754,9 @@ _SOURCE_EXTS = "|".join(
 )
 _PY_FRAME = re.compile(r'File "[^"]*[\\/]([^\\/"]+\.py)"')
 # Anchored so it only takes a path that *starts* there: inside a relative
-# `shop/migrations/0001_initial.py` the `/migrations/...` tail is not absolute.
-_ANY_PATH = re.compile(rf'(?<![\w.~-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
+# `shop/migrations/0001_initial.py` the `/migrations/...` tail is not absolute,
+# and in `https://vite.dev/x.html` the `//vite.dev/...` part is a URL.
+_ANY_PATH = re.compile(rf'(?<![\w.~:/-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
 
 
 def _scrub_paths(text: str, work: Path) -> str:
