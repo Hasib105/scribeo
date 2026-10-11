@@ -635,8 +635,13 @@ def _artifact_name(target: str, flags) -> str:
     return os.path.splitext(os.path.basename(target))[0]
 
 
-def resolve_command(cmd: str, files) -> tuple[CommandPlan | None, str]:
+def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset(),
+                    bins_language: str = "") -> tuple[CommandPlan | None, str]:
     """Turn `cmd` into a CommandPlan, or return (None, reason).
+
+    `extra_bins` are executables a stack environment installed (`uvicorn`,
+    `django-admin`, `vitest`); in that stack's workspace each one is usable as
+    a passthrough tool. A registered launcher always wins over them.
 
     Recognized shapes::
 
@@ -657,6 +662,9 @@ def resolve_command(cmd: str, files) -> tuple[CommandPlan | None, str]:
         return None, "no command"
 
     match = _launcher_match(parts)
+    stack_lang = by_name(bins_language)
+    if match is None and parts[0] in extra_bins and stack_lang is not None:
+        return _resolve_tool(stack_lang, _stack_tool(parts[0]), parts[:1], parts[1:], files)
     if match is None:
         return _resolve_artifact(parts, files)
 
@@ -725,6 +733,14 @@ def _resolve_tool(lang: Language, tool: Toolchain, launcher: list[str], rest: li
         return None, f"{name!r} needs {tool.needs!r} among the script's files"
     target = next((t for t in rest if t in files), tool.needs)
     return CommandPlan(lang, tool, target, PHASE_BOTH, args=tuple(rest)), ""
+
+
+@lru_cache(maxsize=256)
+def _stack_tool(name: str) -> Toolchain:
+    """A passthrough tool for an executable found in a stack environment. No
+    probe: the file being in the environment is the proof it is installed."""
+    return Toolchain(launchers=((name,),), probe=(), run=(name, "{args}"),
+                     env=(("NO_COLOR", "1"),), passthrough=True, build_timeout_s=120.0)
 
 
 def is_tool_command(cmd: str) -> bool:
@@ -798,8 +814,10 @@ def _compiled_gate(lang_name: str) -> tuple[tuple[re.Pattern, str], ...]:
     return tuple((re.compile(p, flags), reason) for p, reason in _gate_patterns(lang))
 
 
-def check_source(name: str, source: str) -> str | None:
+def check_source(name: str, source: str, allow: frozenset[str] = frozenset()) -> str | None:
     """Pattern gate for one non-Python file. Returns a refusal reason, or None.
+    A reason listed in `allow` (a stack's exemption, e.g. "requiring a system
+    module" for an HTTP server lesson) is skipped.
 
     Python never reaches here — `code_runner` gates it on the AST, which is both
     stricter and free of the false positives a regex over source text invites.
@@ -808,6 +826,8 @@ def check_source(name: str, source: str) -> str | None:
     if lang is None or lang.gate != "pattern" or not lang.executable:
         return None
     for pattern, reason in _compiled_gate(lang.name):
+        if reason in allow:
+            continue
         if pattern.search(source or ""):
             return f"{reason} is not allowed in executed code"
     return None

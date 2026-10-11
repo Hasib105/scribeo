@@ -1,0 +1,8 @@
+extends = "python"
+description = "FastAPI with uvicorn, httpx and pytest"
+version = "0.115"
+packages = ["fastapi~={version}.0", "uvicorn", "httpx"]
+normalize = ['Started server process \[\d+\]', 'Finished server process \[\d+\]']
+ready = 'Uvicorn running on (http://\S+)'
+notes = """Serve with `uvicorn main:app --port 8000`. Test with fastapi.testclient.TestClient
+and `pytest -q` — no server needed for tests."""

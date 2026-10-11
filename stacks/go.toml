@@ -1,0 +1,3 @@
+language = "go"
+description = "Go modules and go test"
+notes = "Include a go.mod (`module demo` + `go 1.22`). Test with `go test ./...`."

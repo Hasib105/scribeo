@@ -27,6 +27,7 @@ import languages
 import paths
 import script_model as sm
 import speech
+import stacks
 from canvas import (
     ACCENT,
     ACTIVE_ROW,
@@ -47,7 +48,6 @@ from canvas import (
     parts_rebuild_formula,
 )
 from paths import MANIM_CACHE_DIR
-from workspace import Workspace
 
 # Parallelization settings
 NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
@@ -2972,7 +2972,7 @@ def main():
     clip_tasks = []
     # A script that opts into a persistent workspace gets one per pass; the
     # second pass replays the first from the run cache (see workspace.py).
-    plan_ws = Workspace() if sm.uses_workspace(data) else None
+    plan_ws = stacks.open_workspace(data)
     for i, step in enumerate(steps):
         action = step.get("action", "type")
         target = step.get("file") or active_file
@@ -3013,6 +3013,7 @@ def main():
                 result = code_runner.execute(files, cmd, code_runner.RunnerConfig(), workspace=plan_ws)
                 if result.source in ("executed", "cached"):
                     real_output = code_runner.display_output(result)
+                    files.update(result.files)  # what the command created, into the explorer
                 else:
                     _note_execute_fallback(result, cmd)
 
@@ -3037,7 +3038,7 @@ def main():
 
     # Generate clips sequentially (moviepy has thread locks that prevent multiprocessing)
     video_clips = []
-    clip_ws = Workspace() if sm.uses_workspace(data) else None
+    clip_ws = stacks.open_workspace(data)
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
          active_cell_code, audio_path, states, step_index,
@@ -3116,6 +3117,7 @@ def main():
                         )
                         if result.source in ("executed", "cached"):
                             real_output = code_runner.display_output(result)
+                            files_state.update(result.files)
                         else:
                             _note_execute_fallback(result, cmd)
 

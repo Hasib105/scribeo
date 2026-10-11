@@ -33,7 +33,7 @@ import code_runner
 import languages
 import normalize
 import script_model as sm
-from workspace import Workspace
+import stacks
 
 #: LaTeX commands worth catching in typed code (rule R6: math belongs in a
 #: `math` step). This is an explicit vocabulary rather than the older
@@ -582,9 +582,25 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         return Report(issues)
 
     origin = _identifier_origin(states)
+    has_stack = isinstance(data.get("workspace"), dict) and bool(data["workspace"].get("stack"))
+    if has_stack:
+        try:
+            stacks.from_script(data)
+        except stacks.StackError as exc:
+            err("E-STACK", None, "workspace", str(exc))
+            return Report(issues)
+
     # One persistent work dir for the whole script when it opts in; it cleans
     # itself up when it goes out of scope, whichever return path is taken.
-    ws = Workspace() if execute and sm.uses_workspace(data) else None
+    ws = None
+    if execute:
+        try:
+            ws = stacks.open_workspace(data)
+        except stacks.StackError as exc:
+            err("E-STACK", None, "workspace", f"could not build the stack environment: {exc}")
+            return Report(issues)
+    rules = ws.normalize_rules if ws is not None else ()
+    gen = _Generated()
 
     for st in states:
         step = st.step
@@ -593,8 +609,11 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 
         if action in ("open", "type") and st.target and st.target not in st.files_before and st.target not in (data.get("files") or {}):
             # 'type'/'open' on 'create's target is fine (create makes it); this
-            # only flags a genuinely unknown file.
-            if action == "open":
+            # only flags a genuinely unknown file. A file a command generated
+            # is known, and typing into it appends, as in the renderer.
+            if st.target in gen.produced:
+                pass
+            elif action == "open":
                 err("E-FILE-UNKNOWN", i, "file", f"'open' references file {st.target!r} which doesn't exist yet.")
 
         if action == "run":
@@ -602,11 +621,25 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             output = step.get("output") or ""
             source = st.files_after.get(st.target, "")
 
+            # Output a tool writes (pytest's report, Django's migrate log) is
+            # the tool's own text, not something the lesson's code prints, so
+            # the word-level grounding checks below don't apply to it.
+            tool_output = False
             if cmd:
                 # The runner's own resolver decides what a valid command is, so
                 # the validator can never disagree with what will actually run.
-                plan, why = code_runner.plan_for(cmd, st.files_after)
-                if plan is None:
+                if ws is not None:
+                    plan, why = languages.resolve_command(
+                        cmd, gen.merge(st.files_after), extra_bins=ws.bins, bins_language=ws.language,
+                    )
+                else:
+                    plan, why = code_runner.plan_for(cmd, st.files_after)
+                tool_output = plan is not None and plan.toolchain.passthrough
+                if plan is None and (has_stack or sm.uses_workspace(data)) and not execute:
+                    # A stack's own CLIs are only known once its env is built,
+                    # which only --execute does; don't call them unrunnable.
+                    tool_output = True
+                elif plan is None:
                     if _names_missing_file(cmd, st.files_after):
                         err("E-CMD-FILE", i, "cmd", f"run command {cmd!r} references a file that isn't known at this point.",
                             why)
@@ -625,7 +658,8 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             confirmed_by_execution = False
             if execute and cmd:
                 cfg = runner_cfg or code_runner.RunnerConfig()
-                result = code_runner.execute(st.files_after, cmd, cfg, workspace=ws)
+                result = code_runner.execute(gen.merge(st.files_after), cmd, cfg, workspace=ws)
+                gen.note_run(result.files)
                 if result.source == "refused":
                     warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
                 elif result.source == "unavailable":
@@ -636,9 +670,9 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
                     # Either the raw text or what the terminal panel shows
                     # (a condensed traceback) is a faithful transcript.
-                    wanted = normalize.for_compare(output)
+                    wanted = normalize.for_compare(output, rules)
                     shown = code_runner.display_output(result)
-                    if wanted not in (normalize.for_compare(real), normalize.for_compare(shown)):
+                    if wanted not in (normalize.for_compare(real, rules), normalize.for_compare(shown, rules)):
                         hint = f"real output was:\n{shown.strip()[:500]}"
                         if not output.strip():
                             hint += "\nrun with --fill-outputs to write it into the script."
@@ -647,7 +681,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     else:
                         confirmed_by_execution = True
 
-            if output and not confirmed_by_execution:
+            if output and not confirmed_by_execution and not tool_output:
                 vocab = _extract_vocabulary(source, st.target)
                 word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
                 num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
@@ -683,7 +717,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
                             f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
                             f"and no loop/comprehension to produce more.")
-            elif cmd and not output:
+            elif cmd and not output and not confirmed_by_execution:
                 warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
 
         # Narration/code grounding
@@ -713,6 +747,26 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
     return Report(issues)
 
 
+class _Generated:
+    """Files commands created, merged into each step's files the way the
+    renderer does it. The simulation starts a file it has never seen as "",
+    while the renderer starts it with what the command wrote; `type` and
+    `create` both append, so the merged file is the generated content followed
+    by whatever the script added."""
+
+    def __init__(self):
+        self.produced: dict[str, str] = {}
+
+    def note_run(self, produced: dict) -> None:
+        self.produced.update(produced)
+
+    def merge(self, files: dict) -> dict:
+        out = dict(self.produced)
+        for name, content in files.items():
+            out[name] = self.produced.get(name, "") + content
+        return out
+
+
 def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None, *,
                  refill: bool = False) -> tuple[int, list[str]]:
     """Run every `run` step and write its real output into `data` in place.
@@ -728,8 +782,9 @@ def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None,
     norm = sm.normalize(copy.deepcopy(data))
     states = sm.simulate(norm)
     steps = data.get("steps", [])
-    ws = Workspace() if sm.uses_workspace(data) else None
+    ws = stacks.open_workspace(data)
     filled, notes = 0, []
+    gen = _Generated()
     try:
         for st in states:
             if st.action != "run":
@@ -740,7 +795,8 @@ def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None,
                 continue
             # Run even when the output is kept: in a workspace, later steps
             # depend on this one having happened.
-            result = code_runner.execute(st.files_after, cmd, cfg, workspace=ws)
+            result = code_runner.execute(gen.merge(st.files_after), cmd, cfg, workspace=ws)
+            gen.note_run(result.files)
             if result.source not in ("executed", "cached"):
                 notes.append(f"step {st.index}: {cmd!r} not run ({result.source}: {result.reason})")
                 continue

@@ -37,7 +37,7 @@ import sys
 import tempfile
 import textwrap
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -49,7 +49,8 @@ from workspace import Workspace
 # Bumped when the execution contract changes in a way that could alter output.
 # v2: multi-language execution — the cache key now carries the language and the
 # resolved toolchain version instead of just this interpreter's.
-RUNNER_VERSION = 2
+# v3: tool stderr merged into stdout; relative paths no longer scrubbed.
+RUNNER_VERSION = 3
 # Shared, content-hashed run cache — see paths.py for the repo layout.
 CACHE_DIR = str(RUNS_CACHE_DIR)
 
@@ -77,6 +78,8 @@ class RunResult:
     reason: str = ""
     duration_s: float = 0.0
     language: str = ""
+    #: text files the command created or changed (workspace runs only)
+    files: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -100,26 +103,31 @@ DEFAULT_CONFIG = RunnerConfig()
 # replaying output the new toolchain might not produce.
 # ---------------------------------------------------------------------------
 
-def _resolve_program(toolchain: languages.Toolchain) -> str | None:
+def _resolve_program(toolchain: languages.Toolchain, python: str | None = None,
+                     path: str | None = None) -> str | None:
     """Absolute path to the program this toolchain launches, or None if it isn't
     installed. `prefer` wins over PATH — see `Toolchain.prefer` for why PATH is
-    sometimes the wrong answer."""
+    sometimes the wrong answer. `python` and `path` come from a stack's
+    workspace: its venv interpreter, and PATH with its bin dirs first."""
     if toolchain.program == "{python}":
-        return sys.executable
+        return python or sys.executable
     for candidate in toolchain.prefer:
         if os.path.isfile(candidate):
             return candidate
-    return shutil.which(toolchain.program)
+    return shutil.which(toolchain.program, path=path)
 
 
-@lru_cache(maxsize=64)
-def _probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
+@lru_cache(maxsize=128)
+def _probe(toolchain: languages.Toolchain, python: str | None = None,
+           path: str | None = None) -> tuple[bool, str]:
     """(available, version_string). An installed toolchain that refuses to
     report a version is still considered available — its identity just falls
     back to the resolved path."""
-    resolved = _resolve_program(toolchain)
+    resolved = _resolve_program(toolchain, python, path)
     if not resolved:
         return False, ""
+    if not toolchain.probe:
+        return True, resolved  # a stack CLI: being in the env is the proof
     argv = [resolved if a in ("{python}", toolchain.program) else a for a in toolchain.probe]
     try:
         proc = subprocess.run(
@@ -136,7 +144,8 @@ def _probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
     return True, " ".join(version.split())[:200] or resolved
 
 
-def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | None, str]:
+def toolchain_for(plan: languages.CommandPlan, python: str | None = None,
+                  path: str | None = None) -> tuple[languages.Toolchain | None, str]:
     """The first toolchain of `plan`'s language that is actually installed.
 
     A plan names the toolchain its authored command implies (`tsx a.ts` means
@@ -144,7 +153,7 @@ def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | No
     just because the author wrote the one they don't have — so a missing named
     toolchain falls back to any sibling that is present.
     """
-    available, version = _probe(plan.toolchain)
+    available, version = _probe(plan.toolchain, python, path)
     if available:
         return plan.toolchain, version
     if plan.toolchain.passthrough:
@@ -152,7 +161,7 @@ def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | No
     for tool in plan.language.toolchains:
         if tool is plan.toolchain:
             continue
-        available, version = _probe(tool)
+        available, version = _probe(tool, python, path)
         if available:
             return tool, version
     return None, ""
@@ -176,8 +185,10 @@ def gate_command(cmd: str, files) -> tuple[bool, str]:
     return True, ""
 
 
-def _check_python_source(source: str) -> str | None:
-    """Returns a refusal reason, or None if the source passes the static gate."""
+def _check_python_source(source: str, allow: frozenset[str] = frozenset()) -> str | None:
+    """Returns a refusal reason, or None if the source passes the static gate.
+    Names in `allow` (a stack's exemptions: a module, a bare call, or
+    `module.attr`) are let through."""
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
@@ -187,18 +198,18 @@ def _check_python_source(source: str) -> str | None:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".")[0]
-                if top in _DENIED_IMPORTS:
+                if top in _DENIED_IMPORTS and top not in allow:
                     return f"import of {top!r} is not allowed in executed code"
         elif isinstance(node, ast.ImportFrom):
             top = (node.module or "").split(".")[0]
-            if top in _DENIED_IMPORTS:
+            if top in _DENIED_IMPORTS and top not in allow:
                 return f"import of {top!r} is not allowed in executed code"
         elif isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Name) and func.id in _DENIED_BARE_CALLS:
+            if isinstance(func, ast.Name) and func.id in _DENIED_BARE_CALLS and func.id not in allow:
                 return f"call to {func.id}() is not allowed in executed code"
             if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                if (func.value.id, func.attr) in _DENIED_CALLS:
+                if (func.value.id, func.attr) in _DENIED_CALLS and f"{func.value.id}.{func.attr}" not in allow:
                     return f"call to {func.value.id}.{func.attr}() is not allowed in executed code"
             if isinstance(func, ast.Name) and func.id == "open":
                 for kw in node.keywords:
@@ -211,7 +222,8 @@ def _check_python_source(source: str) -> str | None:
     return None
 
 
-def gate_source(files: dict, *, allow_unsafe: bool = False) -> tuple[bool, str]:
+def gate_source(files: dict, *, allow_unsafe: bool = False,
+                allow: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """Gate every file that has a gate: Python on its AST, everything else on
     the patterns in `languages.py`. Files in a language with no runner (`.sql`,
     `.md`) are data as far as execution is concerned and pass untouched."""
@@ -222,9 +234,9 @@ def gate_source(files: dict, *, allow_unsafe: bool = False) -> tuple[bool, str]:
         if lang is None or not lang.executable:
             continue
         if lang.gate == "ast":
-            reason = _check_python_source(content)
+            reason = _check_python_source(content, allow)
         else:
-            reason = languages.check_source(name, content)
+            reason = languages.check_source(name, content, allow)
         if reason:
             return False, f"{name}: {reason}"
     return True, ""
@@ -263,7 +275,7 @@ def _save_cache(cfg: RunnerConfig, key: str, result: RunResult) -> None:
             "stdout": result.stdout, "stderr": result.stderr, "exit_code": result.exit_code,
             "timed_out": result.timed_out, "executed": result.executed,
             "reason": result.reason, "duration_s": result.duration_s,
-            "language": result.language,
+            "language": result.language, "files": result.files,
         }, f)
 
 
@@ -298,12 +310,13 @@ def _substitute(argv, mapping: dict, program: str, resolved: str,
     return out
 
 
-def _build_env(work: Path, toolchain: languages.Toolchain) -> dict:
+def _build_env(work: Path, toolchain: languages.Toolchain,
+               ws: Workspace | None = None) -> dict:
     """A deliberately small environment. Everything a toolchain wants to cache
     or write is pointed inside `work`, so a render can't leave anything behind
-    in the real home directory."""
+    in the real home directory. A stack workspace adds its PATH and env."""
     env = {
-        "PATH": os.environ.get("PATH", ""),
+        "PATH": ws.path if ws is not None else os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
         "PATHEXT": os.environ.get("PATHEXT", ""),
         "TEMP": str(work), "TMP": str(work), "TMPDIR": str(work),
@@ -316,7 +329,8 @@ def _build_env(work: Path, toolchain: languages.Toolchain) -> dict:
         value = os.environ.get(passthrough)
         if value:
             env[passthrough] = value
-    for key, value in toolchain.env:
+    extra = ws.env.items() if ws is not None else ()
+    for key, value in (*toolchain.env, *extra):
         env[key] = value.replace("{work}", str(work)).replace("{toolcache}", str(TOOLCHAIN_CACHE_DIR))
     return env
 
@@ -334,11 +348,15 @@ def _kill_tree(proc: subprocess.Popen) -> None:
         proc.kill()
 
 
-def _spawn(argv: list[str], work: Path, env: dict, timeout: float):
-    """Run `argv` to completion. Returns (stdout, stderr, exit_code, timed_out)."""
+def _spawn(argv: list[str], work: Path, env: dict, timeout: float, *, merge: bool = False):
+    """Run `argv` to completion. Returns (stdout, stderr, exit_code, timed_out).
+    `merge` sends stderr into stdout as it is written, so the transcript keeps
+    the real interleaving a terminal would show (Django's test runner reports
+    on stderr, its system checks on stdout)."""
     try:
         proc = subprocess.Popen(
-            argv, cwd=work, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            argv, cwd=work, env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if merge else subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             start_new_session=os.name != "nt",
@@ -347,7 +365,7 @@ def _spawn(argv: list[str], work: Path, env: dict, timeout: float):
         return "", f"[could not start {argv[0]!r}: {exc}]", -1, False
     try:
         stdout, stderr = proc.communicate(timeout=timeout)
-        return stdout, stderr, proc.returncode, False
+        return stdout or "", stderr or "", proc.returncode, False
     except subprocess.TimeoutExpired:
         _kill_tree(proc)
         stdout, stderr = proc.communicate()
@@ -373,15 +391,24 @@ def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *,
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
 
-    plan, reason = languages.resolve_command(cmd, files)
+    if workspace is not None:
+        plan, reason = languages.resolve_command(
+            cmd, files, extra_bins=workspace.bins, bins_language=workspace.language,
+        )
+    else:
+        plan, reason = languages.resolve_command(cmd, files)
     if plan is None:
         return RunResult(source="refused", reason=reason)
 
-    ok, reason = gate_source(files, allow_unsafe=cfg.allow_unsafe)
+    allow = workspace.allow if workspace is not None else frozenset()
+    ok, reason = gate_source(files, allow_unsafe=cfg.allow_unsafe, allow=allow)
     if not ok:
         return RunResult(source="refused", reason=reason, language=plan.language.name)
 
-    toolchain, version = toolchain_for(plan)
+    if workspace is not None:
+        toolchain, version = toolchain_for(plan, workspace.python, workspace.path)
+    else:
+        toolchain, version = toolchain_for(plan)
     if toolchain is None:
         wanted = " ".join(plan.toolchain.launchers[0]) if plan.toolchain.passthrough \
             else plan.toolchain.program
@@ -422,15 +449,16 @@ def _execute_in_workspace(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspac
                           version: str) -> RunResult:
     """One step of a stateful run. A hit needs both the cached output and the
     snapshot of the state it produced; anything less re-runs the step."""
-    key = ws.step_key(files, cmd, f"{plan.language.name}|{version}")
+    key = ws.step_key(files, cmd, f"{plan.language.name}|{version}|r{RUNNER_VERSION}")
     if cfg.use_cache and ws.snapshot_path(key).exists():
         cached = _load_cache(cfg, key)
         if cached is not None:
-            ws.skip_to(key)
+            ws.skip_to(key, cached.files, files)
             return cached
 
     ws.prepare(files)
-    result = _run_plan(plan, toolchain, ws.root, cfg)
+    result = _run_plan(plan, toolchain, ws.root, cfg, ws)
+    result = replace(result, files=ws.collect(files))
     cacheable = cfg.use_cache and not result.timed_out
     ws.commit(key, snapshot=cacheable)
     if cacheable:
@@ -439,19 +467,22 @@ def _execute_in_workspace(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspac
 
 
 def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
-              work: Path, cfg: RunnerConfig) -> RunResult:
+              work: Path, cfg: RunnerConfig, ws: Workspace | None = None) -> RunResult:
     """Compile (when the language has a compile pass) and run, in `work`."""
     exe = work / _exe_name(plan.artifact)
+    python = (ws.python if ws is not None else None) or sys.executable
     mapping = {
-        "{python}": sys.executable,
+        "{python}": python,
         "{file}": plan.target,
         "{stem}": os.path.splitext(os.path.basename(plan.target))[0],
         "{exe}": str(exe),
         "{work}": str(work),
         "{toolcache}": str(TOOLCHAIN_CACHE_DIR),
     }
-    env = _build_env(work, toolchain)
-    resolved = _resolve_program(toolchain) or toolchain.program
+    env = _build_env(work, toolchain, ws)
+    resolved = _resolve_program(
+        toolchain, python, ws.path if ws is not None else None,
+    ) or toolchain.program
     TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
     t0 = time.monotonic()
@@ -473,7 +504,7 @@ def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
     # mode) needs a build budget, not the budget for interpreted code.
     budget = toolchain.build_timeout_s or cfg.timeout_s
     argv = _substitute(toolchain.run, mapping, toolchain.program, resolved, plan.args)
-    stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget)
+    stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget, merge=toolchain.passthrough)
     if toolchain.passthrough:
         # NO_COLOR is set, but not every tool honours it; colour codes would
         # print as garbage in the terminal panel.
@@ -510,7 +541,9 @@ _SOURCE_EXTS = "|".join(
     sorted({ext.lstrip(".") for lang in languages.LANGUAGES for ext in lang.exts}, key=len, reverse=True)
 )
 _PY_FRAME = re.compile(r'File "[^"]*[\\/]([^\\/"]+\.py)"')
-_ANY_PATH = re.compile(rf'(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
+# Anchored so it only takes a path that *starts* there: inside a relative
+# `shop/migrations/0001_initial.py` the `/migrations/...` tail is not absolute.
+_ANY_PATH = re.compile(rf'(?<![\w.~-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
 
 
 def _scrub_paths(text: str, work: Path) -> str:

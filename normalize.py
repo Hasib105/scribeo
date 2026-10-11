@@ -17,6 +17,7 @@ result, or an error message is left alone.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 #: ANSI escape sequences: colours (SGR), cursor moves, erase-line.
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
@@ -42,16 +43,24 @@ _RULES: tuple[tuple[re.Pattern, str], ...] = (
 )
 
 
+@lru_cache(maxsize=256)
+def _compiled(rule: str) -> re.Pattern:
+    return re.compile(rule, re.MULTILINE)
+
+
 def strip_ansi(text: str) -> str:
     return ANSI.sub("", text or "")
 
 
-def for_compare(text: str) -> str:
+def for_compare(text: str, extra: tuple[str, ...] = ()) -> str:
     """`text` with run-to-run noise replaced, ANSI removed, trailing spaces
-    and surrounding blank lines dropped."""
+    and surrounding blank lines dropped. `extra` are a stack's own rules
+    (regexes whose matches become `<...>`)."""
     text = strip_ansi(text).replace("\r\n", "\n")
     # A progress bar redraws itself with `\r`; only its final state is output.
     text = "\n".join(line.rsplit("\r", 1)[-1] for line in text.split("\n"))
     for pattern, repl in _RULES:
         text = pattern.sub(repl, text)
+    for rule in extra:
+        text = _compiled(rule).sub("<...>", text)
     return "\n".join(line.rstrip() for line in text.split("\n")).strip("\n")

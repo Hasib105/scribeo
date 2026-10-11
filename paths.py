@@ -43,6 +43,11 @@ TOOLCHAIN_CACHE_DIR = CACHE_DIR / "toolchains"
 #: snapshots of persistent `run` workspaces, one per step, content-addressed
 #: by every file and command that led to it (see workspace.py).
 WORKSPACE_CACHE_DIR = CACHE_DIR / "workspaces"
+#: per-stack package environments (a uv venv, a node_modules), built once per
+#: stack + version + package list and shared by every script on that stack.
+ENVS_CACHE_DIR = CACHE_DIR / "envs"
+#: stack definitions — one TOML file per language or framework (stacks.py).
+STACKS_DIR = ROOT / "stacks"
 
 #: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
 ICONS_DIR = ROOT / "icons"

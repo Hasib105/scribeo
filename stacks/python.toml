@@ -1,0 +1,5 @@
+language = "python"
+description = "Plain Python with pytest available"
+packages = ["pytest"]
+ignore = ["__pycache__", "*.pyc", ".pytest_cache", ".venv"]
+notes = "Test with `pytest -q`. Every package must come from this stack."

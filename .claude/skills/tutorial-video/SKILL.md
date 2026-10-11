@@ -166,6 +166,26 @@ what an earlier command left behind (`migrate` then `test`, `npm install` then
 `npm test`), set top-level `"workspace": true`: all `run` steps then share one
 persistent directory, exactly like the viewer's own terminal.
 
+#### Stacks — frameworks without engine code
+
+For a framework, name a stack instead of `true`:
+
+```json
+"workspace": {"stack": "django", "version": "5.1"}
+```
+
+Shipped: `python`, `django`, `fastapi`, `flask`, `node`, `express`,
+`react-vite`, `go`, `rust` (one TOML each in `stacks/`; add a framework by
+adding a file). The stack's packages are installed once per machine into
+`.cache/envs/`, and **every CLI they install becomes a valid `cmd`** —
+`django-admin startproject mysite .`, `uvicorn main:app`, `vitest run`.
+
+Files a command generates (`startproject`, `startapp`, `makemigrations`)
+appear in the explorer on their own. `type` or `create` on one of them
+appends below what the command wrote — e.g. `INSTALLED_APPS += ["shop"]` at
+the end of `settings.py`. Never retype a generated file. Each stack's own
+authoring notes live in its TOML `notes` field.
+
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash

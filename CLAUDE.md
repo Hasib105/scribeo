@@ -49,6 +49,7 @@ uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
 uv run gen_script.py "<topic>" --project <slug>
 uv run gen_script.py "<topic>" --project <slug> --explain   # allow slides/diagrams
+uv run gen_script.py "<topic>" --project <slug> --stack django  # framework lesson
 
 uv run ruff check .                  # lint (--fix to apply)
 uv run pyright                       # types
