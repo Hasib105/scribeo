@@ -23,14 +23,19 @@ Importable:
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import re
+import urllib.parse
 from dataclasses import asdict, dataclass, field
 
+import browser as browser_mod
 import catalog
 import code_runner
 import languages
+import normalize
 import script_model as sm
+import stacks
 
 #: LaTeX commands worth catching in typed code (rule R6: math belongs in a
 #: `math` step). This is an explicit vocabulary rather than the older
@@ -579,6 +584,26 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         return Report(issues)
 
     origin = _identifier_origin(states)
+    has_stack = isinstance(data.get("workspace"), dict) and bool(data["workspace"].get("stack"))
+    if has_stack:
+        try:
+            stacks.from_script(data)
+        except stacks.StackError as exc:
+            err("E-STACK", None, "workspace", str(exc))
+            return Report(issues)
+
+    # One persistent work dir for the whole script when it opts in; it cleans
+    # itself up when it goes out of scope, whichever return path is taken.
+    ws = None
+    if execute:
+        try:
+            ws = stacks.open_workspace(data)
+        except stacks.StackError as exc:
+            err("E-STACK", None, "workspace", f"could not build the stack environment: {exc}")
+            return Report(issues)
+    rules = ws.normalize_rules if ws is not None else ()
+    gen = _Generated()
+    serving = False
 
     for st in states:
         step = st.step
@@ -587,20 +612,43 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 
         if action in ("open", "type") and st.target and st.target not in st.files_before and st.target not in (data.get("files") or {}):
             # 'type'/'open' on 'create's target is fine (create makes it); this
-            # only flags a genuinely unknown file.
-            if action == "open":
+            # only flags a genuinely unknown file. A file a command generated
+            # is known, and typing into it appends, as in the renderer.
+            if st.target in gen.produced:
+                pass
+            elif action == "open":
                 err("E-FILE-UNKNOWN", i, "file", f"'open' references file {st.target!r} which doesn't exist yet.")
+
+        if action in sm.SERVER_ACTIONS:
+            serving = _check_server_step(
+                data, step, i, action, serving, err, warn,
+                ws=ws, execute=execute, cfg=runner_cfg, gen=gen, st=st, rules=rules,
+            )
 
         if action == "run":
             cmd = (step.get("cmd") or "").strip()
             output = step.get("output") or ""
             source = st.files_after.get(st.target, "")
 
+            # Output a tool writes (pytest's report, Django's migrate log) is
+            # the tool's own text, not something the lesson's code prints, so
+            # the word-level grounding checks below don't apply to it.
+            tool_output = False
             if cmd:
                 # The runner's own resolver decides what a valid command is, so
                 # the validator can never disagree with what will actually run.
-                plan, why = code_runner.plan_for(cmd, st.files_after)
-                if plan is None:
+                if ws is not None:
+                    plan, why = languages.resolve_command(
+                        cmd, gen.merge(st.files_after), extra_bins=ws.bins, bins_language=ws.language,
+                    )
+                else:
+                    plan, why = code_runner.plan_for(cmd, st.files_after)
+                tool_output = plan is not None and plan.toolchain.passthrough
+                if plan is None and (has_stack or sm.uses_workspace(data)) and not execute:
+                    # A stack's own CLIs are only known once its env is built,
+                    # which only --execute does; don't call them unrunnable.
+                    tool_output = True
+                elif plan is None:
                     if _names_missing_file(cmd, st.files_after):
                         err("E-CMD-FILE", i, "cmd", f"run command {cmd!r} references a file that isn't known at this point.",
                             why)
@@ -619,7 +667,8 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             confirmed_by_execution = False
             if execute and cmd:
                 cfg = runner_cfg or code_runner.RunnerConfig()
-                result = code_runner.execute(st.files_after, cmd, cfg)
+                result = code_runner.execute(gen.merge(st.files_after), cmd, cfg, workspace=ws)
+                gen.note_run(result.files)
                 if result.source == "refused":
                     warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
                 elif result.source == "unavailable":
@@ -628,14 +677,20 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                          "Install the toolchain to check it, or confirm the output by hand.")
                 elif result.executed or result.source == "cached":
                     real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                    if real.rstrip("\n") != output.rstrip("\n"):
+                    # Either the raw text or what the terminal panel shows
+                    # (a condensed traceback) is a faithful transcript.
+                    wanted = normalize.for_compare(output, rules)
+                    shown = code_runner.display_output(result)
+                    if wanted not in (normalize.for_compare(real, rules), normalize.for_compare(shown, rules)):
+                        hint = f"real output was:\n{shown.strip()[:500]}"
+                        if not output.strip():
+                            hint += "\nrun with --fill-outputs to write it into the script."
                         err("E-OUTPUT-MISMATCH", i, "output",
-                            "scripted output does not match the code's real output.",
-                            f"real output was:\n{real.strip()[:500]}")
+                            "scripted output does not match the code's real output.", hint)
                     else:
                         confirmed_by_execution = True
 
-            if output and not confirmed_by_execution:
+            if output and not confirmed_by_execution and not tool_output:
                 vocab = _extract_vocabulary(source, st.target)
                 word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
                 num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
@@ -671,7 +726,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
                             f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
                             f"and no loop/comprehension to produce more.")
-            elif cmd and not output:
+            elif cmd and not output and not confirmed_by_execution:
                 warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
 
         # Narration/code grounding
@@ -698,7 +753,137 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         f"narration mentions {tok!r}, but that identifier isn't typed until step {first}.",
                         "narrate what's on screen in THIS step, not a later one.")
 
+    if ws is not None:
+        ws.close()  # also stops a server the script never stopped
     return Report(issues)
+
+
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute, cfg, gen, st,
+                       rules) -> bool:
+    """Static and (with --execute) live checks for serve/request/stop/browser.
+    Returns whether a server is running after this step."""
+    if not sm.uses_workspace(data):
+        err("E-SERVE-WORKSPACE", i, "action",
+            f"'{action}' needs a persistent workspace.",
+            'add "workspace": true, or a stack: "workspace": {"stack": "fastapi"}.')
+    if action == "serve":
+        if serving:
+            err("E-SERVER-RUNNING", i, "action", "a server is already running here.",
+                "add a stop step before starting another.")
+        if not (step.get("cmd") or "").strip():
+            err("E-SERVE-CMD", i, "cmd", "a serve step needs a cmd (e.g. 'uvicorn main:app').")
+    elif not serving:
+        err("E-NO-SERVER", i, "action", f"'{action}' needs a running server.",
+            "add a serve step before it.")
+    if action == "request":
+        method = (step.get("method") or "GET").upper()
+        if method not in _METHODS:
+            err("E-REQUEST-METHOD", i, "method", f"unknown HTTP method {method!r}.")
+        url = (step.get("url") or "/").strip()
+        host = urllib.parse.urlsplit(url).hostname if "://" in url else "localhost"
+        if host not in ("localhost", "127.0.0.1"):
+            err("E-REQUEST-URL", i, "url", f"requests only go to the lesson's own server, not {url!r}.",
+                'use a path like "/items/1".')
+
+    if action == "browser":
+        bad = browser_mod.validate_actions(step.get("do"))
+        if bad:
+            err("E-BROWSER-ACTION", i, "do", bad)
+
+    now_serving = (serving or action == "serve") and action != "stop"
+    if not (execute and ws is not None):
+        return now_serving
+
+    result = code_runner.run_step(step, gen.merge(st.files_after), cfg or code_runner.RunnerConfig(),
+                                  workspace=ws)
+    gen.note_run(result.files)
+    if action == "browser" and result.source == "unavailable":
+        warn("W-BROWSER-UNAVAILABLE", i, "action",
+             f"no screenshots on this machine: {result.reason}.",
+             "the video will hold the editor here instead of showing the page.")
+        return now_serving
+    if action == "browser" and result.exit_code != 0:
+        err("E-BROWSER-FAILED", i, "do", f"the page action failed: {result.reason}")
+        return ws.serving
+    if result.source not in ("executed", "cached"):
+        err("E-SERVE-FAILED", i, "action", f"'{action}' could not run: {result.reason}")
+        return now_serving and ws.serving
+    shown = code_runner.display_output(result)
+    if action == "serve" and result.exit_code != 0:
+        err("E-SERVE-FAILED", i, "cmd", "the server did not come up.", f"it printed:\n{shown.strip()[:500]}")
+        return False
+    if normalize.for_compare(step.get("output") or "", rules) != normalize.for_compare(shown, rules):
+        hint = f"real output was:\n{shown.strip()[:500]}"
+        if not (step.get("output") or "").strip():
+            hint += "\nrun with --fill-outputs to write it into the script."
+        err("E-OUTPUT-MISMATCH", i, "output", "scripted output does not match the real output.", hint)
+    return ws.serving
+
+
+class _Generated:
+    """Files commands created, merged into each step's files the way the
+    renderer does it. The simulation starts a file it has never seen as "",
+    while the renderer starts it with what the command wrote; `type` and
+    `create` both append, so the merged file is the generated content followed
+    by whatever the script added."""
+
+    def __init__(self):
+        self.produced: dict[str, str] = {}
+
+    def note_run(self, produced: dict) -> None:
+        self.produced.update(produced)
+
+    def merge(self, files: dict) -> dict:
+        out = dict(self.produced)
+        for name, content in files.items():
+            out[name] = self.produced.get(name, "") + content
+        return out
+
+
+def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None, *,
+                 refill: bool = False) -> tuple[int, list[str]]:
+    """Run every `run` step and write its real output into `data` in place.
+
+    This is what lets an author — or an LLM — leave `output` empty: the
+    transcript comes from the code, never from a guess about the code. A step
+    that already has an output is left alone unless `refill`. Returns (number
+    of steps filled, notes about steps that could not run).
+    """
+    cfg = runner_cfg or code_runner.RunnerConfig()
+    # Simulate on a normalized copy, write outputs into the caller's steps, so
+    # the saved file gains outputs and nothing else (no defaulted fields).
+    norm = sm.normalize(copy.deepcopy(data))
+    states = sm.simulate(norm)
+    steps = data.get("steps", [])
+    ws = stacks.open_workspace(data)
+    filled, notes = 0, []
+    gen = _Generated()
+    try:
+        for st in states:
+            if st.action not in sm.TERMINAL_ACTIONS and st.action != "browser":
+                continue
+            step = steps[st.index]
+            nstep = norm["steps"][st.index]
+            cmd = sm.terminal_command(nstep)
+            if not cmd:
+                continue
+            # Run even when the output is kept: in a workspace, later steps
+            # depend on this one having happened.
+            result = code_runner.run_step(nstep, gen.merge(st.files_after), cfg, workspace=ws)
+            gen.note_run(result.files)
+            if result.source not in ("executed", "cached"):
+                notes.append(f"step {st.index}: {cmd!r} not run ({result.source}: {result.reason})")
+                continue
+            if refill or not (step.get("output") or "").strip():
+                step["output"] = code_runner.display_output(result)
+                filled += 1
+    finally:
+        if ws is not None:
+            ws.close()
+    return filled, notes
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -713,6 +898,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-run-cache", action="store_true")
     parser.add_argument("--allow-unsafe-exec", action="store_true",
                          help="skip the source safety gate (only for scripts you trust completely)")
+    parser.add_argument("--fill-outputs", action="store_true",
+                        help="run every 'run' step and write its real output into empty "
+                             "'output' fields, saving the script (implies --execute)")
+    parser.add_argument("--refill", action="store_true",
+                        help="with --fill-outputs, overwrite outputs that are already written")
     args = parser.parse_args(argv)
 
     with open(args.path, encoding="utf-8") as f:
@@ -721,6 +911,16 @@ def main(argv: list[str] | None = None) -> int:
     runner_cfg = code_runner.RunnerConfig(
         use_cache=not args.no_run_cache, allow_unsafe=args.allow_unsafe_exec,
     )
+    if args.fill_outputs:
+        filled, notes = fill_outputs(data, runner_cfg, refill=args.refill)
+        for note in notes:
+            print(f"[fill] {note}")
+        if filled:
+            with open(args.path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+        print(f"[fill] wrote {filled} output(s) into {args.path}")
+        args.execute = True
     report = validate_script(
         data, warnings_as_errors=args.warnings_as_errors,
         execute=args.execute, runner_cfg=runner_cfg,

@@ -1,0 +1,4 @@
+language = "javascript"
+description = "Plain Node.js (node --test built in)"
+ignore = ["node_modules", "package-lock.json"]
+notes = "Test with `node --test`. No npm packages unless a stack adds them."

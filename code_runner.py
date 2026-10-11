@@ -37,17 +37,27 @@ import sys
 import tempfile
 import textwrap
 import time
-from dataclasses import dataclass
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+import browser as browser_mod
 import languages
-from paths import RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
+import normalize
+import script_model as sm
+from paths import BROWSER_CACHE_DIR, RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
+from server import Server
+from workspace import Workspace
 
 # Bumped when the execution contract changes in a way that could alter output.
 # v2: multi-language execution — the cache key now carries the language and the
 # resolved toolchain version instead of just this interpreter's.
-RUNNER_VERSION = 2
+# v3: tool stderr merged into stdout; relative paths no longer scrubbed.
+# v4: URLs are no longer scrubbed as paths.
+RUNNER_VERSION = 4
 # Shared, content-hashed run cache — see paths.py for the repo layout.
 CACHE_DIR = str(RUNS_CACHE_DIR)
 
@@ -75,6 +85,10 @@ class RunResult:
     reason: str = ""
     duration_s: float = 0.0
     language: str = ""
+    #: text files the command created or changed (workspace runs only)
+    files: dict = field(default_factory=dict)
+    #: a `browser` step's screenshots: ({"path", "action", "cursor"}, ...)
+    shots: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -85,6 +99,8 @@ class RunnerConfig:
     cache_dir: str = CACHE_DIR
     use_cache: bool = True
     allow_unsafe: bool = False
+    #: how long a `serve` step waits for the server's ready line
+    serve_timeout_s: float = 30.0
 
 
 #: Shared default. Frozen, so one instance is safe to hand to every caller —
@@ -98,26 +114,31 @@ DEFAULT_CONFIG = RunnerConfig()
 # replaying output the new toolchain might not produce.
 # ---------------------------------------------------------------------------
 
-def _resolve_program(toolchain: languages.Toolchain) -> str | None:
+def _resolve_program(toolchain: languages.Toolchain, python: str | None = None,
+                     path: str | None = None) -> str | None:
     """Absolute path to the program this toolchain launches, or None if it isn't
     installed. `prefer` wins over PATH — see `Toolchain.prefer` for why PATH is
-    sometimes the wrong answer."""
+    sometimes the wrong answer. `python` and `path` come from a stack's
+    workspace: its venv interpreter, and PATH with its bin dirs first."""
     if toolchain.program == "{python}":
-        return sys.executable
+        return python or sys.executable
     for candidate in toolchain.prefer:
         if os.path.isfile(candidate):
             return candidate
-    return shutil.which(toolchain.program)
+    return shutil.which(toolchain.program, path=path)
 
 
-@lru_cache(maxsize=64)
-def _probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
+@lru_cache(maxsize=128)
+def _probe(toolchain: languages.Toolchain, python: str | None = None,
+           path: str | None = None) -> tuple[bool, str]:
     """(available, version_string). An installed toolchain that refuses to
     report a version is still considered available — its identity just falls
     back to the resolved path."""
-    resolved = _resolve_program(toolchain)
+    resolved = _resolve_program(toolchain, python, path)
     if not resolved:
         return False, ""
+    if not toolchain.probe:
+        return True, resolved  # a stack CLI: being in the env is the proof
     argv = [resolved if a in ("{python}", toolchain.program) else a for a in toolchain.probe]
     try:
         proc = subprocess.run(
@@ -127,11 +148,15 @@ def _probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
         # `java -version` and friends report on stderr.
         version = (proc.stdout or "") + (proc.stderr or "")
     except (OSError, subprocess.SubprocessError):
-        return True, resolved
+        return (False, "") if toolchain.passthrough else (True, resolved)
+    if toolchain.passthrough and proc.returncode != 0:
+        # The interpreter is there but the tool is not (`No module named pytest`).
+        return False, ""
     return True, " ".join(version.split())[:200] or resolved
 
 
-def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | None, str]:
+def toolchain_for(plan: languages.CommandPlan, python: str | None = None,
+                  path: str | None = None) -> tuple[languages.Toolchain | None, str]:
     """The first toolchain of `plan`'s language that is actually installed.
 
     A plan names the toolchain its authored command implies (`tsx a.ts` means
@@ -139,13 +164,15 @@ def toolchain_for(plan: languages.CommandPlan) -> tuple[languages.Toolchain | No
     just because the author wrote the one they don't have — so a missing named
     toolchain falls back to any sibling that is present.
     """
-    available, version = _probe(plan.toolchain)
+    available, version = _probe(plan.toolchain, python, path)
     if available:
         return plan.toolchain, version
+    if plan.toolchain.passthrough:
+        return None, ""  # a missing pytest is not a reason to run `python` instead
     for tool in plan.language.toolchains:
         if tool is plan.toolchain:
             continue
-        available, version = _probe(tool)
+        available, version = _probe(tool, python, path)
         if available:
             return tool, version
     return None, ""
@@ -169,8 +196,10 @@ def gate_command(cmd: str, files) -> tuple[bool, str]:
     return True, ""
 
 
-def _check_python_source(source: str) -> str | None:
-    """Returns a refusal reason, or None if the source passes the static gate."""
+def _check_python_source(source: str, allow: frozenset[str] = frozenset()) -> str | None:
+    """Returns a refusal reason, or None if the source passes the static gate.
+    Names in `allow` (a stack's exemptions: a module, a bare call, or
+    `module.attr`) are let through."""
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
@@ -180,18 +209,18 @@ def _check_python_source(source: str) -> str | None:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 top = alias.name.split(".")[0]
-                if top in _DENIED_IMPORTS:
+                if top in _DENIED_IMPORTS and top not in allow:
                     return f"import of {top!r} is not allowed in executed code"
         elif isinstance(node, ast.ImportFrom):
             top = (node.module or "").split(".")[0]
-            if top in _DENIED_IMPORTS:
+            if top in _DENIED_IMPORTS and top not in allow:
                 return f"import of {top!r} is not allowed in executed code"
         elif isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Name) and func.id in _DENIED_BARE_CALLS:
+            if isinstance(func, ast.Name) and func.id in _DENIED_BARE_CALLS and func.id not in allow:
                 return f"call to {func.id}() is not allowed in executed code"
             if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                if (func.value.id, func.attr) in _DENIED_CALLS:
+                if (func.value.id, func.attr) in _DENIED_CALLS and f"{func.value.id}.{func.attr}" not in allow:
                     return f"call to {func.value.id}.{func.attr}() is not allowed in executed code"
             if isinstance(func, ast.Name) and func.id == "open":
                 for kw in node.keywords:
@@ -204,7 +233,8 @@ def _check_python_source(source: str) -> str | None:
     return None
 
 
-def gate_source(files: dict, *, allow_unsafe: bool = False) -> tuple[bool, str]:
+def gate_source(files: dict, *, allow_unsafe: bool = False,
+                allow: frozenset[str] = frozenset()) -> tuple[bool, str]:
     """Gate every file that has a gate: Python on its AST, everything else on
     the patterns in `languages.py`. Files in a language with no runner (`.sql`,
     `.md`) are data as far as execution is concerned and pass untouched."""
@@ -215,9 +245,9 @@ def gate_source(files: dict, *, allow_unsafe: bool = False) -> tuple[bool, str]:
         if lang is None or not lang.executable:
             continue
         if lang.gate == "ast":
-            reason = _check_python_source(content)
+            reason = _check_python_source(content, allow)
         else:
-            reason = languages.check_source(name, content)
+            reason = languages.check_source(name, content, allow)
         if reason:
             return False, f"{name}: {reason}"
     return True, ""
@@ -256,7 +286,7 @@ def _save_cache(cfg: RunnerConfig, key: str, result: RunResult) -> None:
             "stdout": result.stdout, "stderr": result.stderr, "exit_code": result.exit_code,
             "timed_out": result.timed_out, "executed": result.executed,
             "reason": result.reason, "duration_s": result.duration_s,
-            "language": result.language,
+            "language": result.language, "files": result.files,
         }, f)
 
 
@@ -271,14 +301,19 @@ def _exe_name(artifact: str) -> str:
     return stem
 
 
-def _substitute(argv, mapping: dict, program: str, resolved: str) -> list[str]:
+def _substitute(argv, mapping: dict, program: str, resolved: str,
+                args: tuple[str, ...] = ()) -> list[str]:
     """Fill the templates, and pin argv[0] to the program we actually resolved —
     otherwise a `prefer`red path is found during probing and then thrown away in
-    favour of whatever PATH hands the subprocess."""
+    favour of whatever PATH hands the subprocess. A lone `{args}` token expands
+    to a passthrough tool's forwarded arguments, one argv entry each."""
     out = []
     for i, token in enumerate(argv):
         if i == 0 and token in ("{python}", program):
             out.append(resolved)
+            continue
+        if token == "{args}":
+            out.extend(args)
             continue
         for placeholder, value in mapping.items():
             token = token.replace(placeholder, value)
@@ -286,12 +321,13 @@ def _substitute(argv, mapping: dict, program: str, resolved: str) -> list[str]:
     return out
 
 
-def _build_env(work: Path, toolchain: languages.Toolchain) -> dict:
+def _build_env(work: Path, toolchain: languages.Toolchain,
+               ws: Workspace | None = None) -> dict:
     """A deliberately small environment. Everything a toolchain wants to cache
     or write is pointed inside `work`, so a render can't leave anything behind
-    in the real home directory."""
+    in the real home directory. A stack workspace adds its PATH and env."""
     env = {
-        "PATH": os.environ.get("PATH", ""),
+        "PATH": ws.path if ws is not None else os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
         "PATHEXT": os.environ.get("PATHEXT", ""),
         "TEMP": str(work), "TMP": str(work), "TMPDIR": str(work),
@@ -304,61 +340,74 @@ def _build_env(work: Path, toolchain: languages.Toolchain) -> dict:
         value = os.environ.get(passthrough)
         if value:
             env[passthrough] = value
-    for key, value in toolchain.env:
+    extra = ws.env.items() if ws is not None else ()
+    for key, value in (*toolchain.env, *extra):
         env[key] = value.replace("{work}", str(work)).replace("{toolcache}", str(TOOLCHAIN_CACHE_DIR))
     return env
 
 
-def _spawn(argv: list[str], work: Path, env: dict, timeout: float):
-    """Run `argv` to completion. Returns (stdout, stderr, exit_code, timed_out)."""
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill `proc` and everything it started. A tool like `npm test` runs the
+    real work in a grandchild; killing only npm would leave it running."""
     try:
-        proc = subprocess.run(
-            argv, cwd=work, env=env, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
-            stdin=subprocess.DEVNULL,
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           capture_output=True, check=False)
+        else:
+            os.killpg(proc.pid, 9)
+    except (OSError, ProcessLookupError):
+        proc.kill()
+
+
+def _spawn(argv: list[str], work: Path, env: dict, timeout: float, *, merge: bool = False):
+    """Run `argv` to completion. Returns (stdout, stderr, exit_code, timed_out).
+    `merge` sends stderr into stdout as it is written, so the transcript keeps
+    the real interleaving a terminal would show (Django's test runner reports
+    on stderr, its system checks on stdout)."""
+    try:
+        proc = subprocess.Popen(
+            argv, cwd=work, env=env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if merge else subprocess.PIPE,
+            text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
+            start_new_session=os.name != "nt",
         )
-        return proc.stdout, proc.stderr, proc.returncode, False
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout or ""
-        stderr = (exc.stderr or "")
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode("utf-8", "replace")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", "replace")
-        return stdout, stderr + f"\n[timed out after {timeout}s]", -1, True
     except OSError as exc:
         return "", f"[could not start {argv[0]!r}: {exc}]", -1, False
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return stdout or "", stderr or "", proc.returncode, False
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        stdout, stderr = proc.communicate()
+        return stdout or "", (stderr or "") + f"\n[timed out after {timeout}s]", -1, True
 
 
-def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG) -> RunResult:
-    """Run `cmd` against a snapshot of `files` materialized into a throwaway
-    temp directory.
+def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *,
+            workspace: Workspace | None = None) -> RunResult:
+    """Run `cmd` against `files`.
+
+    Without a `workspace` the files are materialized into a throwaway temp
+    directory, so every step starts clean. With one, the step runs in that
+    persistent directory and sees whatever earlier steps left behind (see
+    workspace.py); the cache key then covers every earlier step too.
 
     `cmd` must resolve through `languages.resolve_command` — a launcher on the
-    allowlist plus one file that is actually in `files`. Returns
-    RunResult(executed=False) with `source` explaining why whenever the command
-    is refused, the toolchain isn't installed, or execution is off; every caller
-    then falls back to the script's written `output`.
+    allowlist plus one file that is actually in `files`, or a passthrough tool
+    such as `pytest`. Returns RunResult(executed=False) with `source`
+    explaining why whenever the command is refused, the toolchain isn't
+    installed, or execution is off; every caller then falls back to the
+    script's written `output`.
     """
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
+    prepared = _prepare_plan(files, cmd, cfg, workspace)
+    if isinstance(prepared, RunResult):
+        return prepared
+    plan, toolchain, version = prepared
 
-    plan, reason = languages.resolve_command(cmd, files)
-    if plan is None:
-        return RunResult(source="refused", reason=reason)
-
-    ok, reason = gate_source(files, allow_unsafe=cfg.allow_unsafe)
-    if not ok:
-        return RunResult(source="refused", reason=reason, language=plan.language.name)
-
-    toolchain, version = toolchain_for(plan)
-    if toolchain is None:
-        wanted = plan.toolchain.program
-        return RunResult(
-            source="unavailable", language=plan.language.name,
-            reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r})",
-        )
+    if workspace is not None:
+        return _execute_in_workspace(files, cmd, cfg, workspace, plan, toolchain, version)
 
     key = _hash_key(files, cmd, plan.language.name, plan.phase, version)
     if cfg.use_cache:
@@ -376,54 +425,316 @@ def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG) -> RunRes
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
 
-        exe = work / _exe_name(plan.artifact)
-        mapping = {
-            "{python}": sys.executable,
-            "{file}": plan.target,
-            "{stem}": os.path.splitext(os.path.basename(plan.target))[0],
-            "{exe}": str(exe),
-            "{work}": str(work),
-            "{toolcache}": str(TOOLCHAIN_CACHE_DIR),
-        }
-        env = _build_env(work, toolchain)
-        resolved = _resolve_program(toolchain) or toolchain.program
-        TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-
-        t0 = time.monotonic()
-        stdout = stderr = ""
-        exit_code = 0
-        timed_out = False
-
-        # ---- compile pass, when the language has one ----
-        if toolchain.compile:
-            argv = _substitute(toolchain.compile, mapping, toolchain.program, resolved)
-            c_out, c_err, c_code, c_timed = _spawn(argv, work, env, cfg.compile_timeout_s)
-            if plan.phase == languages.PHASE_COMPILE or c_code != 0 or c_timed:
-                # A compile step shows the compiler's own diagnostics; a failed
-                # compile in any phase shows them too — that's the real output.
-                result = _finish(
-                    c_out, c_err, c_code, c_timed, work,
-                    plan.language.name, time.monotonic() - t0,
-                )
-                if cfg.use_cache and not c_timed:
-                    _save_cache(cfg, key, result)
-                return result
-
-        # ---- run pass ----
-        # A launcher that compiles on the way in (`go run`, `java` in source
-        # mode) needs a build budget, not the budget for interpreted code.
-        budget = toolchain.build_timeout_s or cfg.timeout_s
-        argv = _substitute(toolchain.run, mapping, toolchain.program, resolved)
-        stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget)
-        result = _finish(
-            stdout, stderr, exit_code, timed_out, work,
-            plan.language.name, time.monotonic() - t0,
-        )
-        if cfg.use_cache and not timed_out:
+        result = _run_plan(plan, toolchain, work, cfg)
+        if cfg.use_cache and not result.timed_out:
             _save_cache(cfg, key, result)
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _prepare_plan(files: dict, cmd: str, cfg: RunnerConfig, workspace: Workspace | None):
+    """Resolve, gate and find a toolchain for `cmd`: (plan, toolchain,
+    version), or the RunResult explaining why it can't run."""
+    if workspace is not None:
+        plan, reason = languages.resolve_command(
+            cmd, files, extra_bins=workspace.bins, bins_language=workspace.language,
+        )
+    else:
+        plan, reason = languages.resolve_command(cmd, files)
+    if plan is None:
+        return RunResult(source="refused", reason=reason)
+
+    allow = workspace.allow if workspace is not None else frozenset()
+    ok, reason = gate_source(files, allow_unsafe=cfg.allow_unsafe, allow=allow)
+    if not ok:
+        return RunResult(source="refused", reason=reason, language=plan.language.name)
+
+    if workspace is not None:
+        toolchain, version = toolchain_for(plan, workspace.python, workspace.path)
+    else:
+        toolchain, version = toolchain_for(plan)
+    if toolchain is None:
+        wanted = " ".join(plan.toolchain.launchers[0]) if plan.toolchain.passthrough \
+            else plan.toolchain.program
+        return RunResult(
+            source="unavailable", language=plan.language.name,
+            reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r})",
+        )
+    return plan, toolchain, version
+
+
+def _execute_in_workspace(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace,
+                          plan: languages.CommandPlan, toolchain: languages.Toolchain,
+                          version: str) -> RunResult:
+    """One step of a stateful run. A hit needs both the cached output and the
+    snapshot of the state it produced; anything less re-runs the step."""
+    key = ws.step_key(files, cmd, f"{plan.language.name}|{version}|r{RUNNER_VERSION}")
+    # While a server runs, the work dir belongs to it: never restore a snapshot
+    # under it, and never cache a result that may depend on it.
+    use_cache = cfg.use_cache and not ws.serving
+    if use_cache and ws.snapshot_path(key).exists():
+        cached = _load_cache(cfg, key)
+        if cached is not None:
+            ws.skip_to(key, cached.files, files)
+            return cached
+
+    ws.prepare(files)
+    result = _run_plan(plan, toolchain, ws.root, cfg, ws)
+    result = replace(result, files=ws.collect(files))
+    cacheable = use_cache and not result.timed_out
+    ws.commit(key, snapshot=cacheable)
+    if cacheable:
+        _save_cache(cfg, key, result)
+    return result
+
+
+def _launch_spec(plan: languages.CommandPlan, toolchain: languages.Toolchain,
+                 work: Path, ws: Workspace | None):
+    """(template mapping, env, resolved program) for launching `plan`."""
+    exe = work / _exe_name(plan.artifact)
+    python = (ws.python if ws is not None else None) or sys.executable
+    mapping = {
+        "{python}": python,
+        "{file}": plan.target,
+        "{stem}": os.path.splitext(os.path.basename(plan.target))[0],
+        "{exe}": str(exe),
+        "{work}": str(work),
+        "{toolcache}": str(TOOLCHAIN_CACHE_DIR),
+    }
+    env = _build_env(work, toolchain, ws)
+    resolved = _resolve_program(
+        toolchain, python, ws.path if ws is not None else None,
+    ) or toolchain.program
+    TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return mapping, env, resolved
+
+
+def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
+              work: Path, cfg: RunnerConfig, ws: Workspace | None = None) -> RunResult:
+    """Compile (when the language has a compile pass) and run, in `work`."""
+    mapping, env, resolved = _launch_spec(plan, toolchain, work, ws)
+
+    t0 = time.monotonic()
+
+    # ---- compile pass, when the language has one ----
+    if toolchain.compile:
+        argv = _substitute(toolchain.compile, mapping, toolchain.program, resolved)
+        c_out, c_err, c_code, c_timed = _spawn(argv, work, env, cfg.compile_timeout_s)
+        if plan.phase == languages.PHASE_COMPILE or c_code != 0 or c_timed:
+            # A compile step shows the compiler's own diagnostics; a failed
+            # compile in any phase shows them too — that's the real output.
+            return _finish(
+                c_out, c_err, c_code, c_timed, work,
+                plan.language.name, time.monotonic() - t0,
+            )
+
+    # ---- run pass ----
+    # A launcher that compiles on the way in (`go run`, `java` in source
+    # mode) needs a build budget, not the budget for interpreted code.
+    budget = toolchain.build_timeout_s or cfg.timeout_s
+    argv = _substitute(toolchain.run, mapping, toolchain.program, resolved, plan.args)
+    stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget, merge=toolchain.passthrough)
+    if toolchain.passthrough:
+        # NO_COLOR is set, but not every tool honours it; colour codes would
+        # print as garbage in the terminal panel.
+        stdout, stderr = normalize.strip_ansi(stdout), normalize.strip_ansi(stderr)
+    return _finish(
+        stdout, stderr, exit_code, timed_out, work,
+        plan.language.name, time.monotonic() - t0,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Server steps: serve / request / stop
+# ---------------------------------------------------------------------------
+
+def run_step(step: dict, files: dict, cfg: RunnerConfig = DEFAULT_CONFIG, *,
+             workspace: Workspace | None = None) -> RunResult:
+    """Execute any terminal step (`run`, `serve`, `request`, `stop`)."""
+    if cfg.mode == "off":
+        return RunResult(source="scripted", reason="execution disabled (mode=off)")
+    action = step.get("action", "run")
+    if action == "serve":
+        return serve(files, (step.get("cmd") or "").strip(), cfg, workspace, ready=step.get("ready") or "")
+    if action == "request":
+        return request(files, step, cfg, workspace)
+    if action == "stop":
+        return stop(files, workspace)
+    if action == "browser":
+        return browse(files, step, cfg, workspace)
+    return execute(files, (step.get("cmd") or "").strip(), cfg, workspace=workspace)
+
+
+def serve(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace | None, *,
+          ready: str = "") -> RunResult:
+    """Start a dev server in the workspace and wait until it says it's up.
+    The output is what it printed on the way up."""
+    if ws is None:
+        return RunResult(source="refused", reason='a serve step needs "workspace" (or a stack)')
+    if ws.serving:
+        return RunResult(source="refused", reason="a server is already running — add a stop step first")
+    prepared = _prepare_plan(files, cmd, cfg, ws)
+    if isinstance(prepared, RunResult):
+        return prepared
+    plan, toolchain, _version = prepared
+    if toolchain.compile:
+        return RunResult(source="refused", reason=f"{plan.language.name} must be built before serve")
+
+    ws.prepare(files)
+    mapping, env, resolved = _launch_spec(plan, toolchain, ws.root, ws)
+    env["PYTHONUNBUFFERED"] = "1"  # a server's log reaches us as it happens
+    argv = _substitute(toolchain.run, mapping, toolchain.program, resolved, plan.args)
+    t0 = time.monotonic()
+    srv = Server(argv, ws.root, env, ready or ws.ready)
+    srv.start()
+    up = srv.wait_ready(cfg.serve_timeout_s)
+    out = srv.take_output()
+    exit_code = 0
+    if up:
+        ws.server = srv
+    else:
+        lingering = srv.alive
+        out += srv.stop(grace=1.0)
+        if lingering:
+            out += f"[server did not report ready within {cfg.serve_timeout_s:g}s]\n"
+        exit_code = (srv.proc.returncode if srv.proc and srv.proc.returncode else 1)
+    ws.advance({"serve": cmd})
+    result = _finish(normalize.strip_ansi(out), "", exit_code, False, ws.root,
+                     plan.language.name, time.monotonic() - t0)
+    return replace(result, files=ws.collect(files))
+
+
+def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) -> RunResult:
+    """Send the step's HTTP request to the running server; the output is the
+    response body (status line first when the step asks for it)."""
+    if ws is None or ws.server is None:
+        return RunResult(source="refused", reason="no server is running — add a serve step first")
+    srv = ws.server
+    failed = _refresh_server(files, cfg, ws)
+    if failed is not None:
+        return failed
+
+    path = urllib.parse.urlsplit(sm.request_url(step))
+    target = srv.base_url.rstrip("/") + (path.path or "/") + (f"?{path.query}" if path.query else "")
+    method = (step.get("method") or "GET").upper()
+    headers = dict(step.get("headers") or {})
+    body = step.get("body")
+    data = None
+    if isinstance(body, (dict, list)):
+        data = json.dumps(body).encode()
+        headers.setdefault("Content-Type", "application/json")
+    elif isinstance(body, str):
+        data = body.encode()
+    req = urllib.request.Request(target, data=data, method=method, headers=headers)
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # localhost only, no proxy
+    t0 = time.monotonic()
+    try:
+        with opener.open(req, timeout=cfg.timeout_s) as resp:
+            code, reason, raw = resp.status, resp.reason, resp.read()
+    except urllib.error.HTTPError as exc:
+        code, reason, raw = exc.code, exc.reason, exc.read()
+    except (urllib.error.URLError, OSError) as exc:
+        reason = getattr(exc, "reason", exc)
+        return RunResult(stdout="", stderr=f"curl: (7) Failed to connect: {reason}\n", exit_code=7,
+                         executed=True, source="executed")
+    text = raw.decode("utf-8", "replace")
+    if text and not text.endswith("\n"):
+        text += "\n"  # curl leaves none; the next prompt would share the line
+    out = (f"HTTP/1.1 {code} {reason}\n" if step.get("status") else "") + text
+    srv.take_output(settle=0.15)  # its access-log line belongs to the server
+    ws.advance({"request": [method, target, data.decode() if data else None]})
+    return RunResult(stdout=out, exit_code=0, executed=True, source="executed",
+                     duration_s=time.monotonic() - t0, files=ws.collect(files))
+
+
+def _refresh_server(files: dict, cfg: RunnerConfig, ws: Workspace) -> RunResult | None:
+    """Sync the lesson's files; if any changed (or the server died), restart
+    it the way a dev server's reloader would. A RunResult means it failed."""
+    srv = ws.server
+    assert srv is not None
+    if ws.sync(files) or not srv.alive:
+        srv.stop(grace=1.0)
+        srv.start()
+        if not srv.wait_ready(cfg.serve_timeout_s):
+            return RunResult(stdout="", stderr=srv.take_output(), exit_code=7, executed=True,
+                             source="executed", reason="server failed to restart")
+    srv.take_output(settle=0.0)  # the restart's own log is not this step's output
+    return None
+
+
+def browse(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) -> RunResult:
+    """Open the step's page on the running server, do its actions, screenshot
+    after each. The output is the page's visible text at the end — what the
+    validator compares — and the shots are what the video shows."""
+    if ws is None or ws.server is None:
+        return RunResult(source="refused", reason="no server is running — add a serve step first")
+    ok, why = browser_mod.available()
+    if not ok:
+        return RunResult(source="unavailable", reason=why)
+    bad = browser_mod.validate_actions(step.get("do"))
+    if bad:
+        return RunResult(source="refused", reason=bad)
+    failed = _refresh_server(files, cfg, ws)
+    if failed is not None:
+        return failed
+
+    actions = step.get("do") or []
+    path = urllib.parse.urlsplit(sm.request_url(step))
+    page = (path.path or "/") + (f"?{path.query}" if path.query else "")
+    # Everything that could change the picture: the run so far (ws.chain),
+    # the code, the page, the actions, the capture settings.
+    authored = {k: v for k, v in files.items() if v and ws.generated.get(k) != v}
+    key = "br-" + hashlib.sha1(json.dumps(
+        {"chain": ws.chain, "files": sorted(authored.items()), "page": page, "do": actions,
+         "animate": bool(step.get("animate")), "viewport": browser_mod.VIEWPORT,
+         "scale": browser_mod.SCALE, "v": RUNNER_VERSION},
+        sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+    out_dir = BROWSER_CACHE_DIR / key
+    meta = out_dir / "meta.json"
+    ws.advance({"browser": key})
+    if cfg.use_cache and meta.exists():
+        raw = json.loads(meta.read_text(encoding="utf-8"))
+        return RunResult(stdout=raw["text"], executed=False, source="cached",
+                         shots=tuple(raw["shots"]))
+
+    if ws.browser is None:
+        ws.browser = browser_mod.Browser()
+    t0 = time.monotonic()
+    try:
+        shots, text = ws.browser.shoot(ws.server.base_url.rstrip("/") + page, actions, out_dir,
+                                       animate=bool(step.get("animate")))
+    except browser_mod.BrowserError as exc:
+        return RunResult(stdout="", stderr=f"browser: {exc}\n", exit_code=1, executed=True,
+                         source="executed", reason=str(exc))
+    text = "\n".join(line.rstrip() for line in text.splitlines()).strip() + "\n"
+    shot_dicts = tuple({"path": sh.path, "action": sh.action,
+                        "cursor": list(sh.cursor) if sh.cursor else None} for sh in shots)
+    if cfg.use_cache:
+        meta.write_text(json.dumps({"text": text, "shots": shot_dicts}), encoding="utf-8")
+    return RunResult(stdout=text, exit_code=0, executed=True, source="executed",
+                     duration_s=time.monotonic() - t0, shots=shot_dicts)
+
+
+def stop(files: dict, ws: Workspace | None) -> RunResult:
+    """Ctrl+C the running server; the output is its own shutdown log."""
+    if ws is None or ws.server is None:
+        return RunResult(source="refused", reason="no server is running to stop")
+    out = ws.server.stop()
+    ws.server = None
+    ws.advance({"stop": True})
+    return RunResult(stdout=normalize.strip_ansi(_scrub_paths(out, ws.root)), exit_code=0,
+                     executed=True, source="executed", files=ws.collect(files))
+
+
+def display_output(result: RunResult) -> str:
+    """What the terminal panel shows for a real run: stdout on success; stdout
+    plus a condensed traceback on failure; the timeout notice on a timeout."""
+    if result.timed_out:
+        return result.stderr
+    if result.exit_code == 0:
+        return result.stdout
+    return condense_traceback(result.stdout + result.stderr)
 
 
 def _finish(stdout, stderr, exit_code, timed_out, work, language, duration) -> RunResult:
@@ -442,7 +753,10 @@ _SOURCE_EXTS = "|".join(
     sorted({ext.lstrip(".") for lang in languages.LANGUAGES for ext in lang.exts}, key=len, reverse=True)
 )
 _PY_FRAME = re.compile(r'File "[^"]*[\\/]([^\\/"]+\.py)"')
-_ANY_PATH = re.compile(rf'(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
+# Anchored so it only takes a path that *starts* there: inside a relative
+# `shop/migrations/0001_initial.py` the `/migrations/...` tail is not absolute,
+# and in `https://vite.dev/x.html` the `//vite.dev/...` part is a URL.
+_ANY_PATH = re.compile(rf'(?<![\w.~:/-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
 
 
 def _scrub_paths(text: str, work: Path) -> str:

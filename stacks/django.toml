@@ -1,0 +1,15 @@
+extends = "python"
+description = "Django web framework"
+version = "5.1"
+packages = ["django~={version}.0"]
+ignore = ["db.sqlite3", "*.sqlite3-journal"]
+normalize = [
+  '[A-Z][a-z]+ \d{1,2}, \d{4} - \d{2}:\d{2}:\d{2}',   # runserver's start time
+  'Django version [\d.]+',
+]
+ready = 'Starting development server at (http://\S+)'
+notes = """Start with a `run` step: `django-admin startproject mysite .` — its files appear in
+the explorer by themselves. Then `python manage.py startapp <name>`, `migrate`, `test`.
+`type` (or `create`) on a generated file appends to it — add an app with
+`INSTALLED_APPS += ["shop"]` at the end of settings.py, and models below the
+generated `from django.db import models` line without repeating it."""

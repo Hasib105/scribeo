@@ -18,15 +18,18 @@ repo root.
 """
 
 import argparse
+import copy
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 import catalog
 import languages
 import paths
 import script_model as sm
+import stacks
 import validate_script as vs
 
 # ---------------------------------------------------------------------------
@@ -225,8 +228,8 @@ DOMAIN_GUIDES = {
 - IDE actions (create/type/run) are primary. Small `add` chunks (1-6 lines).
 - Narration for a `type` step MUST name the identifiers that step introduces —
   don't narrate a different function/variable than what's being typed.
-- A `run` step's `output` MUST be exactly what the code typed SO FAR prints —
-  never describe output for a function that hasn't been typed yet.
+- Leave every `run` step's `output` as "" — the real output is filled in by
+  executing the code, so never write or guess it.
 - Optional Manim diagram for call flow: function, class_box, package, file, folder,
   binary_tree, linked_list, stack, queue.
 - Never put LaTeX into typed code.""",
@@ -259,7 +262,35 @@ VIEW_ACTION_RULES = """
 - "slide" -> {{"title","bullets":[3-4 short strings],"highlight":""}}. No syntax on a slide."""
 
 
-def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False) -> str:
+def stack_prompt_block(stack: stacks.Stack | None) -> str:
+    """Only the chosen stack's facts go into the prompt — never the catalog."""
+    if stack is None:
+        return ""
+    pkgs = ", ".join(stack.resolved_packages()) or "none (standard library only)"
+    lines = [
+        f"STACK = {stack.name} ({stack.language}): {stack.description}",
+        f"- Installed packages: {pkgs}. Use nothing else.",
+        "- run.cmd may be any CLI these packages install (e.g. a framework's own",
+        "  command), a test runner (pytest, npm test, go test, cargo test), or the",
+        "  language launcher. All run steps share one working directory, so later",
+        "  steps see files and data earlier commands created.",
+        "- Files a command generates appear in the explorer by themselves; never",
+        "  retype them. `type`/`create` on one appends below what it already holds.",
+    ]
+    if stack.ready:
+        lines += [
+            "- Web lessons may use a dev server: {\"action\": \"serve\", \"cmd\": \"...\"}, then",
+            "  {\"action\": \"request\", \"method\": \"GET\", \"url\": \"/path\", \"body\": {...}}",
+            "  steps (shown as curl, output filled from the real response), then",
+            "  {\"action\": \"stop\"}. Editing code between requests restarts the server.",
+        ]
+    if stack.notes:
+        lines.append("- " + " ".join(stack.notes.split()))
+    return "\n".join(lines)
+
+
+def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False,
+                 stack: stacks.Stack | None = None) -> str:
     views = allows_views(intent, explain=explain)
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
     # The shape catalog, layout table and provider guide only describe how to
@@ -338,6 +369,8 @@ Detected domain: {domain}
 
 {domain_guide}
 
+{stack_prompt_block(stack)}
+
 DEPTH AND SCOPE:
 - First classify the topic as narrow, medium, or broad.
 - Narrow topics can be one focused 5-8 minute lesson.
@@ -387,8 +420,8 @@ Return ONLY a JSON object:
 
 ACTION RULES:{view_action_rules}
 - "type"/"run"/"open"/"create" -> real code only, never LaTeX.
-- "run".output MUST be exactly what the code TYPED SO FAR would really print. Never
-  describe output for a function/variable that a LATER step introduces.
+- "run".output: always "". It is filled by really running the code typed so far;
+  a guessed output is thrown away. Narrate what the run will show instead.
 
 LANGUAGE:
 - Default to Python. If the topic names another language, use it: give every file
@@ -436,13 +469,66 @@ QUALITY:
 """
 
 
-def call_groq(client, prompt: str, *, repair_context: str | None = None) -> dict:
-    system = (
-        "You output only valid JSON. No markdown, no prose. "
-        "Diagrams must use only shape names from the provided reference. "
-        "Never emit mermaid or Excalidraw. "
-        "Respect intent: theory-only topics must not include code actions."
+_SYSTEM = (
+    "You output only valid JSON. No markdown, no prose. "
+    "Diagrams must use only shape names from the provided reference. "
+    "Never emit mermaid or Excalidraw. "
+    "Respect intent: theory-only topics must not include code actions."
+)
+_MODEL = "llama-3.3-70b-versatile"
+
+
+def _complete(client, messages: list[dict], usage: dict) -> dict:
+    """One chat completion as JSON, adding its token counts to `usage`."""
+    resp = client.chat.completions.create(
+        model=_MODEL, temperature=0.35,
+        response_format={"type": "json_object"}, messages=messages,
     )
+    u = getattr(resp, "usage", None)
+    if u is not None:
+        usage["calls"] = usage.get("calls", 0) + 1
+        usage["prompt"] = usage.get("prompt", 0) + (u.prompt_tokens or 0)
+        usage["completion"] = usage.get("completion", 0) + (u.completion_tokens or 0)
+    return json.loads(resp.choices[0].message.content)
+
+
+def call_groq_patch(client, data: dict, report: vs.Report, usage: dict) -> dict[int, dict]:
+    """Repair only the steps that failed: send those steps (plus the one before
+    each, for context) and their errors, get back replacements for exactly
+    those indices. A full-script repair resends the whole prompt and rewrites
+    every step — this costs a few hundred tokens instead."""
+    steps = data.get("steps") or []
+    bad = sorted({e.step for e in report.errors if e.step is not None and 0 <= e.step < len(steps)})
+    context = {}
+    for i in bad:
+        if i > 0 and i - 1 not in bad:
+            context[i - 1] = steps[i - 1]
+    errors = "\n".join(e.format() for e in report.errors if e.step in bad)
+    prompt = (
+        f"A tutorial script titled {data.get('title', '')!r} (files: {sorted(data.get('files') or {})}) "
+        "has steps that failed validation.\n\n"
+        f"ERRORS:\n{errors}\n\n"
+        f"CONTEXT STEPS (read-only):\n{json.dumps(context, ensure_ascii=False)}\n\n"
+        f"FAILING STEPS:\n{json.dumps({i: steps[i] for i in bad}, ensure_ascii=False)}\n\n"
+        'Return ONLY {"steps": {"<index>": <corrected step>, ...}} with one corrected step '
+        'for every failing index. Same step schema. Keep "output" as "".'
+    )
+    raw = _complete(client, [{"role": "system", "content": _SYSTEM},
+                             {"role": "user", "content": prompt}], usage)
+    out = {}
+    for key, step in (raw.get("steps") or {}).items():
+        try:
+            i = int(key)
+        except (TypeError, ValueError):
+            continue
+        if i in bad and isinstance(step, dict):
+            out[i] = step
+    return out
+
+
+def call_groq(client, prompt: str, *, repair_context: str | None = None,
+              usage: dict | None = None) -> dict:
+    system = _SYSTEM
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     if repair_context:
         messages.append({
@@ -454,13 +540,7 @@ def call_groq(client, prompt: str, *, repair_context: str | None = None) -> dict
                 "Same format as before, ONLY the JSON object."
             ),
         })
-    resp = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
-        temperature=0.35,
-        response_format={"type": "json_object"},
-        messages=messages,
-    )
-    return json.loads(resp.choices[0].message.content)
+    return _complete(client, messages, usage if usage is not None else {})
 
 
 def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
@@ -529,39 +609,80 @@ def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
     return data
 
 
-def generate(topic: str, *, voice: str = "kokoro:am_puck",
-             explain: bool = False) -> tuple[dict, vs.Report]:
-    """Generate + validate + one repair round-trip. Returns (data, final_report).
-
-    `explain` forces the Manim view track on for a topic that reads as
-    code-only; see allows_views.
-    """
-    from groq import Groq  # deferred: gen_script.py stays importable without the groq package
-
-    intent = detect_intent(topic)
-    domain = detect_domain(topic)
-    prompt = build_prompt(topic, intent, domain, explain=explain)
-
-    client = Groq(api_key=os.environ["GROQ_API_KEY"])
-    raw = call_groq(client, prompt)
-    data = postprocess(raw, intent, explain=explain)
+def _finish(data: dict, intent: str, domain: str, voice: str, stack_name: str) -> None:
     data["voice"] = voice
     data["intent"] = intent
     data["domain"] = domain
+    if stack_name:
+        data["workspace"] = {"stack": stack_name}
 
-    report = vs.validate_script(data)
-    if report.errors:
-        print(f"generation had {len(report.errors)} error(s); asking Groq for one repair pass...")
-        raw2 = call_groq(client, prompt, repair_context=report.format())
-        data2 = postprocess(raw2, intent, explain=explain)
-        data2["voice"] = voice
-        data2["intent"] = intent
-        data2["domain"] = domain
-        report2 = vs.validate_script(data2)
-        if len(report2.errors) < len(report.errors):
-            data, report = data2, report2
 
+def _fill(data: dict) -> None:
+    """Replace the (empty) outputs with what the code really prints."""
+    try:
+        filled, notes = vs.fill_outputs(data, refill=True)
+    except stacks.StackError as exc:
+        print(f"[gen] could not run the code to fill outputs: {exc}")
+        return
+    for note in notes:
+        print(f"[gen] {note}")
+    print(f"[gen] filled {filled} run output(s) from real execution")
+
+
+def generate(topic: str, *, voice: str = "kokoro:am_puck", explain: bool = False,
+             stack_name: str = "", usage: dict | None = None) -> tuple[dict, vs.Report]:
+    """Generate, fill outputs by running the code, validate, repair once.
+
+    Token budget, in order of what it saves: outputs are never written by the
+    model (they come from execution, so they never fail validation); a repair
+    sends only the failing steps; only the chosen stack's notes are in the
+    prompt. `usage` collects token counts across calls.
+    """
+    from groq import Groq  # deferred: gen_script.py stays importable without the groq package
+
+    usage = usage if usage is not None else {}
+    stack = stacks.load(stack_name) if stack_name else None
+    intent = detect_intent(topic)
+    domain = detect_domain(topic)
+    prompt = build_prompt(topic, intent, domain, explain=explain, stack=stack)
+
+    client = Groq(api_key=os.environ["GROQ_API_KEY"])
+    data = postprocess(call_groq(client, prompt, usage=usage), intent, explain=explain)
+    _finish(data, intent, domain, voice, stack_name)
+    _fill(data)
+    report = vs.validate_script(data, execute=True)
+    if not report.errors:
+        return data, report
+
+    if all(e.step is not None for e in report.errors):
+        print(f"[gen] {len(report.errors)} error(s) in specific steps; asking for just those steps...")
+        patched = copy.deepcopy(data)
+        for i, step in call_groq_patch(client, data, report, usage).items():
+            patched["steps"][i] = step
+        patched = postprocess(patched, intent, explain=explain)
+    else:
+        print(f"[gen] {len(report.errors)} error(s), some script-wide; asking for a full repair...")
+        raw = call_groq(client, prompt, repair_context=report.format(), usage=usage)
+        patched = postprocess(raw, intent, explain=explain)
+    _finish(patched, intent, domain, voice, stack_name)
+    _fill(patched)
+    report2 = vs.validate_script(patched, execute=True)
+    if len(report2.errors) < len(report.errors):
+        return patched, report2
     return data, report
+
+
+def log_usage(usage: dict, topic: str, log_path: Path) -> None:
+    """Print the run's token use and append it to the project's tokens.log."""
+    if not usage:
+        return
+    line = (f"calls={usage.get('calls', 0)} prompt={usage.get('prompt', 0)} "
+            f"completion={usage.get('completion', 0)} "
+            f"total={usage.get('prompt', 0) + usage.get('completion', 0)}")
+    print(f"[gen] tokens: {line}")
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {line}  {topic}\n")
 
 
 def main(argv=None) -> int:
@@ -575,6 +696,9 @@ def main(argv=None) -> int:
     parser.add_argument("--out", default=None,
                         help="explicit output path; normally omit and let --project decide")
     parser.add_argument("--force", action="store_true", help="write even if validation still has errors")
+    parser.add_argument("--stack", default="",
+                        help=f"framework/language stack for a shared workspace "
+                             f"({', '.join(stacks.available())})")
     parser.add_argument("--explain", action="store_true",
                         help="allow Manim views (slide/diagram/whiteboard/math/listing). "
                              "Off by default: a video is IDE-only unless the topic asks to "
@@ -592,7 +716,9 @@ def main(argv=None) -> int:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     args.out = str(out_path)
 
-    data, report = generate(topic, explain=args.explain)
+    usage: dict = {}
+    data, report = generate(topic, explain=args.explain, stack_name=args.stack, usage=usage)
+    log_usage(usage, topic, out_path.parent.parent / "build" / "tokens.log")
 
     print(report.format())
     if report.errors and not args.force:

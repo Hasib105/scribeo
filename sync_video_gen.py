@@ -22,11 +22,13 @@ from pygments.lexers import get_lexer_by_name, guess_lexer_for_filename
 from pygments.token import Token
 from pygments.util import ClassNotFound
 
+import browser_view
 import code_runner
 import languages
 import paths
 import script_model as sm
 import speech
+import stacks
 from canvas import (
     ACCENT,
     ACTIVE_ROW,
@@ -36,6 +38,7 @@ from canvas import (
     MUTED,
     ORANGE,
     PANEL,
+    RED,
     SIDEBAR,
     TERM_BG,
     TEXT,
@@ -1086,7 +1089,7 @@ def coerce_view_fields(step):
     return step
 
 
-HANDLED_ACTIONS = {"type", "open", "create", "run", "switch_scene"} | VIEW_ACTIONS
+HANDLED_ACTIONS = {"type", "open", "create", "switch_scene", "browser"} | sm.TERMINAL_ACTIONS | VIEW_ACTIONS
 
 
 def _is_python_only(files) -> bool:
@@ -1310,6 +1313,16 @@ def _run_button_width(font):
     return pad_x * 2 + tri_w + 8 + int(font.getlength("Run"))
 
 
+def _draw_badge(draw, x1, y0, h, font, text, green):
+    """A status pill ending at x1: a green dot and `text`."""
+    tw = font.getlength(text) if hasattr(font, "getlength") else len(text) * 9
+    x0 = x1 - tw - 46
+    cy = y0 + h // 2
+    _rounded_rect(draw, [(x0, y0 + 8), (x1, y0 + h - 8)], fill=(30, 46, 36), radius=(h - 16) // 2)
+    draw.ellipse([(x0 + 14, cy - 5), (x0 + 24, cy + 5)], fill=green)
+    draw.text((x0 + 34, cy), text, fill=green, font=font, anchor="lm")
+
+
 def _draw_run_button(draw, x1, y0, h, font, green, pressed):
     """Jupyter-style Run control (tool bar, top-right of notebook)."""
     pad_x = 16
@@ -1339,6 +1352,53 @@ TERM_ROWS_DEFAULT = 8
 CELL_GAP = 18          # vertical space between stacked notebook cells
 MAX_OUT_LINES = 10     # cap Out[] height so one noisy cell can't eat the frame
 MAX_CODE_LINES = 22    # tall cells scroll internally rather than blowing the layout
+
+
+#: Colour terminal result lines the way a real terminal does: a failure red, a
+#: pass green. `main()` turns it on for scripts that run tools (`pytest`,
+#: `npm test`) or use a workspace, and only for those, so every older video
+#: renders pixel-identical.
+STATUS_COLORS = False
+_FAIL_LINE = re.compile(r"\b(?:FAILED|FAIL|ERROR|failed|errors?)\b|^E\s|✖|\bnot ok\b|^Traceback|\w+Error:")
+_PASS_LINE = re.compile(r"\b(?:PASSED|passed|OK)\b|^ok\b|✔")
+
+
+#: Tool output loves symbols the monospace font doesn't have (Vite's ➜, node
+#: --test's ✔ and ℹ); each would draw as an empty box. These are the closest
+#: characters the font does have, tried in order.
+_GLYPH_FALLBACKS = {
+    "➜": "→>", "❯": "›>", "✔": "√", "✓": "√", "✖": "×x", "✗": "×x",
+    "ℹ": "i", "━": "─-", "↻": "↺", "⚠": "!",
+}
+
+
+@lru_cache(maxsize=4096)
+def _has_glyph(font, ch: str) -> bool:
+    def sig(c):
+        mask = font.getmask(c)
+        return mask.size, bytes(mask)
+    return sig(ch) != sig("\U0010fffd")
+
+
+def _drawable(text: str, font) -> str:
+    """`text` with characters the font can't draw swapped for close ones."""
+    if text.isascii():
+        return text
+    out = []
+    for ch in text:
+        if ch in _GLYPH_FALLBACKS and not _has_glyph(font, ch):
+            ch = next((c for c in _GLYPH_FALLBACKS[ch] if _has_glyph(font, c)), ch)
+        out.append(ch)
+    return "".join(out)
+
+
+def _status_color(text: str):
+    """RED, GREEN, or None for an ordinary output line."""
+    if _FAIL_LINE.search(text):
+        return RED
+    if _PASS_LINE.search(text):
+        return GREEN
+    return None
 
 
 def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
@@ -1819,8 +1879,12 @@ def _vs_sidebar_width():
 
 
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
-                            focus=None, run_pressed=False):
-    """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout."""
+                            focus=None, run_pressed=False, show_terminal=True, badge=""):
+    """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout.
+
+    `show_terminal=False` collapses the terminal and gives the editor the full
+    height; `badge` is a small status pill by the Run button ("● running ·
+    localhost:8000") — see script_model.terminal_plan."""
     bg, panel = BG, PANEL
     text_color, muted, accent, green = TEXT, MUTED, ACCENT, GREEN
 
@@ -1845,6 +1909,8 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     # The pane area is what the title bar, tabs and breadcrumb leave; the
     # editor takes VS_EDITOR_FRACTION of it and the terminal the remainder.
     editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
+    if not show_terminal:
+        editor_y1 = HEIGHT
 
     # ---- window title bar ----
     draw.rectangle([(0, 0), (WIDTH, VS_HEADER_H)], fill=panel)
@@ -1866,6 +1932,9 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
         panel, muted, accent, ACTIVE_ROW,
     )
     _draw_run_button(draw, WIDTH - VS_PAD, tabs_y0, VS_TAB_H, small_font, green, run_pressed)
+    if badge:
+        _draw_badge(draw, WIDTH - VS_PAD - _run_button_width(small_font) - 14,
+                    tabs_y0, VS_TAB_H, small_font, badge, green)
     draw.line([(sidebar_w, tabs_y0 + VS_TAB_H), (WIDTH, tabs_y0 + VS_TAB_H)], fill=CELL_BORDER, width=1)
 
     # ---- breadcrumb (enclosing class/def) ----
@@ -1895,6 +1964,8 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     )
 
     # ---- terminal panel ----
+    if not show_terminal:
+        return img
     draw.rectangle([(sidebar_w, editor_y1), (WIDTH, HEIGHT)], fill=TERM_BG)
     draw.line([(sidebar_w, editor_y1), (WIDTH, editor_y1)], fill=CELL_BORDER, width=1)
     draw.text((sidebar_w + VS_PAD, editor_y1 + 8), "TERMINAL", fill=muted, font=tiny_font)
@@ -1907,25 +1978,28 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     )
     ty = term_top
     for text, is_cmd in wrapped:
-        draw.text((sidebar_w + VS_PAD, ty), text, fill=(green if is_cmd else text_color), font=term_font)
+        fill = green if is_cmd else ((STATUS_COLORS and _status_color(text)) or text_color)
+        draw.text((sidebar_w + VS_PAD, ty), _drawable(text, term_font), fill=fill, font=term_font)
         ty += term_line_h
 
     return img
 
 
 def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
-                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE):
-    """Single JSON cache key covering every parameter."""
+                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE, chrome=None):
+    """Single JSON cache key covering every parameter. `chrome` is
+    (show_terminal, badge) from script_model.terminal_plan, or None for the
+    classic always-on terminal."""
     # Normalize types MoviePy/numpy sometimes inject (bool_, int64, …)
     # so the JSON cache key always serializes cleanly.
     if focus is not None:
         focus = [int(focus[0]), int(focus[1])]
-    key = json.dumps(
-        {"title": title, "files": files, "active_file": active_file,
-         "terminal_lines": terminal_lines or [], "cursor": cursor, "focus": focus,
-         "run_pressed": bool(run_pressed), "cells": cells, "ide": ide},
-        sort_keys=True, ensure_ascii=False,
-    )
+    state = {"title": title, "files": files, "active_file": active_file,
+             "terminal_lines": terminal_lines or [], "cursor": cursor, "focus": focus,
+             "run_pressed": bool(run_pressed), "cells": cells, "ide": ide}
+    if chrome is not None:
+        state["chrome"] = [bool(chrome[0]), str(chrome[1])]
+    key = json.dumps(state, sort_keys=True, ensure_ascii=False)
     return _render_ide_cached(key)
 
 
@@ -1934,11 +2008,13 @@ def _render_ide_cached(state_key):
     state = json.loads(state_key)
     focus = state["focus"]
     if state.get("ide") == "vscode":
+        show_terminal, badge = state.get("chrome") or (True, "")
         img = render_ide_image_vscode(
             state["title"], state["files"], state["active_file"],
             state.get("terminal_lines") or [], state.get("cursor") or "",
             focus=tuple(focus) if focus else None,
             run_pressed=state.get("run_pressed", False),
+            show_terminal=show_terminal, badge=badge,
         )
     else:
         img = render_ide_image(
@@ -2027,6 +2103,13 @@ def _load_manim_clip_exact(out_mp4, dur):
             pad = VideoClip(lambda t, _f=last: _f, duration=dur - (v.duration or 0)).with_fps(FPS)
             v = concatenate_videoclips([v, pad])
     return v.with_fps(FPS)
+
+
+def make_browser_clip(shots, url, audio_clip):
+    """A `browser` step: its screenshots in a browser window, with the cursor
+    and typing drawn over them (browser_view.py)."""
+    duration = snap_duration(audio_clip.duration or 0.5)
+    return VideoClip(browser_view.build(shots, url, duration), duration=duration).with_fps(FPS)
 
 
 def make_diagram_clip(diagram, audio_clip, reveal="progressive", title="Diagram"):
@@ -2699,7 +2782,7 @@ def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_
 
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
 
     `completed_cells` are prior problems already run (each with its own Out[]).
@@ -2762,19 +2845,19 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
         return frame_from_state(
             title, snap, active_file,
             terminal_lines if ide == "vscode" else [],
-            cursor=cursor, focus=focus, cells=cells, ide=ide,
+            cursor=cursor, focus=focus, cells=cells, ide=ide, chrome=chrome,
         )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
 def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None):
     duration = snap_duration(audio_clip.duration or 0.5)
     cells = _notebook_view(completed_cells or [], active_code if active_code is not None else "")
     frame = frame_from_state(
         title, dict(files), active_file, list(terminal_lines or []),
-        focus=focus, cells=cells, ide=ide,
+        focus=focus, cells=cells, ide=ide, chrome=chrome,
     )
 
     def make_frame(_t):
@@ -2784,7 +2867,8 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
-                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE):
+                  focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE,
+                  chrome=None):
     """Run the active cell: Out[n] appears immediately (no running… delay)."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
@@ -2813,7 +2897,7 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
         return frame_from_state(
             title, files_snapshot, active_file,
             term_after if ide == "vscode" else [],
-            focus=focus, run_pressed=pressed, cells=cells, ide=ide,
+            focus=focus, run_pressed=pressed, cells=cells, ide=ide, chrome=chrome,
         )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
@@ -2884,6 +2968,10 @@ def main():
 
     if not steps:
         raise SystemExit(f"{script_path} has no steps.")
+    global STATUS_COLORS
+    STATUS_COLORS = sm.uses_workspace(data) or any(
+        languages.is_tool_command(s.get("cmd") or "") for s in steps if s.get("action") == "run"
+    )
 
     print(f"Script:  {script_path}")
     print(f"Output:  {out_path}")
@@ -2945,11 +3033,18 @@ def main():
     
     # Prepare clip generation tasks
     clip_tasks = []
+    # A script that opts into a persistent workspace gets one per pass; the
+    # second pass replays the first from the run cache (see workspace.py).
+    plan_ws = stacks.open_workspace(data)
+    chrome_plan = sm.terminal_plan(data)  # None: classic always-on terminal
+    serve_cmd = ""  # the running server's command, for the port a request shows
     for i, step in enumerate(steps):
         action = step.get("action", "type")
         target = step.get("file") or active_file
         add_code = step.get("add", "")
-        cmd = step.get("cmd", "").strip()
+        if action == "serve":
+            serve_cmd = step.get("cmd", "").strip()
+        cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
         output = step.get("output", "")
 
         # An IDE action is what brings its file into existence on screen; a
@@ -2978,17 +3073,17 @@ def main():
             cell_add = _notebook_cell_add(add_code, active_cell_code)
             files[active_file] = files.get(active_file, "") + add_code
             active_cell_code += cell_add
-        elif action == "run":
+        elif action == "browser":
+            if EXECUTE_RUN_STEPS:
+                code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
+        elif action in sm.TERMINAL_ACTIONS:
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:
                 _show_execute_banner()
-                result = code_runner.execute(files, cmd, code_runner.RunnerConfig())
+                result = code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
                 if result.source in ("executed", "cached"):
-                    real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                    if result.exit_code != 0:
-                        real_output = code_runner.condense_traceback(real_output)
-                    if result.timed_out:
-                        real_output = result.stderr
+                    real_output = code_runner.display_output(result)
+                    files.update(result.files)  # what the command created, into the explorer
                 else:
                     _note_execute_fallback(result, cmd)
 
@@ -3005,18 +3100,27 @@ def main():
             next_exec += 1
             prev_full_output = full_output
 
-            if cmd:
-                terminal_lines.append(f"$ {cmd}")
-            for line in (full_output or "").splitlines():
-                terminal_lines.append(line)
-            terminal_lines[:] = terminal_lines[-8:]
+            # With an auto terminal a server's startup/shutdown log is shown as
+            # a badge, so it never becomes history the next request scrolls past.
+            if not (chrome_plan is not None and action in ("serve", "stop")):
+                if cmd:
+                    terminal_lines.append(f"$ {cmd}")
+                for line in (full_output or "").splitlines():
+                    terminal_lines.append(line)
+                terminal_lines[:] = terminal_lines[-8:]
+
+    if plan_ws is not None:
+        plan_ws.close()  # frees a server's port before the second pass starts its own
 
     # Generate clips sequentially (moviepy has thread locks that prevent multiprocessing)
     video_clips = []
+    clip_ws = stacks.open_workspace(data)
+    serve_cmd = ""
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
          active_cell_code, audio_path, states, step_index,
          prev_full_output, exec_n) = task
+        step_chrome = chrome_plan[step_index] if chrome_plan is not None else None
         action = step.get("action", "type")
 
         print(f"Processing step {i + 1}/{len(clip_tasks)} [{action}]")
@@ -3029,7 +3133,24 @@ def main():
         try:
             focus = sm.resolve_focus(states[step_index]) if step_index < len(states) else None
             
-            if action in VIEW_ACTIONS:
+            browser_clip = None
+            if action == "browser" and EXECUTE_RUN_STEPS:
+                result = code_runner.run_step(step, files_state, code_runner.RunnerConfig(), workspace=clip_ws)
+                if result.shots:
+                    url = sm.request_url(step, sm.serve_port(serve_cmd)).split("://", 1)[-1]
+                    browser_clip = make_browser_clip(list(result.shots), url, audio)
+                else:
+                    print(f"  [browser] no screenshots ({result.source}: {result.reason or result.stderr.strip()})"
+                          " — holding the editor instead", file=sys.stderr)
+
+            if browser_clip is not None:
+                clip = browser_clip
+            elif action == "browser":
+                clip = make_hold_clip(
+                    title, files_state, active_file, terminal_lines, audio,
+                    completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                )
+            elif action in VIEW_ACTIONS:
                 reveal = step.get("reveal", "progressive")
                 if action == "diagram":
                     diagram = step.get("diagram") or {}
@@ -3058,7 +3179,9 @@ def main():
             else:
                 target = step.get("file") or active_file
                 add_code = step.get("add", "")
-                cmd = step.get("cmd", "").strip()
+                if action == "serve":
+                    serve_cmd = step.get("cmd", "").strip()
+                cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
                 output = step.get("output", "")
                 
                 if action == "open":
@@ -3066,7 +3189,7 @@ def main():
                         files_state[target] = ""
                     clip = make_hold_clip(
                         title, files_state, target, terminal_lines, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
+                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
                     )
                 elif action == "create":
                     if target not in files_state:
@@ -3075,24 +3198,23 @@ def main():
                         cell_add = _notebook_cell_add(add_code, active_cell_code)
                         clip = make_type_clip(
                             title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
+                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
                         )
                     else:
                         clip = make_hold_clip(
                             title, files_state, target, terminal_lines, audio, focus=focus,
-                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
+                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
                         )
-                elif action == "run":
+                elif action in sm.TERMINAL_ACTIONS:
                     real_output = output
                     if EXECUTE_RUN_STEPS and cmd:
                         _show_execute_banner()
-                        result = code_runner.execute(files_state, cmd, code_runner.RunnerConfig())
+                        result = code_runner.run_step(
+                            step, files_state, code_runner.RunnerConfig(), workspace=clip_ws,
+                        )
                         if result.source in ("executed", "cached"):
-                            real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                            if result.exit_code != 0:
-                                real_output = code_runner.condense_traceback(real_output)
-                            if result.timed_out:
-                                real_output = result.stderr
+                            real_output = code_runner.display_output(result)
+                            files_state.update(result.files)
                         else:
                             _note_execute_fallback(result, cmd)
 
@@ -3107,7 +3229,7 @@ def main():
                         completed_cells=completed_cells,
                         active_code=active_cell_code,
                         exec_n=exec_n,
-                        ide=ide,
+                        ide=ide, chrome=step_chrome,
                     )
                 else:  # type
                     if target not in files_state:
@@ -3115,13 +3237,16 @@ def main():
                     cell_add = _notebook_cell_add(add_code, active_cell_code)
                     clip = make_type_clip(
                         title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
+                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
                     )
             
             video_clips.append(sync_clip_to_audio(clip, audio))
             
         except Exception as e:
             print(f"  Error: {e}", file=sys.stderr)
+
+    if clip_ws is not None:
+        clip_ws.close()  # stops a server the script left running
 
     if not video_clips:
         raise SystemExit("No video clips were generated.")

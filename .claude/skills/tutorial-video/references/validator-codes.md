@@ -7,12 +7,22 @@
 | Code | Cause | Fix |
 |---|---|---|
 | `E-SCHEMA` | Malformed JSON structure or invalid field types. | Ensure JSON matches `Script` and `Step` schema in `script_model.py`. |
-| `E-ACTION` | Unknown action string. | Use supported actions: `type`, `create`, `open`, `run`, `slide`, `diagram`, `whiteboard`, `math`, `listing`, `switch_scene`. |
+| `E-ACTION` | Unknown action string. | Use supported actions: `type`, `create`, `open`, `run`, `serve`, `request`, `stop`, `slide`, `diagram`, `whiteboard`, `math`, `listing`, `switch_scene`. |
 | `E-NO-PAYLOAD` | `type` or `create` step has empty or whitespace-only `add`. | Provide non-empty code to type in `add`. |
 | `E-LATEX-IN-CODE` | LaTeX formula detected in code editor string (`\frac`, `\sum`, `$...$`). | Use `"action": "math"` for mathematical formulas instead of typing them into code files. |
 | `E-FILE-UNKNOWN` | `open` references a file that has not been created yet. | Use `create` first to initialize the file before calling `open`. |
 | `E-CMD-FILE` | `run` command references a file that does not exist in the script at this point. | Check filename spelling in `cmd` and ensure the target file was created in an earlier step. |
-| `E-OUTPUT-MISMATCH` | Scripted `output` does not match the actual execution stdout/stderr when validated with `--execute`. | Update `output` to match the exact string produced by the runtime execution. |
+| `E-OUTPUT-MISMATCH` | Scripted `output` does not match the real output when validated with `--execute` (timings, addresses, ports, dates and a stack's own noise are ignored). | Run `validate_script.py --fill-outputs` to write the real output, or fix the code. |
+| `E-STACK` | `workspace.stack` names no file in `stacks/`, or its environment could not be built. | Use a shipped stack (`python`, `django`, `fastapi`, `flask`, `node`, `express`, `react-vite`, `go`, `rust`) or add `stacks/<name>.toml`. |
+| `E-SERVE-WORKSPACE` | `serve`/`request`/`stop` in a script without a workspace. | Add `"workspace": true` or `"workspace": {"stack": "..."}`. |
+| `E-SERVE-CMD` | `serve` step without a `cmd`. | e.g. `"cmd": "uvicorn main:app --port 8000"`. |
+| `E-SERVER-RUNNING` | A second `serve` while one is running. | Add a `stop` step first. |
+| `E-NO-SERVER` | `request` or `stop` with no server running. | Add a `serve` step before it. |
+| `E-REQUEST-METHOD` | Unknown HTTP method. | GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS. |
+| `E-REQUEST-URL` | `request.url` points somewhere other than the lesson's own server. | Use a path like `"/items/1"`. |
+| `E-BROWSER-ACTION` | A `browser` step's `do` list is malformed. | Each item is one of `{"click": sel}`, `{"type": [sel, text]}`, `{"press": key}`, `{"wait": sel}`. |
+| `E-BROWSER-FAILED` | With `--execute`: a page action failed (selector not found, timeout). | Check the selector; give the element an `id`. |
+| `E-SERVE-FAILED` | With `--execute`: the server never printed its ready line, or a server step could not run. | Check the server's output in the hint; set `ready` on the step if it prints no local URL. |
 | `E-OUTPUT-UNGROUNDED` | `output` contains words or identifiers that were never printed or created in the code so far. | Ensure the code actually computes or prints what is written in `output`. |
 | `E-OUTPUT-EXCEEDS-PRINTS` | `output` contains more output lines than `print()` calls in non-looping code. | Ensure every printed line corresponds to actual code execution. |
 | `E-SAY-WRONG-STEP` | Narration mentions an identifier (class/function/variable) before it has been typed. | Only narrate concepts and identifiers that are on screen in this step or preceding steps. |
@@ -31,6 +41,7 @@
 
 | Code | Cause | Fix |
 |---|---|---|
+| `W-BROWSER-UNAVAILABLE` | No Playwright extra or no Chromium-family browser on this machine. | `uv sync --extra browser` and install Chrome/Chromium/Edge, or set `SYNC_VIDEO_BROWSER`. |
 | `W-SAY-CODE-MISMATCH` | A step introduces a new class, function, or variable name, but the narration does not mention it. | Mention the declared identifier (or a natural variation) in the step's `say` string. |
 | `W-CODE-WIDTH` | Source code line exceeds 72 characters. | Wrap long lines so code fits cleanly in the editor window without gutter overflow. |
 | `W-SAY-LENGTH` | Slide bullet exceeds 70 characters, or narration is under 4 words or over 70 words. | Keep bullets concise (<= 70 chars) and maintain natural, balanced narration pacing. |

@@ -1,0 +1,4 @@
+language = "rust"
+description = "Cargo projects (offline; std only unless crates are vendored)"
+ignore = ["target"]
+notes = "Include Cargo.toml and src/main.rs. Run with `cargo run`, test with `cargo test`."

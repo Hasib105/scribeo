@@ -1,0 +1,14 @@
+extends = "node"
+description = "React components tested with Vitest + Testing Library (jsdom)"
+version = "18"
+packages = ["react@{version}", "react-dom@{version}", "vite@5", "@vitejs/plugin-react@4",
+            "vitest@2", "jsdom@25", "@testing-library/react@16"]
+ignore = ["dist", ".vite"]
+normalize = ['Start at\s+\d{2}:\d{2}:\d{2}', 'Duration\s+.*']
+ready = 'Local:\s+(http://\S+)'
+notes = """Files are .jsx. Give the project package.json with "type": "module" and a
+vite.config.js with `plugins: [react()]` and `cacheDir: '.vite'` (keeps Vite's cache in the
+workspace, not the shared node_modules); add `test: { environment: 'jsdom' }` for vitest.
+Serve with `vite --port 5173`, then `browser` steps show the page:
+{"action": "browser", "url": "/", "do": [{"click": "#id"}, {"type": ["#id", "text"]}]}.
+Give clickable elements an id. Test with `vitest run`."""

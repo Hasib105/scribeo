@@ -1,0 +1,7 @@
+extends = "python"
+description = "Flask web framework"
+version = "3.1"
+packages = ["flask~={version}.0"]
+normalize = ['Debugger PIN: [\d-]+']
+ready = 'Running on (http://\S+)'
+notes = "Serve with `flask --app app run --port 5000`. Test with app.test_client() and pytest."

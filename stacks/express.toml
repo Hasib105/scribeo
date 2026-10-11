@@ -1,0 +1,6 @@
+extends = "node"
+description = "Express web server"
+version = "4"
+packages = ["express@{version}"]
+notes = """Serve with `node server.js`; print the URL (e.g. `listening on http://localhost:3000`)
+so the serve step knows the server is up."""

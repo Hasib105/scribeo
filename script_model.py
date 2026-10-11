@@ -13,16 +13,26 @@ and giving validate_script.py real teeth is what makes that check meaningful.
 
 from __future__ import annotations
 
+import json
+import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CODE_ACTIONS = frozenset({"type", "open", "create", "run"})
+#: Steps drawn as a command line plus its output in the terminal panel. `run`
+#: executes and exits; `serve` starts a background dev server, `request` sends
+#: it an HTTP request (shown as the equivalent curl), `stop` interrupts it.
+TERMINAL_ACTIONS = frozenset({"run", "serve", "request", "stop"})
+#: Steps that need a running server. `browser` opens a page on it and is drawn
+#: as a browser window, not in the terminal.
+SERVER_ACTIONS = frozenset({"serve", "request", "stop", "browser"})
+CODE_ACTIONS = frozenset({"type", "open", "create"}) | TERMINAL_ACTIONS
 # "listing" and "slide" are recognized by schema even before their renderers
 # land (Phase 5) — validate_script warns rather than errors on those until then.
 VIEW_ACTIONS = frozenset({"diagram", "math", "whiteboard", "listing", "slide"})
-KNOWN_ACTIONS = CODE_ACTIONS | VIEW_ACTIONS | {"switch_scene"}
+KNOWN_ACTIONS = CODE_ACTIONS | VIEW_ACTIONS | {"switch_scene", "browser"}
 
 # Actions the CURRENT renderer (sync_video_gen.py) actually has a clip factory
 # for. Anything in KNOWN_ACTIONS but not here is schema-valid but would still
@@ -140,6 +150,26 @@ class Step(BaseModel):
     slide: Slide | None = None
     listing: Listing | None = None
     duration: float | None = None
+    # -- request / serve ----------------------------------------------------
+    method: str = ""
+    #: a path on the running server ("/items/1"), or a full localhost URL
+    url: str = ""
+    #: request body: an object or list is sent as JSON, a string as-is
+    body: dict | list | str | None = None
+    headers: dict[str, str] | None = None
+    #: show the status line first, like `curl -i` without the headers
+    status: bool = False
+    #: `serve`: regex for the server's "I'm up" line (default: the stack's,
+    #: else the first local URL the server prints)
+    ready: str = ""
+    # -- browser --------------------------------------------------------------
+    #: actions on the page: {"click": sel}, {"type": [sel, text]},
+    #: {"press": key}, {"wait": sel}; a screenshot follows each
+    do: list[dict] | None = None
+    #: capture a few frames after each click/press so CSS motion shows
+    animate: bool = False
+    #: force the terminal panel on/off for this step (default: terminal_plan)
+    terminal: bool | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -156,9 +186,110 @@ class Script(BaseModel):
     language: str = ""
     intent: str = ""
     domain: str = ""
+    #: `true` (or an options object, reserved for stacks) runs every `run` step
+    #: in one persistent work dir instead of a fresh one each — see workspace.py.
+    workspace: bool | dict = False
+    #: "auto" shows the terminal only when a step needs it, "show" keeps it
+    #: always on. Blank: "auto" for workspace scripts, "show" otherwise.
+    terminal: Literal["", "auto", "show"] = ""
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
+
+
+_PORT_PATTERNS = (
+    re.compile(r"(?:--port|-p)[ =](\d{2,5})\b"),
+    re.compile(r"\brunserver\s+(?:[\w.]+:)?(\d{2,5})\b"),
+    re.compile(r":(\d{4,5})\b"),
+)
+#: Where common dev servers listen when the command names no port.
+_DEFAULT_PORTS = (("runserver", "8000"), ("uvicorn", "8000"), ("flask", "5000"),
+                  ("vite", "5173"), ("npm run dev", "5173"))
+
+
+def serve_port(cmd: str) -> str:
+    """The port a `serve` command will listen on, as far as its text says."""
+    for pattern in _PORT_PATTERNS:
+        m = pattern.search(cmd or "")
+        if m:
+            return m.group(1)
+    for marker, port in _DEFAULT_PORTS:
+        if marker in (cmd or ""):
+            return port
+    return ""
+
+
+def request_url(step: dict, port: str = "") -> str:
+    """The URL a `request` step targets, as the viewer sees it."""
+    url = (step.get("url") or "/").strip()
+    if url.startswith(("http://", "https://")):
+        return url
+    host = f"localhost:{port}" if port else "localhost"
+    return f"http://{host}{url if url.startswith('/') else '/' + url}"
+
+
+def terminal_command(step: dict, port: str = "") -> str:
+    """The command line a terminal step shows after `$ `."""
+    action = step.get("action", "run")
+    if action == "request":
+        parts = ["curl", "-s"]
+        if step.get("status"):
+            parts.append("-i")
+        method = (step.get("method") or "GET").upper()
+        body = step.get("body")
+        if method != "GET" or body is not None:
+            parts += ["-X", method]
+        for key, value in (step.get("headers") or {}).items():
+            parts += ["-H", shlex.quote(f"{key}: {value}")]
+        if isinstance(body, (dict, list)):
+            parts += ["-H", shlex.quote("Content-Type: application/json"),
+                      "-d", shlex.quote(json.dumps(body, separators=(",", ":")))]
+        elif isinstance(body, str):
+            parts += ["-d", shlex.quote(body)]
+        parts.append(request_url(step, port))
+        return " ".join(parts)
+    if action == "stop":
+        return "^C"
+    if action == "browser":
+        return f"open {request_url(step, port)}"
+    return (step.get("cmd") or "").strip()
+
+
+def terminal_plan(data: dict) -> list[tuple[bool, str]] | None:
+    """Per step: (show the terminal panel, status badge). None means the
+    classic layout — terminal always on, no badge — which every script that
+    predates this keeps.
+
+    In "auto" the terminal appears when its output is the point (`run`,
+    `request`), stays while the narration is still on that output (`open`,
+    view steps), and collapses when code is typed again. A dev server's
+    startup log is noise: `serve` shows a badge instead, `stop` removes it.
+    """
+    mode = data.get("terminal") or ("auto" if uses_workspace(data) else "show")
+    if mode == "show":
+        return None
+    plan, shown, badge, port = [], False, "", ""
+    for step in data.get("steps") or []:
+        action = step.get("action", "type")
+        if action == "serve":
+            port = serve_port(step.get("cmd") or "")
+            badge = f"running · localhost:{port}" if port else "server running"
+        elif action == "stop":
+            badge = ""
+        if step.get("terminal") is not None:
+            shown = bool(step["terminal"])
+        elif action in ("run", "request"):
+            shown = True
+        elif action in ("create", "type", "serve", "stop"):
+            shown = False
+        plan.append((shown, badge))
+    return plan
+
+
+def uses_workspace(data: dict) -> bool:
+    """Whether a script's `run` steps share one persistent work dir."""
+    ws = data.get("workspace")
+    return ws is True or isinstance(ws, dict)
 
 
 # ---------------------------------------------------------------------------
@@ -290,6 +421,7 @@ def simulate(data: dict) -> list[StepState]:
     terminal_lines: list[str] = []
     pending_by_file: dict[str, tuple[int, int]] = {}
     out: list[StepState] = []
+    serve_cmd = ""
 
     for i, step in enumerate(data.get("steps") or []):
         action = step.get("action", "type")
@@ -299,7 +431,7 @@ def simulate(data: dict) -> list[StepState]:
         terminal_before = list(terminal_lines)
         added_range = None
 
-        if action in VIEW_ACTIONS or action == "switch_scene":
+        if action in VIEW_ACTIONS or action in ("switch_scene", "browser"):
             pass
         elif action == "open":
             if target not in files:
@@ -315,8 +447,10 @@ def simulate(data: dict) -> list[StepState]:
                 files[target] += add_code
                 end = _line_count(files[target])
                 added_range = (start, end)
-        elif action == "run":
-            cmd = (step.get("cmd") or "").strip()
+        elif action in TERMINAL_ACTIONS:
+            if action == "serve":
+                serve_cmd = (step.get("cmd") or "").strip()
+            cmd = terminal_command(step, serve_port(serve_cmd))
             output = step.get("output") or ""
             if cmd:
                 terminal_lines.append(f"$ {cmd}")

@@ -188,6 +188,7 @@ paths through `paths.py`.
 
 ```bash
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
 ```
 
 Hard-fails on fabricated terminal output, narration/code mismatches, unknown

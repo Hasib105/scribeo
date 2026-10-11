@@ -144,6 +144,121 @@ Every code addition (`create` or `type`) must be paired with a corresponding `ru
 
 ---
 
+### 5. Tools, frameworks and a persistent workspace
+
+A `run` step can call a project tool, not just `python file.py`:
+
+| `cmd` | Needs in `files` |
+|---|---|
+| `pytest -q test_cart.py`, `python -m pytest -k add` | — |
+| `python -m unittest -v` | — |
+| `python manage.py migrate` / `test` / `check` | `manage.py` |
+| `npm test`, `npm run build`, `node --test` | `package.json` (npm only) |
+| `go test ./...` | — |
+| `cargo test`, `cargo run` | `Cargo.toml` |
+
+Arguments are forwarded to the tool as written; any that point outside the
+work dir (`../x`, `/etc`, `C:\\x`) are refused. A tool that isn't installed is
+reported as unavailable — it never falls back to plain `python`.
+
+By default every `run` starts from a clean directory. When a lesson builds on
+what an earlier command left behind (`migrate` then `test`, `npm install` then
+`npm test`), set top-level `"workspace": true`: all `run` steps then share one
+persistent directory, exactly like the viewer's own terminal.
+
+#### Stacks — frameworks without engine code
+
+For a framework, name a stack instead of `true`:
+
+```json
+"workspace": {"stack": "django", "version": "5.1"}
+```
+
+Shipped: `python`, `django`, `fastapi`, `flask`, `node`, `express`,
+`react-vite`, `go`, `rust` (one TOML each in `stacks/`; add a framework by
+adding a file). The stack's packages are installed once per machine into
+`.cache/envs/`, and **every CLI they install becomes a valid `cmd`** —
+`django-admin startproject mysite .`, `uvicorn main:app`, `vitest run`.
+
+Files a command generates (`startproject`, `startapp`, `makemigrations`)
+appear in the explorer on their own. `type` or `create` on one of them
+appends below what the command wrote — e.g. `INSTALLED_APPS += ["shop"]` at
+the end of `settings.py`. Never retype a generated file. Each stack's own
+authoring notes live in its TOML `notes` field.
+
+#### Servers — serve, request, stop
+
+A workspace can run one dev server in the background:
+
+```json
+{"action": "serve", "cmd": "uvicorn main:app --port 8000", "say": "..."},
+{"action": "request", "url": "/items/1", "say": "..."},
+{"action": "request", "method": "POST", "url": "/items", "body": {"name": "pen"}, "say": "..."},
+{"action": "request", "url": "/items/1", "status": true, "say": "..."},
+{"action": "stop", "say": "..."}
+```
+
+- `serve` waits for the server's ready line (the stack's `ready`, a step's own
+  `ready` regex, or else the first local URL it prints) and shows its startup
+  log. Requests go to the URL it printed, so the port is never guessed.
+- `request` is drawn as the equivalent `curl` command; the output is the
+  response body (`"status": true` adds the `HTTP/1.1 200 OK` line). `body`
+  as an object/list is sent as JSON. URLs are paths on the lesson's server.
+- Editing code between requests restarts the server before the next one, the
+  way a dev server's reloader would (in-memory state starts over).
+- `stop` shows `^C` and the server's own shutdown log. A server still running
+  at the end of the script is stopped automatically.
+
+#### Frontends — browser steps
+
+With a server running, a `browser` step opens a page, does what it says and
+shows the result in a browser window — a real 2x screenshot after each action,
+with a cursor that travels to what is clicked and typing that appears as it
+happens:
+
+```json
+{"action": "serve", "cmd": "vite --port 5173", "say": "..."},
+{"action": "browser", "url": "/", "do": [{"click": "#add"}, {"click": "#add"}], "say": "..."},
+{"action": "browser", "url": "/", "do": [{"type": ["#name", "Ana"]}], "say": "..."}
+```
+
+Actions: `{"click": sel}`, `{"type": [sel, text]}`, `{"press": key}`,
+`{"wait": sel}` (e.g. `"text=Count: 2"`). Give clickable elements an `id`.
+Each `browser` step loads the page fresh. `"animate": true` captures a few
+extra frames after clicks so CSS transitions show. The step's `output` is the
+page's visible text — `--fill-outputs` writes it, the validator compares it.
+
+Needs `uv sync --extra browser` and an installed Chrome, Chromium or Edge (no
+browser download; `SYNC_VIDEO_BROWSER=/path/to/chrome` to pick one). Without
+them the validator warns and the video holds the editor instead.
+
+#### Terminal only when needed
+
+Workspace scripts default to `"terminal": "auto"`: the terminal panel is
+hidden while code is typed (the editor gets the full height), slides in for
+`run` and `request` output, stays while the narration is still on that
+output, and collapses at the next code change. `serve` shows a small
+"● running · localhost:PORT" badge instead of startup logs. Force it per step
+with `"terminal": true/false`, or keep the classic always-on panel with
+top-level `"terminal": "show"`. Scripts without a workspace are unchanged.
+
+#### Lessons about guarded modules
+
+The runner's safety gate refuses imports like `signal` or `subprocess`. A
+lesson *about* one of them can exempt it: `"workspace": {"allow": ["signal"]}`
+(module names, bare calls, `module.attr`, or a pattern gate's reason text).
+
+**Leave `output` empty and fill it from the code** instead of writing it:
+
+```bash
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs
+```
+
+That runs every step, writes the real transcript into each empty `output`,
+saves the file, then validates. `--refill` overwrites outputs already there.
+Timings, memory addresses, ports and dates are ignored when outputs are
+compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
+
 ## Instructor Narration & Grounding Rules
 
 ### 1. Grounding (Crucial for `validate_script.py`)
