@@ -255,8 +255,12 @@ def open_workspace(data: dict, *, log=print):
 
     if not sm.uses_workspace(data):
         return None
+    ws_opts = data["workspace"] if isinstance(data["workspace"], dict) else {}
+    # A script may exempt what its lesson is about — "allow": ["signal"] for a
+    # lesson on the signal module — on top of what its stack allows.
+    allow = frozenset(str(a) for a in ws_opts.get("allow") or [])
     chosen = from_script(data)
     if chosen is None:
-        return Workspace()
+        return Workspace(allow=allow)
     stack, version = chosen
-    return Workspace(stack_env=ensure_env(stack, version, log=log))
+    return Workspace(stack_env=ensure_env(stack, version, log=log), allow=allow)

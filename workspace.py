@@ -68,10 +68,12 @@ class Workspace:
     `close()`; the directory is removed, the snapshots are kept."""
 
     def __init__(self, snapshot_dir: Path | str | None = None, *,
-                 stack_env: StackEnv | None = None):
+                 stack_env: StackEnv | None = None, allow: frozenset[str] = frozenset()):
         self.root = Path(tempfile.mkdtemp(prefix="ctvg_ws_")).resolve()
         self.snapshot_dir = Path(snapshot_dir or WORKSPACE_CACHE_DIR)
         self.stack_env = stack_env
+        #: the script's own safety-gate exemptions, on top of the stack's
+        self.extra_allow = frozenset(allow)
         self.chain = ""
         #: files a command created (not the script's own): name -> the content
         #: the command left. Unchanged ones are results, not inputs.
@@ -133,7 +135,8 @@ class Workspace:
 
     @property
     def allow(self) -> frozenset[str]:
-        return frozenset(self.stack_env.stack.allow) if self.stack_env else frozenset()
+        stack = frozenset(self.stack_env.stack.allow) if self.stack_env else frozenset()
+        return stack | self.extra_allow
 
     @property
     def normalize_rules(self) -> tuple[str, ...]:

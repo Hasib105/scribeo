@@ -232,6 +232,22 @@ Needs `uv sync --extra browser` and an installed Chrome, Chromium or Edge (no
 browser download; `SYNC_VIDEO_BROWSER=/path/to/chrome` to pick one). Without
 them the validator warns and the video holds the editor instead.
 
+#### Terminal only when needed
+
+Workspace scripts default to `"terminal": "auto"`: the terminal panel is
+hidden while code is typed (the editor gets the full height), slides in for
+`run` and `request` output, stays while the narration is still on that
+output, and collapses at the next code change. `serve` shows a small
+"● running · localhost:PORT" badge instead of startup logs. Force it per step
+with `"terminal": true/false`, or keep the classic always-on panel with
+top-level `"terminal": "show"`. Scripts without a workspace are unchanged.
+
+#### Lessons about guarded modules
+
+The runner's safety gate refuses imports like `signal` or `subprocess`. A
+lesson *about* one of them can exempt it: `"workspace": {"allow": ["signal"]}`
+(module names, bare calls, `module.attr`, or a pattern gate's reason text).
+
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash

@@ -194,3 +194,17 @@ def test_validator_catches_server_steps_out_of_order():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_terminal_shows_only_when_needed():
+    steps = [{"action": "create", "file": "main.py"}, {"action": "serve", "cmd": "uvicorn main:app --port 8001"},
+             {"action": "request", "url": "/"}, {"action": "open", "file": "main.py"},
+             {"action": "type", "file": "main.py"}, {"action": "run", "cmd": "pytest -q"},
+             {"action": "type", "file": "main.py", "terminal": True}, {"action": "stop"}]
+    plan = sm.terminal_plan({"workspace": True, "steps": steps})
+    assert plan is not None
+    assert [shown for shown, _ in plan] == [False, False, True, True, False, True, True, False]
+    assert plan[1][1] == "running · localhost:8001" and plan[-1][1] == ""
+    # Scripts without a workspace keep the classic layout, as does "show".
+    assert sm.terminal_plan({"steps": steps}) is None
+    assert sm.terminal_plan({"workspace": True, "terminal": "show", "steps": steps}) is None

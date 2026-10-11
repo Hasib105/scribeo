@@ -168,6 +168,8 @@ class Step(BaseModel):
     do: list[dict] | None = None
     #: capture a few frames after each click/press so CSS motion shows
     animate: bool = False
+    #: force the terminal panel on/off for this step (default: terminal_plan)
+    terminal: bool | None = None
 
     model_config = ConfigDict(extra="forbid")
 
@@ -187,6 +189,9 @@ class Script(BaseModel):
     #: `true` (or an options object, reserved for stacks) runs every `run` step
     #: in one persistent work dir instead of a fresh one each — see workspace.py.
     workspace: bool | dict = False
+    #: "auto" shows the terminal only when a step needs it, "show" keeps it
+    #: always on. Blank: "auto" for workspace scripts, "show" otherwise.
+    terminal: Literal["", "auto", "show"] = ""
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
@@ -248,6 +253,37 @@ def terminal_command(step: dict, port: str = "") -> str:
     if action == "browser":
         return f"open {request_url(step, port)}"
     return (step.get("cmd") or "").strip()
+
+
+def terminal_plan(data: dict) -> list[tuple[bool, str]] | None:
+    """Per step: (show the terminal panel, status badge). None means the
+    classic layout — terminal always on, no badge — which every script that
+    predates this keeps.
+
+    In "auto" the terminal appears when its output is the point (`run`,
+    `request`), stays while the narration is still on that output (`open`,
+    view steps), and collapses when code is typed again. A dev server's
+    startup log is noise: `serve` shows a badge instead, `stop` removes it.
+    """
+    mode = data.get("terminal") or ("auto" if uses_workspace(data) else "show")
+    if mode == "show":
+        return None
+    plan, shown, badge, port = [], False, "", ""
+    for step in data.get("steps") or []:
+        action = step.get("action", "type")
+        if action == "serve":
+            port = serve_port(step.get("cmd") or "")
+            badge = f"running · localhost:{port}" if port else "server running"
+        elif action == "stop":
+            badge = ""
+        if step.get("terminal") is not None:
+            shown = bool(step["terminal"])
+        elif action in ("run", "request"):
+            shown = True
+        elif action in ("create", "type", "serve", "stop"):
+            shown = False
+        plan.append((shown, badge))
+    return plan
 
 
 def uses_workspace(data: dict) -> bool:
