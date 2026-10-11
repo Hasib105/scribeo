@@ -144,6 +144,39 @@ Every code addition (`create` or `type`) must be paired with a corresponding `ru
 
 ---
 
+### 5. Tools, frameworks and a persistent workspace
+
+A `run` step can call a project tool, not just `python file.py`:
+
+| `cmd` | Needs in `files` |
+|---|---|
+| `pytest -q test_cart.py`, `python -m pytest -k add` | — |
+| `python -m unittest -v` | — |
+| `python manage.py migrate` / `test` / `check` | `manage.py` |
+| `npm test`, `npm run build`, `node --test` | `package.json` (npm only) |
+| `go test ./...` | — |
+| `cargo test`, `cargo run` | `Cargo.toml` |
+
+Arguments are forwarded to the tool as written; any that point outside the
+work dir (`../x`, `/etc`, `C:\\x`) are refused. A tool that isn't installed is
+reported as unavailable — it never falls back to plain `python`.
+
+By default every `run` starts from a clean directory. When a lesson builds on
+what an earlier command left behind (`migrate` then `test`, `npm install` then
+`npm test`), set top-level `"workspace": true`: all `run` steps then share one
+persistent directory, exactly like the viewer's own terminal.
+
+**Leave `output` empty and fill it from the code** instead of writing it:
+
+```bash
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs
+```
+
+That runs every step, writes the real transcript into each empty `output`,
+saves the file, then validates. `--refill` overwrites outputs already there.
+Timings, memory addresses, ports and dates are ignored when outputs are
+compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
+
 ## Instructor Narration & Grounding Rules
 
 ### 1. Grounding (Crucial for `validate_script.py`)

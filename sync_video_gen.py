@@ -36,6 +36,7 @@ from canvas import (
     MUTED,
     ORANGE,
     PANEL,
+    RED,
     SIDEBAR,
     TERM_BG,
     TEXT,
@@ -46,6 +47,7 @@ from canvas import (
     parts_rebuild_formula,
 )
 from paths import MANIM_CACHE_DIR
+from workspace import Workspace
 
 # Parallelization settings
 NUM_WORKERS = min(os.cpu_count() or 4, 8)  # Cap at 8 workers
@@ -1341,6 +1343,24 @@ MAX_OUT_LINES = 10     # cap Out[] height so one noisy cell can't eat the frame
 MAX_CODE_LINES = 22    # tall cells scroll internally rather than blowing the layout
 
 
+#: Colour terminal result lines the way a real terminal does: a failure red, a
+#: pass green. `main()` turns it on for scripts that run tools (`pytest`,
+#: `npm test`) or use a workspace, and only for those, so every older video
+#: renders pixel-identical.
+STATUS_COLORS = False
+_FAIL_LINE = re.compile(r"\b(?:FAILED|FAIL|ERROR|failed|errors?)\b|^E\s|✖|\bnot ok\b|^Traceback|\w+Error:")
+_PASS_LINE = re.compile(r"\b(?:PASSED|passed|OK)\b|^ok\b|✔")
+
+
+def _status_color(text: str):
+    """RED, GREEN, or None for an ordinary output line."""
+    if _FAIL_LINE.search(text):
+        return RED
+    if _PASS_LINE.search(text):
+        return GREEN
+    return None
+
+
 def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
     """Hard-wrap terminal lines (continuation indented) and truncate with an
     explicit marker instead of silently clipping off the right edge / top.
@@ -1907,7 +1927,8 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     )
     ty = term_top
     for text, is_cmd in wrapped:
-        draw.text((sidebar_w + VS_PAD, ty), text, fill=(green if is_cmd else text_color), font=term_font)
+        fill = green if is_cmd else ((STATUS_COLORS and _status_color(text)) or text_color)
+        draw.text((sidebar_w + VS_PAD, ty), text, fill=fill, font=term_font)
         ty += term_line_h
 
     return img
@@ -2884,6 +2905,10 @@ def main():
 
     if not steps:
         raise SystemExit(f"{script_path} has no steps.")
+    global STATUS_COLORS
+    STATUS_COLORS = sm.uses_workspace(data) or any(
+        languages.is_tool_command(s.get("cmd") or "") for s in steps if s.get("action") == "run"
+    )
 
     print(f"Script:  {script_path}")
     print(f"Output:  {out_path}")
@@ -2945,6 +2970,9 @@ def main():
     
     # Prepare clip generation tasks
     clip_tasks = []
+    # A script that opts into a persistent workspace gets one per pass; the
+    # second pass replays the first from the run cache (see workspace.py).
+    plan_ws = Workspace() if sm.uses_workspace(data) else None
     for i, step in enumerate(steps):
         action = step.get("action", "type")
         target = step.get("file") or active_file
@@ -2982,13 +3010,9 @@ def main():
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:
                 _show_execute_banner()
-                result = code_runner.execute(files, cmd, code_runner.RunnerConfig())
+                result = code_runner.execute(files, cmd, code_runner.RunnerConfig(), workspace=plan_ws)
                 if result.source in ("executed", "cached"):
-                    real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                    if result.exit_code != 0:
-                        real_output = code_runner.condense_traceback(real_output)
-                    if result.timed_out:
-                        real_output = result.stderr
+                    real_output = code_runner.display_output(result)
                 else:
                     _note_execute_fallback(result, cmd)
 
@@ -3013,6 +3037,7 @@ def main():
 
     # Generate clips sequentially (moviepy has thread locks that prevent multiprocessing)
     video_clips = []
+    clip_ws = Workspace() if sm.uses_workspace(data) else None
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
          active_cell_code, audio_path, states, step_index,
@@ -3086,13 +3111,11 @@ def main():
                     real_output = output
                     if EXECUTE_RUN_STEPS and cmd:
                         _show_execute_banner()
-                        result = code_runner.execute(files_state, cmd, code_runner.RunnerConfig())
+                        result = code_runner.execute(
+                            files_state, cmd, code_runner.RunnerConfig(), workspace=clip_ws,
+                        )
                         if result.source in ("executed", "cached"):
-                            real_output = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                            if result.exit_code != 0:
-                                real_output = code_runner.condense_traceback(real_output)
-                            if result.timed_out:
-                                real_output = result.stderr
+                            real_output = code_runner.display_output(result)
                         else:
                             _note_execute_fallback(result, cmd)
 

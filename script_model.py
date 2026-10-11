@@ -156,9 +156,18 @@ class Script(BaseModel):
     language: str = ""
     intent: str = ""
     domain: str = ""
+    #: `true` (or an options object, reserved for stacks) runs every `run` step
+    #: in one persistent work dir instead of a fresh one each — see workspace.py.
+    workspace: bool | dict = False
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
+
+
+def uses_workspace(data: dict) -> bool:
+    """Whether a script's `run` steps share one persistent work dir."""
+    ws = data.get("workspace")
+    return ws is True or isinstance(ws, dict)
 
 
 # ---------------------------------------------------------------------------

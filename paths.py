@@ -40,6 +40,9 @@ RUNS_CACHE_DIR = CACHE_DIR / "runs"
 #: persistent on purpose: a per-run cache means recompiling the standard
 #: library on every single step, which is slower than the step's timeout.
 TOOLCHAIN_CACHE_DIR = CACHE_DIR / "toolchains"
+#: snapshots of persistent `run` workspaces, one per step, content-addressed
+#: by every file and command that led to it (see workspace.py).
+WORKSPACE_CACHE_DIR = CACHE_DIR / "workspaces"
 
 #: vendored Material Icon Theme PNGs for the IDE explorer (see icons/README.md)
 ICONS_DIR = ROOT / "icons"

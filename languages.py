@@ -90,6 +90,15 @@ class Toolchain:
     #: (`go run`, `java` in source mode). None means the caller's run timeout,
     #: which is sized for interpreted code.
     build_timeout_s: float | None = None
+    #: A *tool* rather than a file launcher (`pytest`, `npm test`, `python
+    #: manage.py`): the authored arguments after the launcher are validated and
+    #: forwarded where the template says `{args}`, and no single source file is
+    #: required. Its probe must exit 0 — `python -m pytest --version` failing
+    #: means pytest is missing, not that it is merely quiet about its version.
+    passthrough: bool = False
+    #: A file the script must contain for this tool to make sense
+    #: (`manage.py`, `package.json`, `Cargo.toml`).
+    needs: str = ""
 
     @property
     def program(self) -> str:
@@ -105,6 +114,10 @@ class Language:
     lexer: str = ""
     scope_keywords: tuple[str, ...] = ()
     toolchains: tuple[Toolchain, ...] = ()
+    #: Project tools run against the whole workspace (test runners, framework
+    #: CLIs). Kept apart from `toolchains` so a missing tool never falls back
+    #: to a plain file launcher, which would run something else entirely.
+    tools: tuple[Toolchain, ...] = ()
     gate: str = "pattern"  # "ast" (Python only) | "pattern"
     deny: tuple[tuple[str, str], ...] = ()
 
@@ -120,6 +133,19 @@ _BRACE_SCOPE = (
     "sub", "type", "protocol", "extension",
 )
 
+_PY_ENV = (("PYTHONIOENCODING", "utf-8"), ("PYTHONDONTWRITEBYTECODE", "1"),
+           ("PYTHONHASHSEED", "0"), ("PYTHONUTF8", "1"))
+_PY_TOOL_ENV = (*_PY_ENV, ("NO_COLOR", "1"))
+# npm talks to the registry and nags by default; a render wants neither. Its
+# cache is the shared toolchain one, so a workspace snapshot never carries it.
+_NPM_ENV = (("NO_COLOR", "1"), ("npm_config_update_notifier", "false"),
+            ("npm_config_fund", "false"), ("npm_config_audit", "false"),
+            ("npm_config_prefer_offline", "true"), ("npm_config_cache", "{toolcache}/npm"))
+_GO_ENV = (("GOPROXY", "off"), ("GOFLAGS", "-mod=mod"), ("GOTOOLCHAIN", "local"),
+           ("GOCACHE", "{toolcache}/go-build"), ("GOPATH", "{toolcache}/go-path"),
+           ("GOMODCACHE", "{toolcache}/go-mod"), ("CGO_ENABLED", "0"))
+_CARGO_ENV = (("CARGO_HOME", "{toolcache}/cargo"), ("CARGO_TERM_COLOR", "never"))
+
 LANGUAGES: tuple[Language, ...] = (
     Language(
         name="python", exts=(".py", ".pyw", ".pyi"), lexer="python",
@@ -128,9 +154,30 @@ LANGUAGES: tuple[Language, ...] = (
             launchers=(("python",), ("python3",), ("py",)),
             probe=("{python}", "-VV"),
             run=("{python}", "-E", "-s", "-B", "{file}"),
-            env=(("PYTHONIOENCODING", "utf-8"), ("PYTHONDONTWRITEBYTECODE", "1"),
-                 ("PYTHONHASHSEED", "0"), ("PYTHONUTF8", "1")),
+            env=_PY_ENV,
         ),),
+        tools=(
+            Toolchain(
+                launchers=(("pytest",), ("python", "-m", "pytest"), ("python3", "-m", "pytest")),
+                probe=("{python}", "-m", "pytest", "--version"),
+                # No cache dir: a .pytest_cache would make the second run's
+                # output depend on the first (`--lf`, "rerun" hints).
+                run=("{python}", "-s", "-m", "pytest", "-p", "no:cacheprovider", "{args}"),
+                env=_PY_TOOL_ENV, passthrough=True, build_timeout_s=60.0,
+            ),
+            Toolchain(
+                launchers=(("python", "-m", "unittest"), ("python3", "-m", "unittest")),
+                probe=("{python}", "-c", "import unittest"),
+                run=("{python}", "-s", "-m", "unittest", "{args}"),
+                env=_PY_TOOL_ENV, passthrough=True,
+            ),
+            Toolchain(
+                launchers=(("python", "manage.py"), ("python3", "manage.py")),
+                probe=("{python}", "-c", "import django"),
+                run=("{python}", "-s", "manage.py", "{args}"),
+                env=_PY_TOOL_ENV, passthrough=True, needs="manage.py", build_timeout_s=60.0,
+            ),
+        ),
     ),
     Language(
         name="javascript", exts=(".js", ".mjs", ".cjs"), lexer="javascript",
@@ -149,6 +196,17 @@ LANGUAGES: tuple[Language, ...] = (
             run=("node", "--no-warnings", "{file}"),
             env=(("NODE_OPTIONS", ""), ("NODE_PATH", "")),
         ),),
+        tools=(
+            Toolchain(launchers=(("npm", "test"),), probe=("npm", "--version"),
+                      run=("npm", "test", "{args}"), env=_NPM_ENV,
+                      passthrough=True, needs="package.json", build_timeout_s=120.0),
+            Toolchain(launchers=(("npm", "run"),), probe=("npm", "--version"),
+                      run=("npm", "run", "{args}"), env=_NPM_ENV,
+                      passthrough=True, needs="package.json", build_timeout_s=120.0),
+            Toolchain(launchers=(("node", "--test"),), probe=("node", "--version"),
+                      run=("node", "--test", "{args}"), env=(("NO_COLOR", "1"),),
+                      passthrough=True, build_timeout_s=60.0),
+        ),
     ),
     Language(
         name="typescript", exts=(".ts", ".mts", ".cts"), lexer="typescript",
@@ -190,11 +248,12 @@ LANGUAGES: tuple[Language, ...] = (
             # GOCACHE is the shared persistent one — a throwaway build cache
             # means recompiling fmt and the runtime on every step, which alone
             # blows the timeout.
-            env=(("GOPROXY", "off"), ("GOFLAGS", "-mod=mod"), ("GOTOOLCHAIN", "local"),
-                 ("GOCACHE", "{toolcache}/go-build"), ("GOPATH", "{toolcache}/go-path"),
-                 ("GOMODCACHE", "{toolcache}/go-mod"), ("CGO_ENABLED", "0")),
+            env=_GO_ENV,
             build_timeout_s=90.0,
         ),),
+        tools=(Toolchain(launchers=(("go", "test"),), probe=("go", "version"),
+                         run=("go", "test", "{args}"), env=_GO_ENV,
+                         passthrough=True, build_timeout_s=120.0),),
     ),
     Language(
         name="rust", exts=(".rs",), lexer="rust", scope_keywords=_BRACE_SCOPE,
@@ -210,6 +269,13 @@ LANGUAGES: tuple[Language, ...] = (
             compile=("rustc", "-O", "--edition", "2021", "{file}", "-o", "{exe}"),
             run=("{exe}",),
         ),),
+        # --offline: a crate fetch fails loudly instead of stalling a render.
+        tools=tuple(
+            Toolchain(launchers=(("cargo", sub),), probe=("cargo", "--version"),
+                      run=("cargo", sub, "--offline", "{args}"), env=_CARGO_ENV,
+                      passthrough=True, needs="Cargo.toml", build_timeout_s=300.0)
+            for sub in ("run", "test")
+        ),
     ),
     Language(
         name="java", exts=(".java",), lexer="java", scope_keywords=_BRACE_SCOPE,
@@ -509,6 +575,8 @@ class CommandPlan:
     phase: str
     artifact: str = ""
     flags: tuple[str, ...] = field(default=())
+    #: Forwarded arguments for a passthrough tool (`-q test_cart.py`).
+    args: tuple[str, ...] = field(default=())
 
     @property
     def compiles(self) -> bool:
@@ -530,7 +598,7 @@ def _launcher_match(parts: list[str]) -> tuple[Language, Toolchain, int] | None:
     `go run` beats a hypothetical bare `go` and `bun run` beats `bun`."""
     best: tuple[Language, Toolchain, int] | None = None
     for lang in LANGUAGES:
-        for tool in lang.toolchains:
+        for tool in (*lang.toolchains, *lang.tools):
             for launcher in tool.launchers:
                 n = len(launcher)
                 if len(parts) >= n and tuple(parts[:n]) == launcher:
@@ -594,6 +662,8 @@ def resolve_command(cmd: str, files) -> tuple[CommandPlan | None, str]:
 
     lang, tool, n = match
     launcher, rest = parts[:n], parts[n:]
+    if tool.passthrough:
+        return _resolve_tool(lang, tool, launcher, rest, files)
 
     flags: list[str] = []
     targets: list[str] = []
@@ -632,6 +702,42 @@ def resolve_command(cmd: str, files) -> tuple[CommandPlan | None, str]:
     compile_only = len(launcher) == 1 and launcher[0] in _COMPILER_NAMES
     phase = PHASE_COMPILE if (tool.compile and compile_only) else PHASE_BOTH
     return CommandPlan(lang, tool, target, phase, _artifact_name(target, flags), tuple(flags)), ""
+
+
+# A path that climbs out of the work dir, or is absolute (POSIX, UNC, drive).
+# A bare drive prefix counts: `C:Windows` is drive-relative on Windows.
+_ESCAPING = re.compile(r"(?:^|[\\/=])\.\.(?:[\\/]|$)|^[\\/]|^[A-Za-z]:|=[\\/]|=[A-Za-z]:")
+
+
+def _resolve_tool(lang: Language, tool: Toolchain, launcher: list[str], rest: list[str],
+                  files) -> tuple[CommandPlan | None, str]:
+    """`pytest -q test_cart.py`, `python manage.py migrate`, `npm test`.
+
+    The arguments are the tool's business — a pytest `-k` expression, a Django
+    subcommand, a test id like `test_cart.py::test_add` — so they are forwarded
+    rather than parsed. What *is* checked is that none of them reaches outside
+    the work dir, since argv is still never handed to a shell."""
+    name = " ".join(launcher)
+    for token in rest:
+        if _ESCAPING.search(token):
+            return None, f"argument {token!r} to {name!r} points outside the workspace"
+    if tool.needs and tool.needs not in files:
+        return None, f"{name!r} needs {tool.needs!r} among the script's files"
+    target = next((t for t in rest if t in files), tool.needs)
+    return CommandPlan(lang, tool, target, PHASE_BOTH, args=tuple(rest)), ""
+
+
+def is_tool_command(cmd: str) -> bool:
+    """Whether `cmd` starts with a passthrough tool's launcher (`pytest`,
+    `npm test`), regardless of whether the script's files make it runnable."""
+    if not cmd or _SHELL_META.search(cmd):
+        return False
+    try:
+        parts = shlex.split(cmd, posix=(os.name != "nt"))
+    except ValueError:
+        return False
+    match = _launcher_match(parts)
+    return bool(match and match[1].passthrough)
 
 
 def _resolve_artifact(parts: list[str], files) -> tuple[CommandPlan | None, str]:

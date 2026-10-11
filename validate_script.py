@@ -23,6 +23,7 @@ Importable:
 from __future__ import annotations
 
 import ast
+import copy
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -30,7 +31,9 @@ from dataclasses import asdict, dataclass, field
 import catalog
 import code_runner
 import languages
+import normalize
 import script_model as sm
+from workspace import Workspace
 
 #: LaTeX commands worth catching in typed code (rule R6: math belongs in a
 #: `math` step). This is an explicit vocabulary rather than the older
@@ -579,6 +582,9 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         return Report(issues)
 
     origin = _identifier_origin(states)
+    # One persistent work dir for the whole script when it opts in; it cleans
+    # itself up when it goes out of scope, whichever return path is taken.
+    ws = Workspace() if execute and sm.uses_workspace(data) else None
 
     for st in states:
         step = st.step
@@ -619,7 +625,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             confirmed_by_execution = False
             if execute and cmd:
                 cfg = runner_cfg or code_runner.RunnerConfig()
-                result = code_runner.execute(st.files_after, cmd, cfg)
+                result = code_runner.execute(st.files_after, cmd, cfg, workspace=ws)
                 if result.source == "refused":
                     warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
                 elif result.source == "unavailable":
@@ -628,10 +634,16 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                          "Install the toolchain to check it, or confirm the output by hand.")
                 elif result.executed or result.source == "cached":
                     real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
-                    if real.rstrip("\n") != output.rstrip("\n"):
+                    # Either the raw text or what the terminal panel shows
+                    # (a condensed traceback) is a faithful transcript.
+                    wanted = normalize.for_compare(output)
+                    shown = code_runner.display_output(result)
+                    if wanted not in (normalize.for_compare(real), normalize.for_compare(shown)):
+                        hint = f"real output was:\n{shown.strip()[:500]}"
+                        if not output.strip():
+                            hint += "\nrun with --fill-outputs to write it into the script."
                         err("E-OUTPUT-MISMATCH", i, "output",
-                            "scripted output does not match the code's real output.",
-                            f"real output was:\n{real.strip()[:500]}")
+                            "scripted output does not match the code's real output.", hint)
                     else:
                         confirmed_by_execution = True
 
@@ -701,6 +713,46 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
     return Report(issues)
 
 
+def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None, *,
+                 refill: bool = False) -> tuple[int, list[str]]:
+    """Run every `run` step and write its real output into `data` in place.
+
+    This is what lets an author — or an LLM — leave `output` empty: the
+    transcript comes from the code, never from a guess about the code. A step
+    that already has an output is left alone unless `refill`. Returns (number
+    of steps filled, notes about steps that could not run).
+    """
+    cfg = runner_cfg or code_runner.RunnerConfig()
+    # Simulate on a normalized copy, write outputs into the caller's steps, so
+    # the saved file gains outputs and nothing else (no defaulted fields).
+    norm = sm.normalize(copy.deepcopy(data))
+    states = sm.simulate(norm)
+    steps = data.get("steps", [])
+    ws = Workspace() if sm.uses_workspace(data) else None
+    filled, notes = 0, []
+    try:
+        for st in states:
+            if st.action != "run":
+                continue
+            step = steps[st.index]
+            cmd = (norm["steps"][st.index].get("cmd") or "").strip()
+            if not cmd:
+                continue
+            # Run even when the output is kept: in a workspace, later steps
+            # depend on this one having happened.
+            result = code_runner.execute(st.files_after, cmd, cfg, workspace=ws)
+            if result.source not in ("executed", "cached"):
+                notes.append(f"step {st.index}: {cmd!r} not run ({result.source}: {result.reason})")
+                continue
+            if refill or not (step.get("output") or "").strip():
+                step["output"] = code_runner.display_output(result)
+                filled += 1
+    finally:
+        if ws is not None:
+            ws.close()
+    return filled, notes
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
@@ -713,6 +765,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-run-cache", action="store_true")
     parser.add_argument("--allow-unsafe-exec", action="store_true",
                          help="skip the source safety gate (only for scripts you trust completely)")
+    parser.add_argument("--fill-outputs", action="store_true",
+                        help="run every 'run' step and write its real output into empty "
+                             "'output' fields, saving the script (implies --execute)")
+    parser.add_argument("--refill", action="store_true",
+                        help="with --fill-outputs, overwrite outputs that are already written")
     args = parser.parse_args(argv)
 
     with open(args.path, encoding="utf-8") as f:
@@ -721,6 +778,16 @@ def main(argv: list[str] | None = None) -> int:
     runner_cfg = code_runner.RunnerConfig(
         use_cache=not args.no_run_cache, allow_unsafe=args.allow_unsafe_exec,
     )
+    if args.fill_outputs:
+        filled, notes = fill_outputs(data, runner_cfg, refill=args.refill)
+        for note in notes:
+            print(f"[fill] {note}")
+        if filled:
+            with open(args.path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+        print(f"[fill] wrote {filled} output(s) into {args.path}")
+        args.execute = True
     report = validate_script(
         data, warnings_as_errors=args.warnings_as_errors,
         execute=args.execute, runner_cfg=runner_cfg,

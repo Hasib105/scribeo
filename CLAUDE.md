@@ -46,6 +46,7 @@ uv run render.py my-course/03_loops        # render one script
 uv run render.py my-course --skip-rendered # only what's missing
 
 uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
+uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
 uv run gen_script.py "<topic>" --project <slug>
 uv run gen_script.py "<topic>" --project <slug> --explain   # allow slides/diagrams
 

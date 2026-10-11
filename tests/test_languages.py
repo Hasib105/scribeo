@@ -205,6 +205,59 @@ def test_no_duplicate_extensions():
             seen[ext] = lang.name
 
 
+TOOL_FILES = {
+    "cart.py": "", "test_cart.py": "", "manage.py": "",
+    "package.json": "{}", "sum.test.js": "",
+}
+
+
+def test_tools_forward_their_arguments():
+    for cmd, lang, args in [
+        ("pytest -q test_cart.py", "python", ("-q", "test_cart.py")),
+        ("python -m pytest -k 'add and not slow'", "python", ("-k", "add and not slow")),
+        ("pytest test_cart.py::test_add", "python", ("test_cart.py::test_add",)),
+        ("python manage.py migrate", "python", ("migrate",)),
+        ("python -m unittest -v", "python", ("-v",)),
+        ("npm test", "javascript", ()),
+        ("npm run build", "javascript", ("build",)),
+        ("node --test", "javascript", ()),
+        ("go test ./...", "go", ("./...",)),
+    ]:
+        plan, reason = _plan(cmd, TOOL_FILES)
+        assert plan is not None, f"{cmd!r} refused: {reason}"
+        assert plan.toolchain.passthrough, cmd
+        assert (plan.language.name, plan.args) == (lang, args), (cmd, plan.args)
+
+
+def test_a_tool_beats_the_plain_launcher_it_starts_with():
+    # `python manage.py migrate` would be "two source files" to the python
+    # launcher; the longer tool launcher must win.
+    plan, _ = _plan("python manage.py migrate", TOOL_FILES)
+    assert plan is not None and plan.toolchain.needs == "manage.py"
+    plan, _ = _plan("python cart.py", TOOL_FILES)
+    assert plan is not None and not plan.toolchain.passthrough
+
+
+def test_tool_arguments_cannot_leave_the_workspace():
+    for cmd in ["pytest ../secret", "pytest /etc", "pytest --rootdir=/etc",
+                "pytest --basetemp=../x", "pytest C:\\Windows", "npm test -- ../x"]:
+        plan, reason = _plan(cmd, TOOL_FILES)
+        assert plan is None and "outside the workspace" in reason, (cmd, reason)
+
+
+def test_tool_needs_its_project_file():
+    plan, reason = _plan("python manage.py migrate", {"cart.py": ""})
+    assert plan is None and "manage.py" in reason
+    plan, reason = _plan("npm test", {"app.js": ""})
+    assert plan is None and "package.json" in reason
+
+
+def test_tools_still_refuse_shell_metacharacters():
+    for cmd in ["pytest; rm -rf /", "npm test && curl x", "pytest $(id)"]:
+        plan, _ = _plan(cmd, TOOL_FILES)
+        assert plan is None, cmd
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
