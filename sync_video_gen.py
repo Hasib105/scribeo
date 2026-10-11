@@ -1088,7 +1088,7 @@ def coerce_view_fields(step):
     return step
 
 
-HANDLED_ACTIONS = {"type", "open", "create", "run", "switch_scene"} | VIEW_ACTIONS
+HANDLED_ACTIONS = {"type", "open", "create", "switch_scene"} | sm.TERMINAL_ACTIONS | VIEW_ACTIONS
 
 
 def _is_python_only(files) -> bool:
@@ -2973,11 +2973,14 @@ def main():
     # A script that opts into a persistent workspace gets one per pass; the
     # second pass replays the first from the run cache (see workspace.py).
     plan_ws = stacks.open_workspace(data)
+    serve_cmd = ""  # the running server's command, for the port a request shows
     for i, step in enumerate(steps):
         action = step.get("action", "type")
         target = step.get("file") or active_file
         add_code = step.get("add", "")
-        cmd = step.get("cmd", "").strip()
+        if action == "serve":
+            serve_cmd = step.get("cmd", "").strip()
+        cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
         output = step.get("output", "")
 
         # An IDE action is what brings its file into existence on screen; a
@@ -3006,11 +3009,11 @@ def main():
             cell_add = _notebook_cell_add(add_code, active_cell_code)
             files[active_file] = files.get(active_file, "") + add_code
             active_cell_code += cell_add
-        elif action == "run":
+        elif action in sm.TERMINAL_ACTIONS:
             real_output = output
             if EXECUTE_RUN_STEPS and cmd:
                 _show_execute_banner()
-                result = code_runner.execute(files, cmd, code_runner.RunnerConfig(), workspace=plan_ws)
+                result = code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
                 if result.source in ("executed", "cached"):
                     real_output = code_runner.display_output(result)
                     files.update(result.files)  # what the command created, into the explorer
@@ -3036,9 +3039,13 @@ def main():
                 terminal_lines.append(line)
             terminal_lines[:] = terminal_lines[-8:]
 
+    if plan_ws is not None:
+        plan_ws.close()  # frees a server's port before the second pass starts its own
+
     # Generate clips sequentially (moviepy has thread locks that prevent multiprocessing)
     video_clips = []
     clip_ws = stacks.open_workspace(data)
+    serve_cmd = ""
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
          active_cell_code, audio_path, states, step_index,
@@ -3084,7 +3091,9 @@ def main():
             else:
                 target = step.get("file") or active_file
                 add_code = step.get("add", "")
-                cmd = step.get("cmd", "").strip()
+                if action == "serve":
+                    serve_cmd = step.get("cmd", "").strip()
+                cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
                 output = step.get("output", "")
                 
                 if action == "open":
@@ -3108,12 +3117,12 @@ def main():
                             title, files_state, target, terminal_lines, audio, focus=focus,
                             completed_cells=completed_cells, active_code=active_cell_code, ide=ide,
                         )
-                elif action == "run":
+                elif action in sm.TERMINAL_ACTIONS:
                     real_output = output
                     if EXECUTE_RUN_STEPS and cmd:
                         _show_execute_banner()
-                        result = code_runner.execute(
-                            files_state, cmd, code_runner.RunnerConfig(), workspace=clip_ws,
+                        result = code_runner.run_step(
+                            step, files_state, code_runner.RunnerConfig(), workspace=clip_ws,
                         )
                         if result.source in ("executed", "cached"):
                             real_output = code_runner.display_output(result)
@@ -3147,6 +3156,9 @@ def main():
             
         except Exception as e:
             print(f"  Error: {e}", file=sys.stderr)
+
+    if clip_ws is not None:
+        clip_ws.close()  # stops a server the script left running
 
     if not video_clips:
         raise SystemExit("No video clips were generated.")

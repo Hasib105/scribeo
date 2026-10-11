@@ -13,12 +13,20 @@ and giving validate_script.py real teeth is what makes that check meaningful.
 
 from __future__ import annotations
 
+import json
+import re
+import shlex
 from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-CODE_ACTIONS = frozenset({"type", "open", "create", "run"})
+#: Steps drawn as a command line plus its output in the terminal panel. `run`
+#: executes and exits; `serve` starts a background dev server, `request` sends
+#: it an HTTP request (shown as the equivalent curl), `stop` interrupts it.
+TERMINAL_ACTIONS = frozenset({"run", "serve", "request", "stop"})
+SERVER_ACTIONS = frozenset({"serve", "request", "stop"})
+CODE_ACTIONS = frozenset({"type", "open", "create"}) | TERMINAL_ACTIONS
 # "listing" and "slide" are recognized by schema even before their renderers
 # land (Phase 5) — validate_script warns rather than errors on those until then.
 VIEW_ACTIONS = frozenset({"diagram", "math", "whiteboard", "listing", "slide"})
@@ -140,6 +148,18 @@ class Step(BaseModel):
     slide: Slide | None = None
     listing: Listing | None = None
     duration: float | None = None
+    # -- request / serve ----------------------------------------------------
+    method: str = ""
+    #: a path on the running server ("/items/1"), or a full localhost URL
+    url: str = ""
+    #: request body: an object or list is sent as JSON, a string as-is
+    body: dict | list | str | None = None
+    headers: dict[str, str] | None = None
+    #: show the status line first, like `curl -i` without the headers
+    status: bool = False
+    #: `serve`: regex for the server's "I'm up" line (default: the stack's,
+    #: else the first local URL the server prints)
+    ready: str = ""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -162,6 +182,62 @@ class Script(BaseModel):
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
+
+
+_PORT_PATTERNS = (
+    re.compile(r"(?:--port|-p)[ =](\d{2,5})\b"),
+    re.compile(r"\brunserver\s+(?:[\w.]+:)?(\d{2,5})\b"),
+    re.compile(r":(\d{4,5})\b"),
+)
+#: Where common dev servers listen when the command names no port.
+_DEFAULT_PORTS = (("runserver", "8000"), ("uvicorn", "8000"), ("flask", "5000"),
+                  ("vite", "5173"), ("npm run dev", "5173"))
+
+
+def serve_port(cmd: str) -> str:
+    """The port a `serve` command will listen on, as far as its text says."""
+    for pattern in _PORT_PATTERNS:
+        m = pattern.search(cmd or "")
+        if m:
+            return m.group(1)
+    for marker, port in _DEFAULT_PORTS:
+        if marker in (cmd or ""):
+            return port
+    return ""
+
+
+def request_url(step: dict, port: str = "") -> str:
+    """The URL a `request` step targets, as the viewer sees it."""
+    url = (step.get("url") or "/").strip()
+    if url.startswith(("http://", "https://")):
+        return url
+    host = f"localhost:{port}" if port else "localhost"
+    return f"http://{host}{url if url.startswith('/') else '/' + url}"
+
+
+def terminal_command(step: dict, port: str = "") -> str:
+    """The command line a terminal step shows after `$ `."""
+    action = step.get("action", "run")
+    if action == "request":
+        parts = ["curl", "-s"]
+        if step.get("status"):
+            parts.append("-i")
+        method = (step.get("method") or "GET").upper()
+        body = step.get("body")
+        if method != "GET" or body is not None:
+            parts += ["-X", method]
+        for key, value in (step.get("headers") or {}).items():
+            parts += ["-H", shlex.quote(f"{key}: {value}")]
+        if isinstance(body, (dict, list)):
+            parts += ["-H", shlex.quote("Content-Type: application/json"),
+                      "-d", shlex.quote(json.dumps(body, separators=(",", ":")))]
+        elif isinstance(body, str):
+            parts += ["-d", shlex.quote(body)]
+        parts.append(request_url(step, port))
+        return " ".join(parts)
+    if action == "stop":
+        return "^C"
+    return (step.get("cmd") or "").strip()
 
 
 def uses_workspace(data: dict) -> bool:
@@ -299,6 +375,7 @@ def simulate(data: dict) -> list[StepState]:
     terminal_lines: list[str] = []
     pending_by_file: dict[str, tuple[int, int]] = {}
     out: list[StepState] = []
+    serve_cmd = ""
 
     for i, step in enumerate(data.get("steps") or []):
         action = step.get("action", "type")
@@ -324,8 +401,10 @@ def simulate(data: dict) -> list[StepState]:
                 files[target] += add_code
                 end = _line_count(files[target])
                 added_range = (start, end)
-        elif action == "run":
-            cmd = (step.get("cmd") or "").strip()
+        elif action in TERMINAL_ACTIONS:
+            if action == "serve":
+                serve_cmd = (step.get("cmd") or "").strip()
+            cmd = terminal_command(step, serve_port(serve_cmd))
             output = step.get("output") or ""
             if cmd:
                 terminal_lines.append(f"$ {cmd}")

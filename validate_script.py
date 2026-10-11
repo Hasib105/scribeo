@@ -26,6 +26,7 @@ import ast
 import copy
 import json
 import re
+import urllib.parse
 from dataclasses import asdict, dataclass, field
 
 import catalog
@@ -601,6 +602,7 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             return Report(issues)
     rules = ws.normalize_rules if ws is not None else ()
     gen = _Generated()
+    serving = False
 
     for st in states:
         step = st.step
@@ -615,6 +617,12 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 pass
             elif action == "open":
                 err("E-FILE-UNKNOWN", i, "file", f"'open' references file {st.target!r} which doesn't exist yet.")
+
+        if action in sm.SERVER_ACTIONS:
+            serving = _check_server_step(
+                data, step, i, action, serving, err,
+                ws=ws, execute=execute, cfg=runner_cfg, gen=gen, st=st, rules=rules,
+            )
 
         if action == "run":
             cmd = (step.get("cmd") or "").strip()
@@ -744,7 +752,60 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                         f"narration mentions {tok!r}, but that identifier isn't typed until step {first}.",
                         "narrate what's on screen in THIS step, not a later one.")
 
+    if ws is not None:
+        ws.close()  # also stops a server the script never stopped
     return Report(issues)
+
+
+_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
+
+
+def _check_server_step(data, step, i, action, serving, err, *, ws, execute, cfg, gen, st, rules) -> bool:
+    """Static and (with --execute) live checks for serve/request/stop.
+    Returns whether a server is running after this step."""
+    if not sm.uses_workspace(data):
+        err("E-SERVE-WORKSPACE", i, "action",
+            f"'{action}' needs a persistent workspace.",
+            'add "workspace": true, or a stack: "workspace": {"stack": "fastapi"}.')
+    if action == "serve":
+        if serving:
+            err("E-SERVER-RUNNING", i, "action", "a server is already running here.",
+                "add a stop step before starting another.")
+        if not (step.get("cmd") or "").strip():
+            err("E-SERVE-CMD", i, "cmd", "a serve step needs a cmd (e.g. 'uvicorn main:app').")
+    elif not serving:
+        err("E-NO-SERVER", i, "action", f"'{action}' needs a running server.",
+            "add a serve step before it.")
+    if action == "request":
+        method = (step.get("method") or "GET").upper()
+        if method not in _METHODS:
+            err("E-REQUEST-METHOD", i, "method", f"unknown HTTP method {method!r}.")
+        url = (step.get("url") or "/").strip()
+        host = urllib.parse.urlsplit(url).hostname if "://" in url else "localhost"
+        if host not in ("localhost", "127.0.0.1"):
+            err("E-REQUEST-URL", i, "url", f"requests only go to the lesson's own server, not {url!r}.",
+                'use a path like "/items/1".')
+
+    now_serving = (serving or action == "serve") and action != "stop"
+    if not (execute and ws is not None):
+        return now_serving
+
+    result = code_runner.run_step(step, gen.merge(st.files_after), cfg or code_runner.RunnerConfig(),
+                                  workspace=ws)
+    gen.note_run(result.files)
+    if result.source not in ("executed", "cached"):
+        err("E-SERVE-FAILED", i, "action", f"'{action}' could not run: {result.reason}")
+        return now_serving and ws.serving
+    shown = code_runner.display_output(result)
+    if action == "serve" and result.exit_code != 0:
+        err("E-SERVE-FAILED", i, "cmd", "the server did not come up.", f"it printed:\n{shown.strip()[:500]}")
+        return False
+    if normalize.for_compare(step.get("output") or "", rules) != normalize.for_compare(shown, rules):
+        hint = f"real output was:\n{shown.strip()[:500]}"
+        if not (step.get("output") or "").strip():
+            hint += "\nrun with --fill-outputs to write it into the script."
+        err("E-OUTPUT-MISMATCH", i, "output", "scripted output does not match the real output.", hint)
+    return ws.serving
 
 
 class _Generated:
@@ -787,15 +848,16 @@ def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None,
     gen = _Generated()
     try:
         for st in states:
-            if st.action != "run":
+            if st.action not in sm.TERMINAL_ACTIONS:
                 continue
             step = steps[st.index]
-            cmd = (norm["steps"][st.index].get("cmd") or "").strip()
+            nstep = norm["steps"][st.index]
+            cmd = sm.terminal_command(nstep)
             if not cmd:
                 continue
             # Run even when the output is kept: in a workspace, later steps
             # depend on this one having happened.
-            result = code_runner.execute(gen.merge(st.files_after), cmd, cfg, workspace=ws)
+            result = code_runner.run_step(nstep, gen.merge(st.files_after), cfg, workspace=ws)
             gen.note_run(result.files)
             if result.source not in ("executed", "cached"):
                 notes.append(f"step {st.index}: {cmd!r} not run ({result.source}: {result.reason})")

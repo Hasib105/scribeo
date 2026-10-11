@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 from paths import WORKSPACE_CACHE_DIR
 
 if TYPE_CHECKING:
+    from server import Server
     from stacks import StackEnv
 
 # Bumped when the snapshot layout or the chain-key recipe changes.
@@ -75,6 +76,8 @@ class Workspace:
         #: the command left. Unchanged ones are results, not inputs.
         self.generated: dict[str, str] = {}
         self._pending: Path | None = None
+        #: the dev server a `serve` step started, until `stop` or close()
+        self.server: Server | None = None
         # Removes the directory even if the caller never reaches close().
         self._cleanup = weakref.finalize(self, shutil.rmtree, self.root, True)
         self._ensure_links()
@@ -88,7 +91,14 @@ class Workspace:
         self.close()
 
     def close(self) -> None:
+        if self.server is not None:
+            self.server.stop(grace=1.0)
+            self.server = None
         self._cleanup()
+
+    @property
+    def serving(self) -> bool:
+        return self.server is not None
 
     # -- what the stack contributes ---------------------------------------------
 
@@ -122,6 +132,10 @@ class Workspace:
     @property
     def normalize_rules(self) -> tuple[str, ...]:
         return self.stack_env.stack.normalize if self.stack_env else ()
+
+    @property
+    def ready(self) -> str:
+        return self.stack_env.stack.ready if self.stack_env else ""
 
     @property
     def ignore(self) -> tuple[str, ...]:
@@ -158,6 +172,12 @@ class Workspace:
         self._pending = self.snapshot_path(key)
         self.absorb(produced, files)
 
+    def advance(self, event: dict) -> None:
+        """Move the chain past a live step (serve/request/stop) that is never
+        cached, so the keys of the steps after it still reflect it."""
+        payload = json.dumps({"prev": self.chain, "event": event}, sort_keys=True, default=str)
+        self.chain = "ws-" + hashlib.sha1(payload.encode("utf-8")).hexdigest()[:20]
+
     def commit(self, key: str, *, snapshot: bool) -> None:
         """A step really ran: it is now the head of the chain."""
         self.chain = key
@@ -175,14 +195,15 @@ class Workspace:
             self._pending = None
         self.sync(files)
 
-    def sync(self, files: dict) -> None:
+    def sync(self, files: dict) -> list[str]:
         """Write the script's files. A file whose content already matches is
         left alone, so tools that watch mtimes see only real edits.
 
         An empty file that isn't on disk yet is a placeholder — the renderer
         opens a tab for the active file before anything is typed into it — so
         it is not written: an empty `shop/models.py` would make `shop/` exist
-        and `manage.py startapp shop` refuse to run."""
+        and `manage.py startapp shop` refuse to run. Returns what changed."""
+        changed = []
         for name, content in files.items():
             dest = (self.root / name).resolve()
             if self.root not in dest.parents:
@@ -196,6 +217,8 @@ class Workspace:
                 pass
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_text(content, encoding="utf-8")
+            changed.append(name)
+        return changed
 
     def _hidden(self, rel: Path) -> bool:
         if any(part in SKIP_DIRS for part in rel.parts):

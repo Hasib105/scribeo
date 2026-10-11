@@ -186,6 +186,29 @@ appends below what the command wrote — e.g. `INSTALLED_APPS += ["shop"]` at
 the end of `settings.py`. Never retype a generated file. Each stack's own
 authoring notes live in its TOML `notes` field.
 
+#### Servers — serve, request, stop
+
+A workspace can run one dev server in the background:
+
+```json
+{"action": "serve", "cmd": "uvicorn main:app --port 8000", "say": "..."},
+{"action": "request", "url": "/items/1", "say": "..."},
+{"action": "request", "method": "POST", "url": "/items", "body": {"name": "pen"}, "say": "..."},
+{"action": "request", "url": "/items/1", "status": true, "say": "..."},
+{"action": "stop", "say": "..."}
+```
+
+- `serve` waits for the server's ready line (the stack's `ready`, a step's own
+  `ready` regex, or else the first local URL it prints) and shows its startup
+  log. Requests go to the URL it printed, so the port is never guessed.
+- `request` is drawn as the equivalent `curl` command; the output is the
+  response body (`"status": true` adds the `HTTP/1.1 200 OK` line). `body`
+  as an object/list is sent as JSON. URLs are paths on the lesson's server.
+- Editing code between requests restarts the server before the next one, the
+  way a dev server's reloader would (in-memory state starts over).
+- `stop` shows `^C` and the server's own shutdown log. A server still running
+  at the end of the script is stopped automatically.
+
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash

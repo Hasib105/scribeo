@@ -277,6 +277,13 @@ def stack_prompt_block(stack: stacks.Stack | None) -> str:
         "- Files a command generates appear in the explorer by themselves; never",
         "  retype them. `type`/`create` on one appends below what it already holds.",
     ]
+    if stack.ready:
+        lines += [
+            "- Web lessons may use a dev server: {\"action\": \"serve\", \"cmd\": \"...\"}, then",
+            "  {\"action\": \"request\", \"method\": \"GET\", \"url\": \"/path\", \"body\": {...}}",
+            "  steps (shown as curl, output filled from the real response), then",
+            "  {\"action\": \"stop\"}. Editing code between requests restarts the server.",
+        ]
     if stack.notes:
         lines.append("- " + " ".join(stack.notes.split()))
     return "\n".join(lines)
