@@ -1,5 +1,5 @@
 [project]
-name = "code-tutorial-video-gen"
+name = "scribeo"
 version = "0.1.0"
 description = "Turns one JSON tutorial script into a narrated video (TTS + VS Code-style typing + Manim views)."
 readme = "README.md"

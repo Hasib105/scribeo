@@ -55,7 +55,7 @@ PREFERRED_SETS = ("mdi", "tabler", "ph", "material-symbols", "carbon",
 
 API = "https://api.iconify.design"
 #: A bare urlopen gets HTTP 403 from the API — it requires a User-Agent.
-_UA = {"User-Agent": "code-tutorial-video-gen/1.0 (+manim diagram icons)"}
+_UA = {"User-Agent": "scribeo/1.0 (+manim diagram icons)"}
 _TIMEOUT = 15
 
 _NAME_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

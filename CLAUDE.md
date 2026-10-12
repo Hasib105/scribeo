@@ -1,4 +1,4 @@
-# code-tutorial-video-gen
+# Scribeo
 
 Turns one JSON tutorial script into a narrated video (TTS + VS Code-style
 typing + Manim views). See `README.md` for the pipeline and
