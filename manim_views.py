@@ -46,7 +46,10 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 # v9: top-align slide bullet lists below header; support reveal: "all" for instant reveal.
 # v10: support 1-by-1 progressive reveal with top-aligned positioning.
 # v11: larger slide bullet font size (30px) for improved readability.
-RENDERER_VERSION = 11
+# v12: one type scale for titles and bullets. Text wraps to the frame width
+# instead of being squeezed per line, every bullet in a list shares one size,
+# the list is fitted to the body height, and long titles wrap (no [:64] cut).
+RENDERER_VERSION = 12
 
 
 
@@ -97,23 +100,38 @@ HEADER_BAR_H_PX = 88
 MARGIN_PX = 80
 
 
-def _add_chrome(scene_steps: list, mode_label: str, title: str):
+def _add_chrome(scene_steps: list, mode_label: str, title: str) -> float:
     """Mode label + title, matching the diagram scene's chrome.
 
     There used to be a header-bar Rectangle here too, built with
     `fill_opacity=0.0` and never appended to `scene_steps` — invisible twice
     over. Removed rather than revived: the chrome has read as label + title in
     every rendered clip to date.
+
+    Returns the y pixel where the header ends, so the body starts below a
+    title that wrapped onto two lines.
     """
     if mode_label:
         mode_txt = _text(mode_label.upper(), font_size=16, color=_color("gray"))
         mode_txt.move_to(_to_manim(MARGIN_PX + 60, 26))
         mode_txt.align_to(_to_manim(MARGIN_PX, 26), direction=__import__("numpy").array([-1, 0, 0]))
         scene_steps.append(("write", mode_txt, 6.0))
+    bottom_px = float(HEADER_BAR_H_PX)
     if title:
-        title_txt = _text(title.upper()[:64], font_size=34, color=_color("cyan"))
-        title_txt.move_to(_to_manim(PIXEL_W / 2, 60))
+        # Wrap to the frame instead of the old unmeasured 34pt line cut at 64
+        # chars, which ran off both edges on a long headline.
+        max_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0]
+        size, lines = _fit_wrapped(title.upper(), TITLE_SIZES, max_w, max_lines=2)
+        title_txt = _text_block(lines, size, _color("cyan"), center=True)
+        if title_txt.width > max_w:
+            title_txt.scale_to_fit_width(max_w)
+        top_px = 42
+        title_txt.move_to(_to_manim(PIXEL_W / 2, top_px))
+        title_txt.align_to(_to_manim(0, top_px), direction=__import__("numpy").array([0, 1, 0]))
         scene_steps.append(("write", title_txt, 10.0))
+        title_h_px = title_txt.height / _size(0, 1)[1]
+        bottom_px = max(bottom_px, top_px + title_h_px + 14)
+    return bottom_px
 
 
 def _wrap_row(*parts):
@@ -207,6 +225,77 @@ def _typeset_line(line: str, *, font_size: int, color_hex: str):
 
 
 # ---------------------------------------------------------------------------
+# Type scale: wrap to the width, shrink only as a last resort, and shrink a
+# whole block together so lines that belong together keep one size.
+# ---------------------------------------------------------------------------
+
+#: Font sizes tried, largest first, per role. A role never goes below its last
+#: entry by stepping; past that a block is scaled down as one unit.
+TITLE_SIZES = (34, 32, 30, 28, 26, 24)
+CARD_TITLE_SIZES = (56, 52, 48, 44, 40, 36, 32)
+CARD_SUB_SIZES = (30, 28, 26, 24, 22)
+BULLET_SIZES = (32, 30, 28, 26, 24, 22, 20)
+
+
+def _text_width(line: str, font_size: int, weight: str = "NORMAL") -> float:
+    key = (line, font_size, weight)
+    hit = _WIDTH_CACHE.get(key)
+    if hit is None:
+        hit = _text(line, font_size=font_size, color="#FFFFFF", weight=weight).width
+        _WIDTH_CACHE[key] = hit
+    return hit
+
+
+_WIDTH_CACHE: dict = {}
+
+
+def _wrap_words(text: str, font_size: int, max_w: float, weight: str = "NORMAL") -> list[str]:
+    """Greedy word wrap measured with the real font, so it holds for any
+    script (Bangla falls back to a proportional face, unlike the mono code)."""
+    lines: list[str] = []
+    cur = ""
+    for word in text.split():
+        cand = f"{cur} {word}" if cur else word
+        if cur and _text_width(cand, font_size, weight) > max_w:
+            lines.append(cur)
+            cur = word
+        else:
+            cur = cand
+    if cur:
+        lines.append(cur)
+    return lines or [""]
+
+
+def _fits(lines: list[str], font_size: int, max_w: float, weight: str) -> bool:
+    return all(_text_width(ln, font_size, weight) <= max_w for ln in lines)
+
+
+def _fit_wrapped(text: str, sizes, max_w: float, max_lines: int, weight: str = "NORMAL"):
+    """(font_size, lines): the largest size whose wrap fits `max_lines` lines
+    of `max_w`. If none does, the smallest size with an unlimited wrap — the
+    caller then scales the finished block, never one line on its own."""
+    for size in sizes:
+        lines = _wrap_words(text, size, max_w, weight)
+        if len(lines) <= max_lines and _fits(lines, size, max_w, weight):
+            return size, lines
+    size = sizes[-1]
+    return size, _wrap_words(text, size, max_w, weight)
+
+
+def _text_block(lines: list[str], font_size: int, color: str, *, weight: str = "NORMAL",
+                center: bool = False):
+    """Lines stacked with a gap that scales with the font, left- or centre-aligned."""
+    from manim import VGroup
+    parts = [_text(ln, font_size=font_size, color=color, weight=weight) for ln in lines]
+    if len(parts) == 1:
+        return parts[0]
+    block = VGroup(*parts)
+    block.arrange(__import__("numpy").array([0, -1, 0]), buff=0.16 * font_size / 30,
+                  aligned_edge=__import__("numpy").array([0, 0, 0] if center else [-1, 0, 0]))
+    return block
+
+
+# ---------------------------------------------------------------------------
 # listing / whiteboard — numbered or bulleted progressive reveal
 # ---------------------------------------------------------------------------
 
@@ -229,61 +318,117 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
     class ListingScene(Scene):
         def construct(self):
             steps = []
-            _add_chrome(steps, mode_label, title)
-
-            body_top = _to_manim(MARGIN_PX, HEADER_BAR_H_PX + 50)
-            prev_mob = None
-            row_h = _size(0, 68)[1]
             weight_each = 14.0
-            # Width available to a line, after the margins and the marker.
-            max_line_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0] - 0.8
+            header_px = _add_chrome(steps, mode_label, title)
+            np_ = __import__("numpy")
 
-            built = []
-            idx = 0
-            for raw in lines:
-                if not raw.strip():
-                    built.append(None)
+            # ---- geometry: body box between the header and the footer ----
+            body_top_px = header_px + 60
+            body_bottom_px = PIXEL_H - (150 if footer else MARGIN_PX)
+            avail_h = _size(0, body_bottom_px - body_top_px)[1]
+            marker_w = 0.5 if numbered else 0.24
+            marker_gap = 0.35
+            text_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0] - 0.28 - marker_w - marker_gap
+
+            items = [raw.strip() for raw in lines]
+            text_items = [t for t in items if t and not _is_math_only(t)]
+
+            def plan(size):
+                """Wrapped lines per text item at `size`, or None if a bullet
+                needs more than 3 lines at this size."""
+                out = {}
+                for t in text_items:
+                    wrapped = _wrap_words(t, size, text_w)
+                    if len(wrapped) > 3 or not _fits(wrapped, size, text_w, "NORMAL"):
+                        return None
+                    out[t] = wrapped
+                return out
+
+            def build_rows(size, wrapped_by_text):
+                built, idx = [], 0
+                for t in items:
+                    if not t:
+                        built.append(None)
+                        continue
+                    idx += 1
+                    if t in wrapped_by_text:
+                        content = _text_block(wrapped_by_text[t], size, PALETTE["ink"])
+                        first = content[0] if len(wrapped_by_text[t]) > 1 else content
+                    else:  # a whole-line formula: mathtext image at the shared size
+                        content = _typeset_line(t, font_size=size, color_hex=PALETTE["ink"])
+                        if content.width > text_w:
+                            content.scale_to_fit_width(text_w)
+                        first = content
+                    if numbered:
+                        badge = Circle(radius=0.25 * size / 30, color=_color("orange"), fill_opacity=1)
+                        num = _text(f"{idx}", font_size=int(22 * size / 30), color=BG)
+                        num.move_to(badge.get_center())
+                        marker = VGroup(badge, num)
+                    else:
+                        import math
+
+                        from manim import RegularPolygon
+                        marker = RegularPolygon(
+                            n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
+                        ).scale(0.12 * size / 30).rotate(-math.pi / 2)
+                    # Marker sits on the FIRST line; wrapped lines hang under the text.
+                    content.next_to(marker, np_.array([1, 0, 0]), buff=marker_gap)
+                    content.shift(np_.array([0, marker.get_center()[1] - first.get_center()[1], 0]))
+                    built.append(_wrap_row(marker, content))
+                return built
+
+            # One size for the whole list: the largest where every bullet wraps
+            # in <= 3 lines AND the stack fits the body. Long bullets used to be
+            # squeezed onto one line each, so one slide mixed 30pt and 14pt text.
+            chosen = None
+            for size in BULLET_SIZES:
+                wrapped = plan(size)
+                if wrapped is None:
                     continue
-                idx += 1
-                content = _typeset_line(raw, font_size=30, color_hex=PALETTE["ink"])
-                # A long bullet ran clean off the right edge — keep slightly-over lines legible.
-                if content.width > max_line_w:
-                    content.scale_to_fit_width(max_line_w)
-                if numbered:
-                    marker = _text(f"{idx}", font_size=22, color=BG)
-                    badge = Circle(radius=0.25, color=_color("orange"), fill_opacity=1)
-                    marker.move_to(badge.get_center())
-                    group_marker = VGroup(badge, marker)
-                else:
-                    import math
+                built = build_rows(size, wrapped)
+                gap = _size(0, size * 1.1)[1]
+                rows_ = [r for r in built if r is not None]
+                blanks = sum(1 for r in built if r is None)
+                total = sum(r.height for r in rows_) + gap * max(0, len(rows_) - 1) + gap * blanks
+                if total <= avail_h:
+                    chosen = (size, built, gap)
+                    break
+            if chosen is None:  # too much text even at the smallest size
+                size = BULLET_SIZES[-1]
+                wrapped = {t: _wrap_words(t, size, text_w) for t in text_items}
+                built = build_rows(size, wrapped)
+                gap = _size(0, size * 1.1)[1]
+                chosen = (size, built, gap)
+            size, built, gap = chosen
 
-                    from manim import RegularPolygon
-                    group_marker = RegularPolygon(
-                        n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
-                    ).scale(0.12).rotate(-math.pi / 2)
-                content.next_to(group_marker, __import__("numpy").array([1, 0, 0]), buff=0.35)
-                content.align_to(group_marker, direction=__import__("numpy").array([0, 0, 0]))
-                built.append(_wrap_row(group_marker, content))
-
-            rows = [r for r in built if r is not None]
-            # Top-align bullets starting cleanly below the title header rather than
-            # pushing 2-3 bullets into the vertical middle of the screen.
-            top_limit = body_top[1] - _size(0, 15)[1]
-            spacing = row_h * (0.45 if len(rows) <= 4 else 0.28)
-            y = top_limit
-
+            # Stack rows top-down from the body top, left edges aligned.
+            x_left = _to_manim(MARGIN_PX, 0)[0] + 0.28
+            y = _to_manim(0, body_top_px)[1]
             for item in built:
                 if item is None:
-                    y -= row_h * 0.5
+                    y -= gap
                     continue
-                item.move_to([body_top[0] + 0.28 + item.width / 2,
-                              y - item.height / 2, 0])
+                item.move_to(np_.array([x_left + item.width / 2, y - item.height / 2, 0]))
+                y -= item.height + gap
+
+            rows = [r for r in built if r is not None]
+            if rows:
+                overflow = _to_manim(0, body_bottom_px)[1] - min(r.get_bottom()[1] for r in rows)
+                if overflow > 0:
+                    # Last resort: shrink the WHOLE list together, top-left anchored.
+                    top_y = _to_manim(0, body_top_px)[1]
+                    h = top_y - min(r.get_bottom()[1] for r in rows)
+                    k = avail_h / h
+                    for r in rows:
+                        r.scale(k, about_point=np_.array([x_left, top_y, 0]))
+
+            prev_mob = None
+            for item in rows:
                 if dim_previous:
                     steps.append(("dim_write", (item, prev_mob), weight_each))
                 else:
                     steps.append(("write", item, weight_each))
                 prev_mob = item
-                y -= item.height + spacing
 
             pill_group = None
             if footer:
@@ -396,13 +541,25 @@ def build_slide_scene(payload: dict, title: str, duration: float):
 
         class CenteredTitleScene(Scene):
             def construct(self):
-                title_mob = _text(slide_title.upper()[:64], font_size=46, color=_color("orange"), weight="BOLD")
+                # Wrap and fit both lines to the frame. They were unmeasured
+                # 46pt/28pt lines cut at 64/80 chars, so a long card title ran
+                # off both edges and still lost its tail.
+                max_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0]
+                t_size, t_lines = _fit_wrapped(slide_title.upper(), CARD_TITLE_SIZES, max_w,
+                                               max_lines=3, weight="BOLD")
+                title_mob = _text_block(t_lines, t_size, _color("orange"), weight="BOLD", center=True)
                 if subtitle:
-                    sub_mob = _text(subtitle[:80], font_size=28, color=_color("cyan"), weight="NORMAL")
+                    s_size, s_lines = _fit_wrapped(subtitle, CARD_SUB_SIZES, max_w, max_lines=2)
+                    sub_mob = _text_block(s_lines, s_size, _color("cyan"), center=True)
                     sub_mob.next_to(title_mob, __import__("numpy").array([0, -1, 0]), buff=0.45)
                     group = VGroup(title_mob, sub_mob)
                 else:
                     group = VGroup(title_mob)
+                max_h = _size(0, PIXEL_H - 2 * MARGIN_PX)[1]
+                if group.width > max_w:
+                    group.scale_to_fit_width(max_w)
+                if group.height > max_h:
+                    group.scale_to_fit_height(max_h)
                 group.move_to(_to_manim(PIXEL_W / 2, PIXEL_H / 2))
 
                 # Snappy entrance so it is centered and immediately visible
