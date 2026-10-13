@@ -1,6 +1,6 @@
 # Synced code-tutorial video generator
 
-[![CI](https://github.com/Hasib105/code-tutorial-video-gen/actions/workflows/ci.yml/badge.svg)](https://github.com/Hasib105/code-tutorial-video-gen/actions/workflows/ci.yml)
+[![CI](https://github.com/Hasib105/scribeo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hasib105/scribeo/actions/workflows/ci.yml)
 
 English voice (TTS) + VS Code-style typing animation, synced. Voice first →
 duration → code types (or terminal runs) within that duration.

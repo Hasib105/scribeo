@@ -1,6 +1,6 @@
 ---
 name: tutorial-video
-description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for code-tutorial-video-gen with real code execution and synced narration. Videos are IDE-only unless the user asks for explanation views (slides, diagrams, whiteboard, math).
+description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for scribeo with real code execution and synced narration. Videos are IDE-only unless the user asks for explanation views (slides, diagrams, whiteboard, math).
 ---
 
 # tutorial-video — pointer
