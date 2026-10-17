@@ -37,7 +37,7 @@ TOML fields (all optional except `language`)::
     description = "..."
     version     = "5.1"              # default for {version}
     packages    = ["django=={version}"]
-    env         = { KEY = "value" }
+    env         = { KEY = "value" }   # "" unsets (e.g. VIRTUAL_ENV, for uv)
     ignore      = ["*.sqlite3"]      # globs hidden from the explorer
     normalize   = ['regex', ...]     # extra compare-noise rules
     allow       = ["importlib"]      # safety-gate exemptions (imports/calls,
@@ -221,7 +221,7 @@ def ensure_env(stack: Stack, version: str = "", *, log=print) -> StackEnv:
             ready.write_text(json.dumps(packages), encoding="utf-8")
         dirs = (bindir,)
         return StackEnv(stack, version, root, python=str(python), bin_dirs=dirs,
-                        env=(*stack.env, ("VIRTUAL_ENV", str(venv))), bins=_executables(dirs))
+                        env=(("VIRTUAL_ENV", str(venv)), *stack.env), bins=_executables(dirs))
 
     if stack.language in ("javascript", "typescript", "tsx"):
         modules = root / "node_modules"

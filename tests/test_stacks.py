@@ -171,6 +171,24 @@ def test_patch_repair_sends_and_takes_only_failing_steps():
     assert usage == {"calls": 1, "prompt": 120, "completion": 40}
 
 
+def test_stack_env_can_unset_virtual_env():
+    """uv warns when VIRTUAL_ENV is not the project's .venv, so the uv stack
+    blanks it; a stack's own `env` wins over the runner's, and "" removes it."""
+    uv = stacks.load("uv")
+    assert dict(uv.env)["VIRTUAL_ENV"] == ""
+    ws = Workspace()
+    try:
+        ws.stack_env = stacks.StackEnv(
+            uv, "", Path("."), env=(("VIRTUAL_ENV", "/x/venv"), *uv.env))
+        python = languages.by_name("python")
+        assert python is not None
+        env = cr._build_env(ws.root, python.tools[0], ws)
+        assert "VIRTUAL_ENV" not in env
+        assert env["UV_LINK_MODE"] == "copy"
+    finally:
+        ws.close()
+
+
 @pytest.mark.network
 def test_python_stack_env_runs_pytest_from_its_own_venv():
     ws = stacks.open_workspace({"workspace": {"stack": "python"}}, log=lambda *_: None)

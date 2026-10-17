@@ -342,6 +342,9 @@ def _build_env(work: Path, toolchain: languages.Toolchain,
             env[passthrough] = value
     extra = ws.env.items() if ws is not None else ()
     for key, value in (*toolchain.env, *extra):
+        if not value:  # a stack's way of unsetting a variable it inherits
+            env.pop(key, None)
+            continue
         env[key] = value.replace("{work}", str(work)).replace("{toolcache}", str(TOOLCHAIN_CACHE_DIR))
     return env
 
