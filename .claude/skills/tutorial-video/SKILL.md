@@ -234,13 +234,18 @@ them the validator warns and the video holds the editor instead.
 
 #### Terminal only when needed
 
-Workspace scripts default to `"terminal": "auto"`: the terminal panel is
+Every VS Code script defaults to `"terminal": "auto"` (the Jupyter layout keeps
+its classic panel): the terminal panel is
 hidden while code is typed (the editor gets the full height), slides in for
 `run` and `request` output, stays while the narration is still on that
 output, and collapses at the next code change. `serve` shows a small
 "● running · localhost:PORT" badge instead of startup logs. Force it per step
 with `"terminal": true/false`, or keep the classic always-on panel with
-top-level `"terminal": "show"`. Scripts without a workspace are unchanged.
+top-level `"terminal": "show"`.
+
+The explorer follows the same idea: only the folders on the way to the file on
+screen are open, every other folder is a single closed row, and `.git` never
+appears.
 
 #### Lessons about guarded modules
 

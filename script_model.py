@@ -190,7 +190,7 @@ class Script(BaseModel):
     #: in one persistent work dir instead of a fresh one each — see workspace.py.
     workspace: bool | dict = False
     #: "auto" shows the terminal only when a step needs it, "show" keeps it
-    #: always on. Blank: "auto" for workspace scripts, "show" otherwise.
+    #: always on. Blank: "auto" for the VS Code layout, "show" for Jupyter.
     terminal: Literal["", "auto", "show"] = ""
     steps: list[Step] = Field(default_factory=list)
 
@@ -265,7 +265,9 @@ def terminal_plan(data: dict) -> list[tuple[bool, str]] | None:
     view steps), and collapses when code is typed again. A dev server's
     startup log is noise: `serve` shows a badge instead, `stop` removes it.
     """
-    mode = data.get("terminal") or ("auto" if uses_workspace(data) else "show")
+    # The notebook layout has no collapsible terminal, so it keeps the classic
+    # panel; every VS Code layout shows the terminal only when a step needs it.
+    mode = data.get("terminal") or ("show" if data.get("ide") == "jupyter" else "auto")
     if mode == "show":
         return None
     plan, shown, badge, port = [], False, "", ""

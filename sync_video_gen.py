@@ -916,9 +916,18 @@ def _draw_explorer_action(draw, x, y, glyph, color):
         draw.line([(x + 4, y + 6), (x + 9, y + 6)], fill=color, width=1)
 
 
-def _build_file_tree(files):
-    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row per
-    directory, one 'file' row per leaf.
+# Folders that are tooling state, never part of what a lesson shows.
+_EXPLORER_HIDDEN = (".git",)
+
+
+def _build_file_tree(files, active_file=None):
+    """Flatten `files` into (depth, kind, label, path, expanded) rows: one 'dir'
+    row per directory, one 'file' row per leaf.
+
+    Only the directories on the way to `active_file` are expanded — a real
+    explorer opens the folder you are working in and leaves the rest closed,
+    so a collapsed folder is one row however much it holds. `.git` never
+    appears at all: its hooks and refs are noise to a viewer.
 
     Ordering is an explorer's, not the dict's: folders before files, each
     group case-insensitively alphabetical, at every level. (Insertion order
@@ -927,10 +936,13 @@ def _build_file_tree(files):
     """
     root = {}
     for path in files:
+        parts = path.split("/")
+        if any(part in _EXPLORER_HIDDEN for part in parts):
+            continue
         node = root
-        for part in path.split("/")[:-1]:
+        for part in parts[:-1]:
             node = node.setdefault(part, {})
-        node[path.split("/")[-1]] = path
+        node[parts[-1]] = path
 
     rows = []
 
@@ -938,11 +950,13 @@ def _build_file_tree(files):
         entries = sorted(node.items(), key=lambda kv: (isinstance(kv[1], str), kv[0].lower()))
         for name, child in entries:
             if isinstance(child, str):
-                rows.append((depth, "file", name, child))
+                rows.append((depth, "file", name, child, False))
             else:
                 dir_path = f"{prefix}{name}"
-                rows.append((depth, "dir", name, dir_path))
-                walk(child, depth + 1, f"{dir_path}/")
+                expanded = bool(active_file) and active_file.startswith(f"{dir_path}/")
+                rows.append((depth, "dir", name, dir_path, expanded))
+                if expanded:
+                    walk(child, depth + 1, f"{dir_path}/")
 
     walk(root, 0, "")
     return rows
@@ -958,7 +972,8 @@ EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
                    font, bold_font, tiny_font):
-    """The left pane: EXPLORER title bar, workspace root, indented file tree.
+    """The left pane: EXPLORER title bar, workspace root, indented file tree
+    (only the active file's folders open, no `.git`).
 
     Rows are windowed around the active file the same way the editor windows
     its lines, so a long tree scrolls to keep the open file on screen.
@@ -988,14 +1003,14 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
         _draw_tracked_text(draw, (24, sy + 7), name, tiny_font, MUTED, tracking=1.4)
 
     # ---- tree ----
-    rows = _build_file_tree(files)
+    rows = _build_file_tree(files, active_file)
     tree_y0 = ry + EXPLORER_ROOT_H
     max_visible = max(1, (sect_y0 - tree_y0 - 6) // TREE_ROW_H)
     active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
     first, last = _centered_window(len(rows), active_idx, max_visible)
 
     ty = tree_y0
-    for depth, kind, label, path in rows[first:last]:
+    for depth, kind, label, path, expanded in rows[first:last]:
         cy = ty + TREE_ROW_H // 2
         chev_x = 10 + depth * TREE_INDENT
         icon_x = chev_x + 12
@@ -1007,7 +1022,7 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
             gx = 14 + (d - 1) * TREE_INDENT
             draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
         if kind == "dir":
-            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
+            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=expanded)
             _paste_icon(img, icon_x, cy - ICON_W // 2, _folder_icon_name(label))
         else:
             _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)

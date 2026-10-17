@@ -230,8 +230,8 @@ class Workspace:
         return changed
 
     def _hidden(self, rel: Path) -> bool:
-        if any(part in SKIP_DIRS for part in rel.parts):
-            return True
+        if any(part in SKIP_DIRS or part == ".git" for part in rel.parts):
+            return True  # .git stays on disk for commands, off screen
         if rel.parts and rel.parts[0] in self._link_names():
             return True
         posix = rel.as_posix()

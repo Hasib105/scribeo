@@ -59,7 +59,9 @@ REAL-WORLD PROBLEM
   engine drops the EXPLORER file tree by itself, so a short is tabs +
   breadcrumb + editor + terminal, full width — **do not** author a folder
   structure to show off, and do not set `"ide"`.
-- The editor takes 60% of the pane area and the terminal 40%, so a `run`
+- The terminal appears only while a `run` step shows its output (full-height
+  code otherwise); when it is up, the editor takes 60% of the pane area and the
+  terminal 40%, so a `run`
   step's output is a first-class shot. Keep `output` short enough to read
   on a phone.
 - Code must be readable on a mobile screen
