@@ -36,6 +36,7 @@ import languages
 import normalize
 import script_model as sm
 import stacks
+from workspace import activation_request
 
 #: LaTeX commands worth catching in typed code (rule R6: math belongs in a
 #: `math` step). This is an explicit vocabulary rather than the older
@@ -634,7 +635,9 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
             # the tool's own text, not something the lesson's code prints, so
             # the word-level grounding checks below don't apply to it.
             tool_output = False
-            if cmd:
+            if cmd and ws is not None and activation_request(cmd):
+                tool_output = True  # `source .venv/bin/activate`: a shell built-in
+            elif cmd:
                 # The runner's own resolver decides what a valid command is, so
                 # the validator can never disagree with what will actually run.
                 if ws is not None:

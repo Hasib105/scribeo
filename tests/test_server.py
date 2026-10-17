@@ -205,6 +205,10 @@ def test_terminal_shows_only_when_needed():
     assert plan is not None
     assert [shown for shown, _ in plan] == [False, False, True, True, False, True, True, False]
     assert plan[1][1] == "running · localhost:8001" and plan[-1][1] == ""
-    # Scripts without a workspace keep the classic layout, as does "show".
-    assert sm.terminal_plan({"steps": steps}) is None
+    # The VS Code layout is "auto" with or without a workspace; the notebook
+    # layout and an explicit "show" keep the classic always-on panel.
+    plain = sm.terminal_plan({"steps": steps})
+    assert plain is not None and [shown for shown, _ in plain] == [shown for shown, _ in plan]
+    assert sm.terminal_plan({"ide": "vscode", "steps": steps}) == plain
+    assert sm.terminal_plan({"ide": "jupyter", "steps": steps}) is None
     assert sm.terminal_plan({"workspace": True, "terminal": "show", "steps": steps}) is None

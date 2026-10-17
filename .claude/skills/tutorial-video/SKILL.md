@@ -234,13 +234,32 @@ them the validator warns and the video holds the editor instead.
 
 #### Terminal only when needed
 
-Workspace scripts default to `"terminal": "auto"`: the terminal panel is
+Every VS Code script defaults to `"terminal": "auto"` (the Jupyter layout keeps
+its classic panel): the terminal panel is
 hidden while code is typed (the editor gets the full height), slides in for
 `run` and `request` output, stays while the narration is still on that
 output, and collapses at the next code change. `serve` shows a small
 "● running · localhost:PORT" badge instead of startup logs. Force it per step
 with `"terminal": true/false`, or keep the classic always-on panel with
-top-level `"terminal": "show"`. Scripts without a workspace are unchanged.
+top-level `"terminal": "show"`.
+
+The explorer follows the same idea: only the folders on the way to the file on
+screen are open, every other folder is a single closed row, and `.git` never
+appears.
+
+#### Activating a virtual environment
+
+In a workspace, `run` steps may be `source .venv/bin/activate` (or
+`.venv\Scriptsctivate`) and `deactivate`. They are real: until `deactivate`,
+commands run inside that venv — `pytest`, `uvicorn`, `python x.py` use its
+programs, no `uv run` needed — and the terminal prompt shows the environment's
+name, `(todo-api) $ pytest -q`. A created `.venv` appears in the explorer as one
+closed folder (only its `pyvenv.cfg` is ever collected).
+
+**Commands belong in the terminal, not in a file.** Never type `uv add ...` into
+a `.sh` file and then `run` it: a `run` step already draws `$ cmd` and its real
+output in the terminal, which slides in for the run and away again for the code.
+A script may start with a `run` step and an empty editor.
 
 #### Lessons about guarded modules
 

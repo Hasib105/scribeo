@@ -37,6 +37,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -54,6 +55,21 @@ if TYPE_CHECKING:
 # Bumped when the snapshot layout or the chain-key recipe changes.
 WORKSPACE_VERSION = 3
 
+_ACTIVATE = re.compile(
+    r"^(?:source\s+|\.\s+)?(?:\./)?(?P<dir>\.?[A-Za-z0-9_][A-Za-z0-9_.\-]*)[/\\]"
+    r"(?:bin|Scripts)[/\\][Aa]ctivate(?:\.ps1|\.bat)?$")
+
+
+def activation_request(cmd: str) -> tuple[str, str] | None:
+    """("activate", "<venv dir>") for `source .venv/bin/activate` (or the
+    Windows spellings), ("deactivate", "") for `deactivate`, else None. These
+    are shell built-ins: no program runs, the workspace changes state."""
+    text = (cmd or "").strip()
+    if text == "deactivate":
+        return ("deactivate", "")
+    match = _ACTIVATE.match(text)
+    return ("activate", match.group("dir")) if match else None
+
 #: Directory names never snapshotted or shown: interpreter caches that are
 #: rebuilt for free and would only bloat every archive.
 SKIP_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
@@ -68,8 +84,20 @@ class Workspace:
     `close()`; the directory is removed, the snapshots are kept."""
 
     def __init__(self, snapshot_dir: Path | str | None = None, *,
-                 stack_env: StackEnv | None = None, allow: frozenset[str] = frozenset()):
-        self.root = Path(tempfile.mkdtemp(prefix="ctvg_ws_")).resolve()
+                 stack_env: StackEnv | None = None, allow: frozenset[str] = frozenset(),
+                 root_name: str = ""):
+        if root_name:
+            # A stable path per script: a virtual environment embeds absolute
+            # paths (script launchers, shebangs), so a snapshot restored into a
+            # different directory would leave every launcher in it broken.
+            root = Path(tempfile.gettempdir()) / f"ctvg_ws_{root_name}"
+            shutil.rmtree(root, ignore_errors=True)
+            root.mkdir(parents=True)
+            self.root = root.resolve()
+        else:
+            self.root = Path(tempfile.mkdtemp(prefix="ctvg_ws_")).resolve()
+        #: the virtual environment `source <dir>/bin/activate` switched on
+        self._venv = ""
         self.snapshot_dir = Path(snapshot_dir or WORKSPACE_CACHE_DIR)
         self.stack_env = stack_env
         #: the script's own safety-gate exemptions, on top of the stack's
@@ -112,22 +140,84 @@ class Workspace:
 
     @property
     def python(self) -> str | None:
-        """The interpreter `{python}` means here: the stack's venv, if any."""
+        """The interpreter `{python}` means here: an activated virtual
+        environment's, else the stack's own."""
+        if self._venv:
+            exe = "python.exe" if os.name == "nt" else "python"
+            return str(self._venv_bin / exe)
         return self.stack_env.python if self.stack_env else None
 
     @property
     def path(self) -> str:
-        """PATH for commands: the stack's bin dirs first."""
+        """PATH for commands: an activated venv's bin dir, then the stack's."""
         dirs = [str(d) for d in self.stack_env.bin_dirs] if self.stack_env else []
+        if self._venv:
+            dirs.insert(0, str(self._venv_bin))
         return os.pathsep.join([*dirs, os.environ.get("PATH", "")])
 
     @property
     def env(self) -> dict[str, str]:
-        return dict(self.stack_env.env) if self.stack_env else {}
+        env = dict(self.stack_env.env) if self.stack_env else {}
+        if self._venv:
+            env["VIRTUAL_ENV"] = str(self.root / self._venv)
+        return env
 
     @property
     def bins(self) -> frozenset[str]:
-        return self.stack_env.bins if self.stack_env else frozenset()
+        base = self.stack_env.bins if self.stack_env else frozenset()
+        if not self._venv:
+            return base
+        self._restore_pending()  # the venv's launchers live in the snapshot
+        names = set(base)
+        if self._venv_bin.is_dir():
+            for entry in self._venv_bin.iterdir():
+                stem = entry.stem if os.name == "nt" else entry.name
+                if entry.is_file() and not stem.lower().startswith(("activate", "deactivate", "python", "pip")):
+                    names.add(stem)
+        return frozenset(names)
+
+    # -- an activated virtual environment ---------------------------------------
+
+    @property
+    def _venv_bin(self) -> Path:
+        return self.root / self._venv / ("Scripts" if os.name == "nt" else "bin")
+
+    @property
+    def venv_active(self) -> bool:
+        return bool(self._venv)
+
+    @property
+    def venv_label(self) -> str:
+        """What the shell prompt shows in front of `$` while a venv is active:
+        its `prompt =` from pyvenv.cfg (uv sets the project name), else the
+        folder name."""
+        if not self._venv:
+            return ""
+        self._restore_pending()
+        try:
+            for line in (self.root / self._venv / "pyvenv.cfg").read_text(encoding="utf-8").splitlines():
+                key, _, value = line.partition("=")
+                if key.strip() == "prompt" and value.strip():
+                    return value.strip().strip("'\"")
+        except OSError:
+            pass
+        return self._venv
+
+    def activate(self, name: str) -> str:
+        """`source <name>/bin/activate`: "" on success, else the shell's error."""
+        self._restore_pending()
+        if not (self.root / name / "pyvenv.cfg").is_file():
+            return f"bash: {name}/bin/activate: No such file or directory"
+        self._venv = name
+        self.advance({"activate": name})
+        return ""
+
+    def deactivate(self) -> str:
+        if not self._venv:
+            return "bash: deactivate: command not found"
+        self._venv = ""
+        self.advance({"deactivate": True})
+        return ""
 
     @property
     def language(self) -> str:
@@ -199,10 +289,14 @@ class Workspace:
     def prepare(self, files: dict) -> None:
         """Make the directory hold the state a step expects to run in: the
         last skipped-over snapshot (if any), then the script's files now."""
+        self._restore_pending()
+        self.sync(files)
+
+    def _restore_pending(self) -> None:
+        """Put a skipped-over snapshot on disk now, if one is waiting."""
         if self._pending is not None:
             self._restore(self._pending)
             self._pending = None
-        self.sync(files)
 
     def sync(self, files: dict) -> list[str]:
         """Write the script's files. A file whose content already matches is
@@ -230,8 +324,13 @@ class Workspace:
         return changed
 
     def _hidden(self, rel: Path) -> bool:
-        if any(part in SKIP_DIRS for part in rel.parts):
-            return True
+        # A virtual environment is hidden whole, except its `pyvenv.cfg`: that
+        # one small file makes the folder appear (closed) in the explorer the
+        # moment a command creates it, without a single library file on screen.
+        if len(rel.parts) >= 2 and (self.root / rel.parts[0] / "pyvenv.cfg").is_file():
+            return not (rel.name == "pyvenv.cfg" and len(rel.parts) == 2)
+        if any(part in SKIP_DIRS or part == ".git" for part in rel.parts):
+            return True  # .git stays on disk for commands, off screen
         if rel.parts and rel.parts[0] in self._link_names():
             return True
         posix = rel.as_posix()

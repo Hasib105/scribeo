@@ -1,0 +1,20 @@
+extends = "python"
+description = "uv itself, for lessons about managing a project with uv"
+packages = ["uv"]
+# uv warns when VIRTUAL_ENV differs from the project's own .venv; the stack's
+# venv only exists to hold the `uv` binary, so the variable is unset. The cache
+# and managed Pythons live outside the workspace: the safety gate scans every
+# text file in it, and uv's cache is full of library source it would refuse.
+# Copy mode because the cache and the workspace sit on different drives.
+env = { VIRTUAL_ENV = "", UV_CACHE_DIR = "{toolcache}/uv-cache", UV_PYTHON_INSTALL_DIR = "{toolcache}/uv-python", UV_LINK_MODE = "copy", UV_PYTHON_INSTALL_BIN = "0" }
+# uv leaves advisory uv-<hash>.lock files in the working dir; they are not the
+# project's uv.lock and have no place in the explorer.
+ignore = ["uv-*.lock"]
+# Temp-dir paths, the interpreter uv happened to pick, and the path separator in
+# build output differ per machine.
+normalize = ['Started server process \[\d+\]', 'Finished server process \[\d+\]', 'file:///\S+', 'Using CPython \S+ interpreter at: \S+', 'Using CPython \S+',
+             'Python 3\.\d+\.\d+', 'cpython-3\.\d+\.\d+\S*', 'dist[\\/]\S+']
+notes = """`uv` and `uvx` are runnable commands, run in the workspace root: use
+`uv init --name <n> --author-from none` (no folder argument). Open what uv
+generates (pyproject.toml, uv.lock) instead of retyping it. Never use
+`uv tool install`, `uv publish` or `uv self update` — they change the machine."""

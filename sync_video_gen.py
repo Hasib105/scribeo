@@ -650,9 +650,35 @@ def _rounded_rect(draw, xy, *, fill=None, outline=None, width=1, radius=CELL_RAD
         draw.rectangle(xy, fill=fill, outline=outline, width=width)
 
 
+class _Cmd(str):
+    """A shell command that remembers which virtual environment the prompt
+    showed when it ran, so the second pass can draw `(name) $ cmd`."""
+
+    label = ""
+
+    def __new__(cls, text, label=""):
+        obj = super().__new__(cls, text)
+        obj.label = label
+        return obj
+
+
+def _prompt_line(cmd, label=None) -> str:
+    """One terminal line for a command: `$ cmd`, or `(venv) $ cmd` once a
+    virtual environment is activated."""
+    label = getattr(cmd, "label", "") if label is None else label
+    return f"({label}) $ {cmd}" if label else f"$ {cmd}"
+
+
+_PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$")
+
+
+def _is_prompt_line(line) -> bool:
+    return bool(_PROMPT_RE.match(str(line)))
+
+
 def _exec_count(terminal_lines) -> int | None:
     """Jupyter-style execution count from `$ cmd` lines currently on screen."""
-    n = sum(1 for ln in (terminal_lines or []) if str(ln).startswith("$"))
+    n = sum(1 for ln in (terminal_lines or []) if _is_prompt_line(ln))
     return n if n > 0 else None
 
 
@@ -661,7 +687,7 @@ def _notebook_output_lines(terminal_lines):
     out = []
     for ln in terminal_lines or []:
         s = str(ln)
-        if s.startswith("$"):
+        if _is_prompt_line(s):
             continue
         out.append(s)
     return out
@@ -916,9 +942,18 @@ def _draw_explorer_action(draw, x, y, glyph, color):
         draw.line([(x + 4, y + 6), (x + 9, y + 6)], fill=color, width=1)
 
 
-def _build_file_tree(files):
-    """Flatten `files` into (depth, kind, label, path) rows: one 'dir' row per
-    directory, one 'file' row per leaf.
+# Folders that are tooling state, never part of what a lesson shows.
+_EXPLORER_HIDDEN = (".git",)
+
+
+def _build_file_tree(files, active_file=None):
+    """Flatten `files` into (depth, kind, label, path, expanded) rows: one 'dir'
+    row per directory, one 'file' row per leaf.
+
+    Only the directories on the way to `active_file` are expanded — a real
+    explorer opens the folder you are working in and leaves the rest closed,
+    so a collapsed folder is one row however much it holds. `.git` never
+    appears at all: its hooks and refs are noise to a viewer.
 
     Ordering is an explorer's, not the dict's: folders before files, each
     group case-insensitively alphabetical, at every level. (Insertion order
@@ -927,10 +962,13 @@ def _build_file_tree(files):
     """
     root = {}
     for path in files:
+        parts = path.split("/")
+        if any(part in _EXPLORER_HIDDEN for part in parts):
+            continue
         node = root
-        for part in path.split("/")[:-1]:
+        for part in parts[:-1]:
             node = node.setdefault(part, {})
-        node[path.split("/")[-1]] = path
+        node[parts[-1]] = path
 
     rows = []
 
@@ -938,11 +976,13 @@ def _build_file_tree(files):
         entries = sorted(node.items(), key=lambda kv: (isinstance(kv[1], str), kv[0].lower()))
         for name, child in entries:
             if isinstance(child, str):
-                rows.append((depth, "file", name, child))
+                rows.append((depth, "file", name, child, False))
             else:
                 dir_path = f"{prefix}{name}"
-                rows.append((depth, "dir", name, dir_path))
-                walk(child, depth + 1, f"{dir_path}/")
+                expanded = bool(active_file) and active_file.startswith(f"{dir_path}/")
+                rows.append((depth, "dir", name, dir_path, expanded))
+                if expanded:
+                    walk(child, depth + 1, f"{dir_path}/")
 
     walk(root, 0, "")
     return rows
@@ -958,7 +998,8 @@ EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
                    font, bold_font, tiny_font):
-    """The left pane: EXPLORER title bar, workspace root, indented file tree.
+    """The left pane: EXPLORER title bar, workspace root, indented file tree
+    (only the active file's folders open, no `.git`).
 
     Rows are windowed around the active file the same way the editor windows
     its lines, so a long tree scrolls to keep the open file on screen.
@@ -988,14 +1029,14 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
         _draw_tracked_text(draw, (24, sy + 7), name, tiny_font, MUTED, tracking=1.4)
 
     # ---- tree ----
-    rows = _build_file_tree(files)
+    rows = _build_file_tree(files, active_file)
     tree_y0 = ry + EXPLORER_ROOT_H
     max_visible = max(1, (sect_y0 - tree_y0 - 6) // TREE_ROW_H)
     active_idx = next((i for i, r in enumerate(rows) if r[3] == active_file), 0)
     first, last = _centered_window(len(rows), active_idx, max_visible)
 
     ty = tree_y0
-    for depth, kind, label, path in rows[first:last]:
+    for depth, kind, label, path, expanded in rows[first:last]:
         cy = ty + TREE_ROW_H // 2
         chev_x = 10 + depth * TREE_INDENT
         icon_x = chev_x + 12
@@ -1007,7 +1048,7 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
             gx = 14 + (d - 1) * TREE_INDENT
             draw.line([(gx, ty), (gx, ty + TREE_ROW_H)], fill=INDENT_GUIDE, width=1)
         if kind == "dir":
-            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=True)
+            _draw_chevron(draw, chev_x, cy, TREE_FG, expanded=expanded)
             _paste_icon(img, icon_x, cy - ICON_W // 2, _folder_icon_name(label))
         else:
             _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
@@ -1409,7 +1450,7 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
     """
     out = []
     for line in lines:
-        is_cmd = str(line).startswith("$")
+        is_cmd = _is_prompt_line(line)
         wrapped = textwrap.wrap(
             str(line), width=width, subsequent_indent="  ",
             drop_whitespace=False, break_long_words=True, break_on_hyphens=False,
@@ -1466,7 +1507,7 @@ def _legacy_cells(files, active_file, terminal_lines, cursor=""):
     """Single-cell fallback for callers that still pass terminal_lines only."""
     source = files.get(active_file, "")
     out_lines = _notebook_output_lines(terminal_lines)
-    has_run = bool(out_lines) or any(str(ln).startswith("$") for ln in (terminal_lines or []))
+    has_run = bool(out_lines) or any(_is_prompt_line(ln) for ln in (terminal_lines or []))
     return [{
         "code": source,
         "output": "\n".join(out_lines) if has_run else None,
@@ -2885,7 +2926,7 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
     term_after = list(terminal_before or [])
     if ide == "vscode":
         if cmd:
-            term_after.append(f"$ {cmd}")
+            term_after.append(_prompt_line(cmd))
         term_after.extend((cell_out or "").splitlines())
         term_after = term_after[-TERM_ROWS_DEFAULT:]
 
@@ -3037,6 +3078,7 @@ def main():
     # second pass replays the first from the run cache (see workspace.py).
     plan_ws = stacks.open_workspace(data)
     chrome_plan = sm.terminal_plan(data)  # None: classic always-on terminal
+    prompt_labels: dict[int, str] = {}  # step index -> venv shown in the prompt
     serve_cmd = ""  # the running server's command, for the port a request shows
     for i, step in enumerate(steps):
         action = step.get("action", "type")
@@ -3078,6 +3120,10 @@ def main():
                 code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
         elif action in sm.TERMINAL_ACTIONS:
             real_output = output
+            # The prompt shows the venv that was active *before* this command:
+            # `source .venv/bin/activate` itself still runs at a plain `$`.
+            label = plan_ws.venv_label if plan_ws is not None else ""
+            prompt_labels[i] = label
             if EXECUTE_RUN_STEPS and cmd:
                 _show_execute_banner()
                 result = code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
@@ -3104,7 +3150,7 @@ def main():
             # a badge, so it never becomes history the next request scrolls past.
             if not (chrome_plan is not None and action in ("serve", "stop")):
                 if cmd:
-                    terminal_lines.append(f"$ {cmd}")
+                    terminal_lines.append(_prompt_line(cmd, label))
                 for line in (full_output or "").splitlines():
                     terminal_lines.append(line)
                 terminal_lines[:] = terminal_lines[-8:]
@@ -3181,7 +3227,8 @@ def main():
                 add_code = step.get("add", "")
                 if action == "serve":
                     serve_cmd = step.get("cmd", "").strip()
-                cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
+                cmd = _Cmd(sm.terminal_command(step, sm.serve_port(serve_cmd)),
+                           prompt_labels.get(step_index, ""))
                 output = step.get("output", "")
                 
                 if action == "open":
