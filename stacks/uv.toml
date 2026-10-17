@@ -9,7 +9,7 @@ packages = ["uv"]
 env = { VIRTUAL_ENV = "", UV_CACHE_DIR = "{toolcache}/uv-cache", UV_PYTHON_INSTALL_DIR = "{toolcache}/uv-python", UV_LINK_MODE = "copy", UV_PYTHON_INSTALL_BIN = "0" }
 # Temp-dir paths, the interpreter uv happened to pick, and the path separator in
 # build output differ per machine.
-normalize = ['file:///\S+', 'Using CPython \S+ interpreter at: \S+', 'Using CPython \S+',
+normalize = ['Started server process \[\d+\]', 'Finished server process \[\d+\]', 'file:///\S+', 'Using CPython \S+ interpreter at: \S+', 'Using CPython \S+',
              'Python 3\.\d+\.\d+', 'cpython-3\.\d+\.\d+\S*', 'dist[\\/]\S+']
 notes = """`uv` and `uvx` are runnable commands, run in the workspace root: use
 `uv init --name <n> --author-from none` (no folder argument). Open what uv
