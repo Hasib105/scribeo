@@ -7,6 +7,9 @@ packages = ["uv"]
 # text file in it, and uv's cache is full of library source it would refuse.
 # Copy mode because the cache and the workspace sit on different drives.
 env = { VIRTUAL_ENV = "", UV_CACHE_DIR = "{toolcache}/uv-cache", UV_PYTHON_INSTALL_DIR = "{toolcache}/uv-python", UV_LINK_MODE = "copy", UV_PYTHON_INSTALL_BIN = "0" }
+# uv leaves advisory uv-<hash>.lock files in the working dir; they are not the
+# project's uv.lock and have no place in the explorer.
+ignore = ["uv-*.lock"]
 # Temp-dir paths, the interpreter uv happened to pick, and the path separator in
 # build output differ per machine.
 normalize = ['Started server process \[\d+\]', 'Finished server process \[\d+\]', 'file:///\S+', 'Using CPython \S+ interpreter at: \S+', 'Using CPython \S+',
