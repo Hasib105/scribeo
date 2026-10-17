@@ -259,8 +259,12 @@ def open_workspace(data: dict, *, log=print):
     # A script may exempt what its lesson is about — "allow": ["signal"] for a
     # lesson on the signal module — on top of what its stack allows.
     allow = frozenset(str(a) for a in ws_opts.get("allow") or [])
+    # One stable directory per script (see Workspace): the same lesson always
+    # runs in the same place, so a restored virtual environment still works.
+    seed = json.dumps([data.get("title", ""), ws_opts.get("stack", "")], ensure_ascii=False)
+    root_name = hashlib.sha1(seed.encode("utf-8")).hexdigest()[:12]
     chosen = from_script(data)
     if chosen is None:
-        return Workspace(allow=allow)
+        return Workspace(allow=allow, root_name=root_name)
     stack, version = chosen
-    return Workspace(stack_env=ensure_env(stack, version, log=log), allow=allow)
+    return Workspace(stack_env=ensure_env(stack, version, log=log), allow=allow, root_name=root_name)

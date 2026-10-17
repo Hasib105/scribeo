@@ -50,7 +50,7 @@ import normalize
 import script_model as sm
 from paths import BROWSER_CACHE_DIR, RUNS_CACHE_DIR, TOOLCHAIN_CACHE_DIR
 from server import Server
-from workspace import Workspace
+from workspace import Workspace, activation_request
 
 # Bumped when the execution contract changes in a way that could alter output.
 # v2: multi-language execution — the cache key now carries the language and the
@@ -404,6 +404,9 @@ def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *,
     """
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
+    activation = activation_request(cmd) if workspace is not None else None
+    if workspace is not None and activation is not None:
+        return _activation_step(activation, workspace)
     prepared = _prepare_plan(files, cmd, cfg, workspace)
     if isinstance(prepared, RunResult):
         return prepared
@@ -434,6 +437,17 @@ def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *,
         return result
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _activation_step(activation: tuple[str, str], ws: Workspace) -> RunResult:
+    """`source .venv/bin/activate` / `deactivate`: a state change, never cached
+    (it is cheap, and a cached replay of the steps around it must still set the
+    same state, so it runs every time)."""
+    kind, name = activation
+    error = ws.deactivate() if kind == "deactivate" else ws.activate(name)
+    if error:
+        return RunResult(stderr=error + "\n", exit_code=1, executed=True, source="executed")
+    return RunResult(executed=True, source="executed")
 
 
 def _prepare_plan(files: dict, cmd: str, cfg: RunnerConfig, workspace: Workspace | None):

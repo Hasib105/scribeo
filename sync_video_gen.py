@@ -650,9 +650,35 @@ def _rounded_rect(draw, xy, *, fill=None, outline=None, width=1, radius=CELL_RAD
         draw.rectangle(xy, fill=fill, outline=outline, width=width)
 
 
+class _Cmd(str):
+    """A shell command that remembers which virtual environment the prompt
+    showed when it ran, so the second pass can draw `(name) $ cmd`."""
+
+    label = ""
+
+    def __new__(cls, text, label=""):
+        obj = super().__new__(cls, text)
+        obj.label = label
+        return obj
+
+
+def _prompt_line(cmd, label=None) -> str:
+    """One terminal line for a command: `$ cmd`, or `(venv) $ cmd` once a
+    virtual environment is activated."""
+    label = getattr(cmd, "label", "") if label is None else label
+    return f"({label}) $ {cmd}" if label else f"$ {cmd}"
+
+
+_PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$")
+
+
+def _is_prompt_line(line) -> bool:
+    return bool(_PROMPT_RE.match(str(line)))
+
+
 def _exec_count(terminal_lines) -> int | None:
     """Jupyter-style execution count from `$ cmd` lines currently on screen."""
-    n = sum(1 for ln in (terminal_lines or []) if str(ln).startswith("$"))
+    n = sum(1 for ln in (terminal_lines or []) if _is_prompt_line(ln))
     return n if n > 0 else None
 
 
@@ -661,7 +687,7 @@ def _notebook_output_lines(terminal_lines):
     out = []
     for ln in terminal_lines or []:
         s = str(ln)
-        if s.startswith("$"):
+        if _is_prompt_line(s):
             continue
         out.append(s)
     return out
@@ -1424,7 +1450,7 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
     """
     out = []
     for line in lines:
-        is_cmd = str(line).startswith("$")
+        is_cmd = _is_prompt_line(line)
         wrapped = textwrap.wrap(
             str(line), width=width, subsequent_indent="  ",
             drop_whitespace=False, break_long_words=True, break_on_hyphens=False,
@@ -1481,7 +1507,7 @@ def _legacy_cells(files, active_file, terminal_lines, cursor=""):
     """Single-cell fallback for callers that still pass terminal_lines only."""
     source = files.get(active_file, "")
     out_lines = _notebook_output_lines(terminal_lines)
-    has_run = bool(out_lines) or any(str(ln).startswith("$") for ln in (terminal_lines or []))
+    has_run = bool(out_lines) or any(_is_prompt_line(ln) for ln in (terminal_lines or []))
     return [{
         "code": source,
         "output": "\n".join(out_lines) if has_run else None,
@@ -2900,7 +2926,7 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
     term_after = list(terminal_before or [])
     if ide == "vscode":
         if cmd:
-            term_after.append(f"$ {cmd}")
+            term_after.append(_prompt_line(cmd))
         term_after.extend((cell_out or "").splitlines())
         term_after = term_after[-TERM_ROWS_DEFAULT:]
 
@@ -3052,6 +3078,7 @@ def main():
     # second pass replays the first from the run cache (see workspace.py).
     plan_ws = stacks.open_workspace(data)
     chrome_plan = sm.terminal_plan(data)  # None: classic always-on terminal
+    prompt_labels: dict[int, str] = {}  # step index -> venv shown in the prompt
     serve_cmd = ""  # the running server's command, for the port a request shows
     for i, step in enumerate(steps):
         action = step.get("action", "type")
@@ -3093,6 +3120,10 @@ def main():
                 code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
         elif action in sm.TERMINAL_ACTIONS:
             real_output = output
+            # The prompt shows the venv that was active *before* this command:
+            # `source .venv/bin/activate` itself still runs at a plain `$`.
+            label = plan_ws.venv_label if plan_ws is not None else ""
+            prompt_labels[i] = label
             if EXECUTE_RUN_STEPS and cmd:
                 _show_execute_banner()
                 result = code_runner.run_step(step, files, code_runner.RunnerConfig(), workspace=plan_ws)
@@ -3119,7 +3150,7 @@ def main():
             # a badge, so it never becomes history the next request scrolls past.
             if not (chrome_plan is not None and action in ("serve", "stop")):
                 if cmd:
-                    terminal_lines.append(f"$ {cmd}")
+                    terminal_lines.append(_prompt_line(cmd, label))
                 for line in (full_output or "").splitlines():
                     terminal_lines.append(line)
                 terminal_lines[:] = terminal_lines[-8:]
@@ -3196,7 +3227,8 @@ def main():
                 add_code = step.get("add", "")
                 if action == "serve":
                     serve_cmd = step.get("cmd", "").strip()
-                cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
+                cmd = _Cmd(sm.terminal_command(step, sm.serve_port(serve_cmd)),
+                           prompt_labels.get(step_index, ""))
                 output = step.get("output", "")
                 
                 if action == "open":

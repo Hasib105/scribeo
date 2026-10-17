@@ -247,6 +247,20 @@ The explorer follows the same idea: only the folders on the way to the file on
 screen are open, every other folder is a single closed row, and `.git` never
 appears.
 
+#### Activating a virtual environment
+
+In a workspace, `run` steps may be `source .venv/bin/activate` (or
+`.venv\Scriptsctivate`) and `deactivate`. They are real: until `deactivate`,
+commands run inside that venv — `pytest`, `uvicorn`, `python x.py` use its
+programs, no `uv run` needed — and the terminal prompt shows the environment's
+name, `(todo-api) $ pytest -q`. A created `.venv` appears in the explorer as one
+closed folder (only its `pyvenv.cfg` is ever collected).
+
+**Commands belong in the terminal, not in a file.** Never type `uv add ...` into
+a `.sh` file and then `run` it: a `run` step already draws `$ cmd` and its real
+output in the terminal, which slides in for the run and away again for the code.
+A script may start with a `run` step and an empty editor.
+
 #### Lessons about guarded modules
 
 The runner's safety gate refuses imports like `signal` or `subprocess`. A
