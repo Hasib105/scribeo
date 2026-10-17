@@ -92,6 +92,11 @@ def test_venv_shows_as_one_closed_folder():
         ws.close()
 
 
+def test_a_venvs_config_file_never_gets_a_tab():
+    files = {"app.py": "", ".venv/pyvenv.cfg": "home = /usr/bin", ".git/HEAD": "x", "README.md": ""}
+    assert s._tab_files(files) == ["app.py", "README.md"]
+
+
 def test_explorer_renders_with_closed_folders():
     img = s.render_ide_image_vscode("proj", dict(FILES, **{"src/app/core.py": "x = 1\n"}),
                                     "src/app/core.py", show_terminal=False)

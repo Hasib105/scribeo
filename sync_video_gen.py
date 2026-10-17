@@ -1273,6 +1273,14 @@ def _tab_labels(open_files):
             for p in open_files}
 
 
+def _tab_files(files):
+    """The files that get a tab. A virtual environment's `pyvenv.cfg` is in
+    `files` only so the explorer can show the folder; it is never a file the
+    viewer opens."""
+    return [f for f in files if f.rsplit("/", 1)[-1] != "pyvenv.cfg"
+            and not any(part in _EXPLORER_HIDDEN for part in f.split("/"))]
+
+
 def _draw_tab_strip(img, draw, open_files, active_file, font, x0, y0, h, width_avail, panel, muted, accent, active_row):
     """Render every open file (`files` dict insertion order) as a tab pill —
     file-type icon, name, close affordance — windowing around the active tab
@@ -1968,7 +1976,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
     run_w = _run_button_width(small_font)
     _draw_tab_strip(
-        img, draw, list(files.keys()), active_file, small_font,
+        img, draw, _tab_files(files), active_file, small_font,
         sidebar_w, tabs_y0, VS_TAB_H, WIDTH - sidebar_w - run_w - 24,
         panel, muted, accent, ACTIVE_ROW,
     )
