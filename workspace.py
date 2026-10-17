@@ -230,6 +230,11 @@ class Workspace:
         return changed
 
     def _hidden(self, rel: Path) -> bool:
+        # A virtual environment is hidden whole, except its `pyvenv.cfg`: that
+        # one small file makes the folder appear (closed) in the explorer the
+        # moment a command creates it, without a single library file on screen.
+        if rel.name == "pyvenv.cfg" and len(rel.parts) == 2:
+            return False
         if any(part in SKIP_DIRS or part == ".git" for part in rel.parts):
             return True  # .git stays on disk for commands, off screen
         if rel.parts and rel.parts[0] in self._link_names():

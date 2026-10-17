@@ -73,6 +73,25 @@ def test_workspace_does_not_collect_git():
         ws.close()
 
 
+def test_venv_shows_as_one_closed_folder():
+    import stacks
+
+    ws = Workspace()
+    try:
+        ws.stack_env = stacks.StackEnv(stacks.load("uv"), "", ws.root)
+        site = ws.root / ".venv" / "Lib" / "site-packages" / "pkg"
+        site.mkdir(parents=True)
+        (site / "mod.py").write_text("x = 1\n")
+        (ws.root / ".venv" / "pyvenv.cfg").write_text("home = /usr/bin\n")
+        (ws.root / "app.py").write_text("print(1)\n")
+        collected = ws.collect({})
+        assert set(collected) == {"app.py", ".venv/pyvenv.cfg"}
+        rows = _shape(s._build_file_tree(collected, "app.py"))
+        assert rows == [(0, "dir", ".venv", False), (0, "file", "app.py", False)]
+    finally:
+        ws.close()
+
+
 def test_explorer_renders_with_closed_folders():
     img = s.render_ide_image_vscode("proj", dict(FILES, **{"src/app/core.py": "x = 1\n"}),
                                     "src/app/core.py", show_terminal=False)
