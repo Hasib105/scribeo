@@ -45,6 +45,23 @@ uv run render.py my-course --skip-rendered # only what's missing
 Never create a new top-level folder for a series — `uv run render.py --new <slug>`
 instead. Never write a JSON or MP4 to the repo root.
 
+## Animative explainers
+
+A second content type: a 2D character hosts a fast, always-moving explainer built from sourced
+public-domain and Creative Commons footage, generated stills, a directed voice-over (shouts,
+screams, whispers), music, effects and kinetic captions. It renders with HyperFrames, not Manim.
+
+```bash
+uv sync --extra animative && npm ci --prefix animative/kit
+uv run animate.py doctor                      # tools found, providers chosen
+uv run animate.py new drones --from drone-war # the bundled worked example
+uv run animate.py draft drones                # 540p draft -> projects/drones/videos/
+```
+
+The host is Hasib (`animative/characters/hasib/`). The recipe, including the first-run questions
+about which image, video, voice and music tools to use, is
+`.claude/skills/animative/SKILL.md`.
+
 ## View modes
 
 | Action | What you see | Renderer |

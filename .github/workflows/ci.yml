@@ -64,7 +64,7 @@ jobs:
       # that CI never generates. The imports it would satisfy are guarded and
       # marked in pyright's config.
       - name: Install dependencies
-        run: uv sync --frozen --group dev --extra llm --extra tts-cloud --extra fmt
+        run: uv sync --frozen --group dev --extra llm --extra tts-cloud --extra fmt --extra animative
 
       - name: Pyright
         run: uv run pyright
