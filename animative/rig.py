@@ -35,6 +35,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
+import paths
 from animative import layout
 
 # Generated "transparent" PNGs carry 1-2 alpha haze over the whole canvas and top
@@ -58,23 +59,27 @@ def clean_alpha(rgba: np.ndarray) -> np.ndarray:
 def erase_grid_lines(rgba: np.ndarray) -> np.ndarray:
     """Drop the thin cell borders some sheets are drawn with.
 
-    A border is a row or column with alpha along most of its length. Only the
-    pixels with background on both sides are cleared, so a pose crossing the
-    line keeps its pixels.
+    A border is a row or column with alpha along most of its length. (Not less: a row
+    through a strip of mouths can be half solid, and its thin line-mouths would go.)
+    Only the pixels with background on both
+    sides are cleared, so a pose crossing the line keeps its pixels. Past the sheet's
+    edge counts as background, so the outer frame goes too.
     """
     a = rgba[..., 3]
     h, w = a.shape
     solid = a >= MASK
     rows = np.where(solid.sum(1) > w * 0.55)[0]
     cols = np.where(solid.sum(0) > h * 0.55)[0]
+    clear = np.zeros(w, dtype=bool)
     for y in rows:
-        above = a[max(y - 3, 0)]
-        below = a[min(y + 3, h - 1)]
-        a[y, (above < MASK) & (below < MASK)] = 0
+        above = a[y - 3] < MASK if y - 3 >= 0 else ~clear
+        below = a[y + 3] < MASK if y + 3 < h else ~clear
+        a[y, above & below] = 0
+    clear_h = np.zeros(h, dtype=bool)
     for x in cols:
-        left = a[:, max(x - 3, 0)]
-        right = a[:, min(x + 3, w - 1)]
-        a[(left < MASK) & (right < MASK), x] = 0
+        left = a[:, x - 3] < MASK if x - 3 >= 0 else ~clear_h
+        right = a[:, x + 3] < MASK if x + 3 < w else ~clear_h
+        a[left & right, x] = 0
     return rgba
 
 
@@ -134,14 +139,27 @@ def reading_order(pieces: list, rows: int) -> list:
     return [p for band in bands for p in band]
 
 
-def skin_mask(rgb: np.ndarray) -> np.ndarray:
+#: Hasib's skin on his sheets. Another character sets its own in rig.json -> face_detect.skin
+#: (sample the face's colour from the model sheet or any image viewer).
+SKIN = {"r_min": 190, "g_min": 120, "g_max": 210, "b_min": 70, "b_max": 170, "r_minus_b": 60}
+
+
+def skin_mask(rgb: np.ndarray, skin: dict | None = None) -> np.ndarray:
+    k = {**SKIN, **(skin or {})}
     r, g, b = (rgb[..., i].astype(int) for i in range(3))
-    return (r > 190) & (g > 120) & (g < 210) & (b > 70) & (b < 170) & (r - b > 60)
+    return ((r > k["r_min"]) & (g > k["g_min"]) & (g < k["g_max"]) & (b > k["b_min"]) & (b < k["b_max"])
+            & (r - b > k["r_minus_b"]))
 
 
-def find_face(rgba: np.ndarray) -> dict:
-    """Face box and beard line of a blank-faced pose, in cutout pixels."""
-    skin = skin_mask(rgba[..., :3]) & (rgba[..., 3] >= SOLID)
+def find_face(rgba: np.ndarray, skin_cfg: dict | None = None) -> dict:
+    """Face box and beard line of a blank-faced pose, in cutout pixels.
+
+    The "beard line" is where the face's skin ends below its centre: the top of the
+    beard on a bearded host, the chin on a clean-shaven one. Mouth placement is
+    measured from it (rig.json face.mouth_y), so a beardless host uses a negative
+    mouth_y to sit the mouth above the chin.
+    """
+    skin = skin_mask(rgba[..., :3], skin_cfg) & (rgba[..., 3] >= SOLID)
     skin = ndi.binary_opening(skin, iterations=1)
     labels, n = _label(skin)
     if not n:
@@ -161,11 +179,15 @@ def find_face(rgba: np.ndarray) -> dict:
     return {"box": [x0, y0, x1, y1], "beard_y": beard}
 
 
-def cut(entity: str) -> dict:
-    """Cut every sheet of a character; return the lock (also written to rig.lock.json)."""
+def cut(entity: str, bundle: bool = False) -> dict:
+    """Cut every sheet of a character; return the lock (also written to rig.lock.json).
+
+    ``bundle`` writes into ``animative/characters/<name>/parts/`` so the parts can be
+    committed and used from a fresh clone; otherwise the cut goes to the cache.
+    """
     src = layout.character_dir(entity)
     rig = json.loads((src / "rig.json").read_text(encoding="utf-8"))
-    out = layout.character_cut_dir(entity)
+    out = layout.bundled_cut_dir(entity) if bundle else paths.ANIMATIVE_CACHE_DIR / "characters" / entity
     # Start clean: a renamed label must not leave its old file behind.
     shutil.rmtree(out, ignore_errors=True)
     sheets = {}
@@ -173,7 +195,10 @@ def cut(entity: str) -> dict:
         rgba = np.array(Image.open(src / rel).convert("RGBA"))
         sheets[name] = erase_grid_lines(clean_alpha(rgba))
 
-    lock = {"id": rig["id"], "cut_at": date.today().isoformat(), "parts": {}}
+    lock = {"id": rig["id"], "cut_at": date.today().isoformat(),
+            "inputs_hash": layout.character_inputs_hash(entity), "parts": {}}
+    detect = rig.get("face_detect", {})
+    manual = detect.get("mode") == "manual"
     overrides = rig.get("face_overrides", {})
     seen: set[str] = set()
     for g in rig["groups"]:
@@ -207,7 +232,15 @@ def cut(entity: str) -> dict:
             if g["kind"] == "pose":
                 # A pose turned away from camera has no face to fill.
                 faceless = label in rig.get("faceless", [])
-                entry["face"] = None if faceless else overrides.get(label) or find_face(piece)
+                if faceless:
+                    entry["face"] = None
+                elif label in overrides:
+                    entry["face"] = overrides[label]
+                elif manual:
+                    raise SystemExit(f"face_detect is manual: add face_overrides.{label} = "
+                                     '{"box": [x0, y0, x1, y1], "beard_y": y} (pose pixels)')
+                else:
+                    entry["face"] = find_face(piece, detect.get("skin"))
             lock["parts"][label] = entry
 
     (out / "rig.lock.json").write_text(json.dumps(lock, indent=1) + "\n", encoding="utf-8")
@@ -218,12 +251,43 @@ def cut(entity: str) -> dict:
     return lock
 
 
-def ensure_cut(entity: str) -> Path:
-    """The cut folder for a character, cutting it first if it has never been cut."""
-    out = layout.character_cut_dir(entity)
-    if not (out / "rig.lock.json").exists():
-        cut(entity)
-    return out
+ensure_cut = layout.ensure_cut
+
+
+def inspect(entity: str, min_area: int = 60) -> list[Path]:
+    """Number every piece on every sheet of a character, to write rig.json groups from.
+
+    For each sheet: a picture with a numbered box round each piece found, and a JSON
+    list of those boxes. Read the picture, then give each block of pieces a group
+    whose box encloses them, with labels in reading order.
+    """
+    from PIL import ImageDraw
+
+    src = layout.character_dir(entity)
+    rigj = json.loads((src / "rig.json").read_text(encoding="utf-8"))
+    out = paths.ANIMATIVE_CACHE_DIR / "characters" / entity / "inspect"
+    out.mkdir(parents=True, exist_ok=True)
+    written = []
+    for key, rel in rigj["sources"].items():
+        rgba = erase_grid_lines(clean_alpha(np.array(Image.open(src / rel).convert("RGBA"))))
+        # no merging here: a brow shown apart from its eye says that group needs merge_gap: 2
+        pieces, _ = find_pieces(rgba[..., 3], min_area, 0)
+        ordered = sorted(pieces, key=lambda p: (round((p[0][1] + p[0][3]) / 2 / 40), p[0][0]))
+        a = rgba[..., 3:4].astype(float) / 255
+        flat = (rgba[..., :3] * a + 255 * (1 - a)).astype("uint8")
+        img = Image.fromarray(flat)
+        d = ImageDraw.Draw(img)
+        boxes = []
+        for i, (box, _ids) in enumerate(ordered):
+            d.rectangle(box, outline=(230, 40, 40), width=2)
+            d.text((box[0] + 3, box[1] + 2), str(i), fill=(230, 40, 40))
+            boxes.append({"n": i, "box": [int(v) for v in box], "w": int(box[2] - box[0]), "h": int(box[3] - box[1])})
+        png = out / f"{key}.png"
+        img.save(png)
+        (out / f"{key}.json").write_text(json.dumps(boxes, indent=1), encoding="utf-8")
+        print(f"{key}: {len(boxes)} pieces -> {png}")
+        written.append(png)
+    return written
 
 
 def sheet(entity: str) -> Path:

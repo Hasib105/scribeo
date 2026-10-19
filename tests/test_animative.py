@@ -122,3 +122,46 @@ def test_example_times_contiguously_with_no_voice_yet(sandbox):
 def test_new_refuses_an_unknown_example(sandbox):
     with pytest.raises(SystemExit):
         animate.main(["new", "x", "--from", "no-such-example"])
+
+
+def test_hasib_ships_ready_to_use():
+    """A fresh clone needs no cutting: the bundled parts match the current rig and sheets."""
+    assert layout.bundle_is_fresh("hasib")
+    d = layout.bundled_cut_dir("hasib")
+    lock = json.loads((d / "rig.lock.json").read_text(encoding="utf-8"))
+    assert len(lock["parts"]) == 112  # 36 poses, 12 eyes, 14 noses, 44 mouths, 6 beards
+    assert [n for n, p in lock["parts"].items() if not (d / p["file"]).exists()] == []
+    assert (d / "index.html").exists()
+    assert layout.character_cut_dir("hasib") == d
+
+
+def test_bundled_parts_are_what_a_fresh_cut_produces(hasib_lock):
+    """Guards a stale bundle: change the cutter or the rig, and the bundle must be re-cut."""
+    d = layout.bundled_cut_dir("hasib")
+    bundled = json.loads((d / "rig.lock.json").read_text(encoding="utf-8"))["parts"]
+    fresh = hasib_lock["parts"]
+    assert bundled.keys() == fresh.keys()
+    for name in fresh:
+        assert bundled[name]["size"] == fresh[name]["size"], name
+        assert bundled[name].get("face") == fresh[name].get("face"), name
+
+
+def test_a_new_character_scaffolds_a_valid_rig(sandbox, monkeypatch):
+    chars = sandbox / "characters"
+    import shutil
+    shutil.copytree(paths.ANIMATIVE_CHARACTERS_DIR / "_template", chars / "_template")
+    monkeypatch.setattr(paths, "ANIMATIVE_CHARACTERS_DIR", chars)
+    animate.main(["character", "new", "rumi"])
+    rigj = json.loads((chars / "rumi" / "rig.json").read_text(encoding="utf-8"))
+    assert rigj["id"] == "rumi"
+    assert set(rigj["visemes"]) - {"_"} == {"rest", "MBP", "AI", "E", "O", "U", "FV", "L", "etc", "open"}
+    assert layout.list_characters() == ["rumi"]
+
+
+def test_building_with_a_bundled_host_never_loads_scipy():
+    """scipy is only for cutting; a fresh clone without the animative extra still builds."""
+    import subprocess
+    code = "import sys; import animate, animative.build, animative.voice; print('scipy' in sys.modules)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert out.stdout.strip() == "False"

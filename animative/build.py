@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 
 import paths
-from animative import layout, rig
+from animative import layout
 
 TAG = re.compile(r"\[([^\]]+)\]")
 SR = 48000
@@ -374,7 +374,7 @@ def presenter_spec(ep: Ep, shot: dict, f0: int, f1: int, words: list[dict], ed: 
         return None
     char = ep.character
     rigj = json.loads((layout.character_dir(char) / "rig.json").read_text(encoding="utf-8"))
-    lock = json.loads((rig.ensure_cut(char) / "rig.lock.json").read_text(encoding="utf-8"))["parts"]
+    lock = json.loads((layout.ensure_cut(char) / "rig.lock.json").read_text(encoding="utf-8"))["parts"]
     F = rigj["face"]
     expr = rigj["expressions"].get(pr.get("feeling", "neutral"), rigj["expressions"]["neutral"])
     pose = lock[pr["pose"]]
@@ -522,7 +522,7 @@ def copy_assets(ep: Ep) -> None:
     shutil.copy2(kit / "kit.js", ep.hf / "kit.js")
     shutil.copy2(kit / "kit.css", ep.hf / "kit.css")
     shutil.copy2(gsap, ep.hf / "gsap.min.js")
-    shutil.copytree(rig.ensure_cut(ep.character), a / "character", dirs_exist_ok=True)
+    shutil.copytree(layout.ensure_cut(ep.character), a / "character", dirs_exist_ok=True)
     world_js(ep, ep.hf / "world.js")
     grain(ep.hf / "assets" / "grain.png")
 

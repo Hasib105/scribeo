@@ -1,0 +1,1779 @@
+{
+ "id": "hasib",
+ "cut_at": "2026-10-19",
+ "inputs_hash": "cc9a84ef13775659fc628eed7b5bdf29e8ebf02a683e4e954598353d873cddbe",
+ "parts": {
+  "idle": {
+   "kind": "pose",
+   "file": "poses/idle.png",
+   "size": [
+    169,
+    315
+   ],
+   "source": "action-and-parts",
+   "at": [
+    113,
+    5
+   ],
+   "face": {
+    "box": [
+     60,
+     58,
+     137,
+     130
+    ],
+    "beard_y": 130
+   }
+  },
+  "arms-crossed": {
+   "kind": "pose",
+   "file": "poses/arms-crossed.png",
+   "size": [
+    165,
+    310
+   ],
+   "source": "action-and-parts",
+   "at": [
+    490,
+    5
+   ],
+   "face": {
+    "box": [
+     59,
+     57,
+     134,
+     129
+    ],
+    "beard_y": 129
+   }
+  },
+  "point-side": {
+   "kind": "pose",
+   "file": "poses/point-side.png",
+   "size": [
+    202,
+    310
+   ],
+   "source": "action-and-parts",
+   "at": [
+    874,
+    5
+   ],
+   "face": {
+    "box": [
+     59,
+     57,
+     134,
+     129
+    ],
+    "beard_y": 129
+   }
+  },
+  "wave": {
+   "kind": "pose",
+   "file": "poses/wave.png",
+   "size": [
+    196,
+    314
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1254,
+    6
+   ],
+   "face": {
+    "box": [
+     59,
+     57,
+     136,
+     129
+    ],
+    "beard_y": 129
+   }
+  },
+  "run": {
+   "kind": "pose",
+   "file": "poses/run.png",
+   "size": [
+    200,
+    292
+   ],
+   "source": "action-and-parts",
+   "at": [
+    87,
+    319
+   ],
+   "face": {
+    "box": [
+     90,
+     54,
+     161,
+     124
+    ],
+    "beard_y": 124
+   }
+  },
+  "walk": {
+   "kind": "pose",
+   "file": "poses/walk.png",
+   "size": [
+    174,
+    292
+   ],
+   "source": "action-and-parts",
+   "at": [
+    486,
+    319
+   ],
+   "face": {
+    "box": [
+     68,
+     51,
+     137,
+     119
+    ],
+    "beard_y": 119
+   }
+  },
+  "think-chin": {
+   "kind": "pose",
+   "file": "poses/think-chin.png",
+   "size": [
+    154,
+    293
+   ],
+   "source": "action-and-parts",
+   "at": [
+    881,
+    319
+   ],
+   "face": {
+    "box": [
+     60,
+     52,
+     128,
+     121
+    ],
+    "beard_y": 121
+   }
+  },
+  "cheer": {
+   "kind": "pose",
+   "file": "poses/cheer.png",
+   "size": [
+    225,
+    295
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1235,
+    321
+   ],
+   "face": {
+    "box": [
+     86,
+     51,
+     158,
+     118
+    ],
+    "beard_y": 118
+   }
+  },
+  "crouch": {
+   "kind": "pose",
+   "file": "poses/crouch.png",
+   "size": [
+    166,
+    271
+   ],
+   "source": "action-and-parts",
+   "at": [
+    109,
+    612
+   ],
+   "face": {
+    "box": [
+     63,
+     57,
+     135,
+     128
+    ],
+    "beard_y": 127
+   }
+  },
+  "phone": {
+   "kind": "pose",
+   "file": "poses/phone.png",
+   "size": [
+    174,
+    270
+   ],
+   "source": "action-and-parts",
+   "at": [
+    486,
+    613
+   ],
+   "face": {
+    "box": [
+     57,
+     53,
+     128,
+     120
+    ],
+    "beard_y": 120
+   }
+  },
+  "scratch-head": {
+   "kind": "pose",
+   "file": "poses/scratch-head.png",
+   "size": [
+    178,
+    270
+   ],
+   "source": "action-and-parts",
+   "at": [
+    872,
+    613
+   ],
+   "face": {
+    "box": [
+     59,
+     52,
+     130,
+     120
+    ],
+    "beard_y": 120
+   }
+  },
+  "idea": {
+   "kind": "pose",
+   "file": "poses/idea.png",
+   "size": [
+    192,
+    270
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1258,
+    613
+   ],
+   "face": {
+    "box": [
+     59,
+     56,
+     132,
+     126
+    ],
+    "beard_y": 126
+   }
+  },
+  "talk-neutral": {
+   "kind": "pose",
+   "file": "poses/talk-neutral.png",
+   "size": [
+    179,
+    338
+   ],
+   "source": "gestures",
+   "at": [
+    120,
+    8
+   ],
+   "face": {
+    "box": [
+     64,
+     59,
+     143,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "present-right": {
+   "kind": "pose",
+   "file": "poses/present-right.png",
+   "size": [
+    226,
+    338
+   ],
+   "source": "gestures",
+   "at": [
+    478,
+    10
+   ],
+   "face": {
+    "box": [
+     64,
+     59,
+     143,
+     134
+    ],
+    "beard_y": 134
+   }
+  },
+  "hand-on-chest": {
+   "kind": "pose",
+   "file": "poses/hand-on-chest.png",
+   "size": [
+    178,
+    339
+   ],
+   "source": "gestures",
+   "at": [
+    862,
+    9
+   ],
+   "face": {
+    "box": [
+     63,
+     60,
+     141,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "point-up": {
+   "kind": "pose",
+   "file": "poses/point-up.png",
+   "size": [
+    189,
+    338
+   ],
+   "source": "gestures",
+   "at": [
+    1236,
+    10
+   ],
+   "face": {
+    "box": [
+     64,
+     58,
+     143,
+     134
+    ],
+    "beard_y": 134
+   }
+  },
+  "explain-both": {
+   "kind": "pose",
+   "file": "poses/explain-both.png",
+   "size": [
+    178,
+    336
+   ],
+   "source": "gestures",
+   "at": [
+    122,
+    348
+   ],
+   "face": {
+    "box": [
+     63,
+     58,
+     141,
+     134
+    ],
+    "beard_y": 134
+   }
+  },
+  "arms-crossed-b": {
+   "kind": "pose",
+   "file": "poses/arms-crossed-b.png",
+   "size": [
+    179,
+    338
+   ],
+   "source": "gestures",
+   "at": [
+    480,
+    347
+   ],
+   "face": {
+    "box": [
+     64,
+     59,
+     143,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "think-chin-b": {
+   "kind": "pose",
+   "file": "poses/think-chin-b.png",
+   "size": [
+    177,
+    337
+   ],
+   "source": "gestures",
+   "at": [
+    864,
+    348
+   ],
+   "face": {
+    "box": [
+     64,
+     58,
+     141,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "shrug": {
+   "kind": "pose",
+   "file": "poses/shrug.png",
+   "size": [
+    270,
+    336
+   ],
+   "source": "gestures",
+   "at": [
+    1205,
+    349
+   ],
+   "face": {
+    "box": [
+     96,
+     59,
+     174,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "fist-pump": {
+   "kind": "pose",
+   "file": "poses/fist-pump.png",
+   "size": [
+    193,
+    329
+   ],
+   "source": "gestures",
+   "at": [
+    120,
+    686
+   ],
+   "face": {
+    "box": [
+     64,
+     58,
+     142,
+     134
+    ],
+    "beard_y": 134
+   }
+  },
+  "present-right-b": {
+   "kind": "pose",
+   "file": "poses/present-right-b.png",
+   "size": [
+    221,
+    329
+   ],
+   "source": "gestures",
+   "at": [
+    479,
+    687
+   ],
+   "face": {
+    "box": [
+     64,
+     59,
+     143,
+     134
+    ],
+    "beard_y": 134
+   }
+  },
+  "point-self": {
+   "kind": "pose",
+   "file": "poses/point-self.png",
+   "size": [
+    179,
+    330
+   ],
+   "source": "gestures",
+   "at": [
+    863,
+    687
+   ],
+   "face": {
+    "box": [
+     64,
+     60,
+     142,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "fists-ready": {
+   "kind": "pose",
+   "file": "poses/fists-ready.png",
+   "size": [
+    179,
+    329
+   ],
+   "source": "gestures",
+   "at": [
+    1240,
+    688
+   ],
+   "face": {
+    "box": [
+     64,
+     59,
+     143,
+     135
+    ],
+    "beard_y": 135
+   }
+  },
+  "beard-a": {
+   "kind": "beard",
+   "file": "beards/beard-a.png",
+   "size": [
+    76,
+    55
+   ],
+   "source": "action-and-parts",
+   "at": [
+    4,
+    921
+   ]
+  },
+  "beard-b": {
+   "kind": "beard",
+   "file": "beards/beard-b.png",
+   "size": [
+    62,
+    49
+   ],
+   "source": "action-and-parts",
+   "at": [
+    80,
+    924
+   ]
+  },
+  "beard-c": {
+   "kind": "beard",
+   "file": "beards/beard-c.png",
+   "size": [
+    59,
+    45
+   ],
+   "source": "action-and-parts",
+   "at": [
+    144,
+    927
+   ]
+  },
+  "beard-d": {
+   "kind": "beard",
+   "file": "beards/beard-d.png",
+   "size": [
+    62,
+    50
+   ],
+   "source": "action-and-parts",
+   "at": [
+    204,
+    923
+   ]
+  },
+  "beard-e": {
+   "kind": "beard",
+   "file": "beards/beard-e.png",
+   "size": [
+    54,
+    47
+   ],
+   "source": "action-and-parts",
+   "at": [
+    266,
+    923
+   ]
+  },
+  "beard-f": {
+   "kind": "beard",
+   "file": "beards/beard-f.png",
+   "size": [
+    64,
+    51
+   ],
+   "source": "action-and-parts",
+   "at": [
+    318,
+    923
+   ]
+  },
+  "neutral-l": {
+   "kind": "eye",
+   "file": "eyes/neutral-l.png",
+   "size": [
+    52,
+    53
+   ],
+   "source": "action-and-parts",
+   "at": [
+    403,
+    888
+   ]
+  },
+  "neutral-r": {
+   "kind": "eye",
+   "file": "eyes/neutral-r.png",
+   "size": [
+    49,
+    54
+   ],
+   "source": "action-and-parts",
+   "at": [
+    473,
+    888
+   ]
+  },
+  "stern-l": {
+   "kind": "eye",
+   "file": "eyes/stern-l.png",
+   "size": [
+    49,
+    49
+   ],
+   "source": "action-and-parts",
+   "at": [
+    537,
+    892
+   ]
+  },
+  "stern-r": {
+   "kind": "eye",
+   "file": "eyes/stern-r.png",
+   "size": [
+    51,
+    49
+   ],
+   "source": "action-and-parts",
+   "at": [
+    589,
+    892
+   ]
+  },
+  "lidded": {
+   "kind": "eye",
+   "file": "eyes/lidded.png",
+   "size": [
+    50,
+    47
+   ],
+   "source": "action-and-parts",
+   "at": [
+    655,
+    894
+   ]
+  },
+  "closed": {
+   "kind": "eye",
+   "file": "eyes/closed.png",
+   "size": [
+    48,
+    41
+   ],
+   "source": "action-and-parts",
+   "at": [
+    712,
+    894
+   ]
+  },
+  "wide-l": {
+   "kind": "eye",
+   "file": "eyes/wide-l.png",
+   "size": [
+    50,
+    55
+   ],
+   "source": "action-and-parts",
+   "at": [
+    403,
+    942
+   ]
+  },
+  "wide-r": {
+   "kind": "eye",
+   "file": "eyes/wide-r.png",
+   "size": [
+    49,
+    55
+   ],
+   "source": "action-and-parts",
+   "at": [
+    471,
+    942
+   ]
+  },
+  "soft-l": {
+   "kind": "eye",
+   "file": "eyes/soft-l.png",
+   "size": [
+    48,
+    55
+   ],
+   "source": "action-and-parts",
+   "at": [
+    535,
+    942
+   ]
+  },
+  "soft-r": {
+   "kind": "eye",
+   "file": "eyes/soft-r.png",
+   "size": [
+    49,
+    54
+   ],
+   "source": "action-and-parts",
+   "at": [
+    594,
+    943
+   ]
+  },
+  "lidded-b": {
+   "kind": "eye",
+   "file": "eyes/lidded-b.png",
+   "size": [
+    48,
+    54
+   ],
+   "source": "action-and-parts",
+   "at": [
+    655,
+    943
+   ]
+  },
+  "closed-b": {
+   "kind": "eye",
+   "file": "eyes/closed-b.png",
+   "size": [
+    47,
+    44
+   ],
+   "source": "action-and-parts",
+   "at": [
+    714,
+    943
+   ]
+  },
+  "talk-open": {
+   "kind": "mouth",
+   "file": "mouths/talk-open.png",
+   "size": [
+    59,
+    32
+   ],
+   "source": "action-and-parts",
+   "at": [
+    793,
+    897
+   ]
+  },
+  "talk-open-wide": {
+   "kind": "mouth",
+   "file": "mouths/talk-open-wide.png",
+   "size": [
+    58,
+    34
+   ],
+   "source": "action-and-parts",
+   "at": [
+    880,
+    897
+   ]
+  },
+  "grin-wide": {
+   "kind": "mouth",
+   "file": "mouths/grin-wide.png",
+   "size": [
+    71,
+    36
+   ],
+   "source": "action-and-parts",
+   "at": [
+    967,
+    894
+   ]
+  },
+  "lips-closed-tongue": {
+   "kind": "mouth",
+   "file": "mouths/lips-closed-tongue.png",
+   "size": [
+    62,
+    32
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1068,
+    898
+   ]
+  },
+  "talk-small": {
+   "kind": "mouth",
+   "file": "mouths/talk-small.png",
+   "size": [
+    57,
+    32
+   ],
+   "source": "action-and-parts",
+   "at": [
+    796,
+    939
+   ]
+  },
+  "talk-mid": {
+   "kind": "mouth",
+   "file": "mouths/talk-mid.png",
+   "size": [
+    55,
+    34
+   ],
+   "source": "action-and-parts",
+   "at": [
+    881,
+    941
+   ]
+  },
+  "talk-wide": {
+   "kind": "mouth",
+   "file": "mouths/talk-wide.png",
+   "size": [
+    65,
+    35
+   ],
+   "source": "action-and-parts",
+   "at": [
+    969,
+    939
+   ]
+  },
+  "teeth-smile": {
+   "kind": "mouth",
+   "file": "mouths/teeth-smile.png",
+   "size": [
+    63,
+    32
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1068,
+    939
+   ]
+  },
+  "lips-closed": {
+   "kind": "mouth",
+   "file": "mouths/lips-closed.png",
+   "size": [
+    61,
+    31
+   ],
+   "source": "action-and-parts",
+   "at": [
+    794,
+    981
+   ]
+  },
+  "lips-pursed": {
+   "kind": "mouth",
+   "file": "mouths/lips-pursed.png",
+   "size": [
+    57,
+    28
+   ],
+   "source": "action-and-parts",
+   "at": [
+    880,
+    984
+   ]
+  },
+  "smile-open-round": {
+   "kind": "mouth",
+   "file": "mouths/smile-open-round.png",
+   "size": [
+    56,
+    33
+   ],
+   "source": "action-and-parts",
+   "at": [
+    973,
+    982
+   ]
+  },
+  "teeth-clenched": {
+   "kind": "mouth",
+   "file": "mouths/teeth-clenched.png",
+   "size": [
+    53,
+    33
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1073,
+    977
+   ]
+  },
+  "smile-open": {
+   "kind": "mouth",
+   "file": "mouths/smile-open.png",
+   "size": [
+    52,
+    32
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1178,
+    897
+   ]
+  },
+  "smile-open-u": {
+   "kind": "mouth",
+   "file": "mouths/smile-open-u.png",
+   "size": [
+    49,
+    30
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1266,
+    896
+   ]
+  },
+  "talk-tiny": {
+   "kind": "mouth",
+   "file": "mouths/talk-tiny.png",
+   "size": [
+    48,
+    23
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1353,
+    901
+   ]
+  },
+  "laugh-flat": {
+   "kind": "mouth",
+   "file": "mouths/laugh-flat.png",
+   "size": [
+    65,
+    23
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1439,
+    899
+   ]
+  },
+  "gasp": {
+   "kind": "mouth",
+   "file": "mouths/gasp.png",
+   "size": [
+    49,
+    34
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1179,
+    934
+   ]
+  },
+  "oh": {
+   "kind": "mouth",
+   "file": "mouths/oh.png",
+   "size": [
+    31,
+    40
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1274,
+    933
+   ]
+  },
+  "frown-open": {
+   "kind": "mouth",
+   "file": "mouths/frown-open.png",
+   "size": [
+    55,
+    29
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1349,
+    933
+   ]
+  },
+  "wobble": {
+   "kind": "mouth",
+   "file": "mouths/wobble.png",
+   "size": [
+    57,
+    19
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1443,
+    940
+   ]
+  },
+  "shout-sad": {
+   "kind": "mouth",
+   "file": "mouths/shout-sad.png",
+   "size": [
+    52,
+    33
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1179,
+    975
+   ]
+  },
+  "smile-line": {
+   "kind": "mouth",
+   "file": "mouths/smile-line.png",
+   "size": [
+    49,
+    18
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1266,
+    987
+   ]
+  },
+  "frown-line": {
+   "kind": "mouth",
+   "file": "mouths/frown-line.png",
+   "size": [
+    57,
+    20
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1350,
+    981
+   ]
+  },
+  "content-line": {
+   "kind": "mouth",
+   "file": "mouths/content-line.png",
+   "size": [
+    58,
+    19
+   ],
+   "source": "action-and-parts",
+   "at": [
+    1441,
+    979
+   ]
+  },
+  "rifle-ready": {
+   "kind": "pose",
+   "file": "poses/rifle-ready.png",
+   "size": [
+    234,
+    326
+   ],
+   "source": "combat",
+   "at": [
+    99,
+    10
+   ],
+   "face": {
+    "box": [
+     69,
+     64,
+     147,
+     139
+    ],
+    "beard_y": 139
+   }
+  },
+  "knife-dash": {
+   "kind": "pose",
+   "file": "poses/knife-dash.png",
+   "size": [
+    267,
+    316
+   ],
+   "source": "combat",
+   "at": [
+    445,
+    21
+   ],
+   "face": {
+    "box": [
+     122,
+     68,
+     198,
+     146
+    ],
+    "beard_y": 146
+   }
+  },
+  "rifle-kneel": {
+   "kind": "pose",
+   "file": "poses/rifle-kneel.png",
+   "size": [
+    255,
+    292
+   ],
+   "source": "combat",
+   "at": [
+    868,
+    44
+   ],
+   "face": {
+    "box": [
+     75,
+     68,
+     153,
+     143
+    ],
+    "beard_y": 143
+   }
+  },
+  "grenade-throw": {
+   "kind": "pose",
+   "file": "poses/grenade-throw.png",
+   "size": [
+    301,
+    322
+   ],
+   "source": "combat",
+   "at": [
+    1191,
+    12
+   ],
+   "face": {
+    "box": [
+     118,
+     64,
+     194,
+     139
+    ],
+    "beard_y": 139
+   }
+  },
+  "cover-fire": {
+   "kind": "pose",
+   "file": "poses/cover-fire.png",
+   "size": [
+    279,
+    271
+   ],
+   "source": "combat",
+   "at": [
+    64,
+    353
+   ],
+   "face": {
+    "box": [
+     102,
+     63,
+     172,
+     129
+    ],
+    "beard_y": 126
+   }
+  },
+  "high-kick": {
+   "kind": "pose",
+   "file": "poses/high-kick.png",
+   "size": [
+    277,
+    279
+   ],
+   "source": "combat",
+   "at": [
+    449,
+    344
+   ],
+   "face": {
+    "box": [
+     62,
+     58,
+     129,
+     123
+    ],
+    "beard_y": 123
+   }
+  },
+  "knife-guard": {
+   "kind": "pose",
+   "file": "poses/knife-guard.png",
+   "size": [
+    254,
+    276
+   ],
+   "source": "combat",
+   "at": [
+    855,
+    348
+   ],
+   "face": {
+    "box": [
+     77,
+     60,
+     145,
+     126
+    ],
+    "beard_y": 126
+   }
+  },
+  "pistol-fire": {
+   "kind": "pose",
+   "file": "poses/pistol-fire.png",
+   "size": [
+    273,
+    282
+   ],
+   "source": "combat",
+   "at": [
+    1231,
+    343
+   ],
+   "face": {
+    "box": [
+     65,
+     59,
+     133,
+     125
+    ],
+    "beard_y": 125
+   }
+  },
+  "dive-pistol": {
+   "kind": "pose",
+   "file": "poses/dive-pistol.png",
+   "size": [
+    277,
+    223
+   ],
+   "source": "combat",
+   "at": [
+    55,
+    651
+   ],
+   "face": {
+    "box": [
+     153,
+     65,
+     225,
+     133
+    ],
+    "beard_y": 131
+   }
+  },
+  "rifle-fire": {
+   "kind": "pose",
+   "file": "poses/rifle-fire.png",
+   "size": [
+    278,
+    259
+   ],
+   "source": "combat",
+   "at": [
+    463,
+    619
+   ],
+   "face": {
+    "box": [
+     65,
+     55,
+     132,
+     119
+    ],
+    "beard_y": 119
+   }
+  },
+  "look-back": {
+   "kind": "pose",
+   "file": "poses/look-back.png",
+   "size": [
+    165,
+    253
+   ],
+   "source": "combat",
+   "at": [
+    886,
+    625
+   ],
+   "face": null
+  },
+  "fists-guard": {
+   "kind": "pose",
+   "file": "poses/fists-guard.png",
+   "size": [
+    179,
+    251
+   ],
+   "source": "combat",
+   "at": [
+    1245,
+    627
+   ],
+   "face": {
+    "box": [
+     70,
+     59,
+     138,
+     122
+    ],
+    "beard_y": 121
+   }
+  },
+  "nose-front": {
+   "kind": "nose",
+   "file": "noses/nose-front.png",
+   "size": [
+    40,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    33,
+    906
+   ]
+  },
+  "nose-front-wide": {
+   "kind": "nose",
+   "file": "noses/nose-front-wide.png",
+   "size": [
+    41,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    97,
+    904
+   ]
+  },
+  "nose-turn-l": {
+   "kind": "nose",
+   "file": "noses/nose-turn-l.png",
+   "size": [
+    36,
+    38
+   ],
+   "source": "combat",
+   "at": [
+    160,
+    904
+   ]
+  },
+  "nose-front-long": {
+   "kind": "nose",
+   "file": "noses/nose-front-long.png",
+   "size": [
+    33,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    221,
+    904
+   ]
+  },
+  "nose-turn-l-b": {
+   "kind": "nose",
+   "file": "noses/nose-turn-l-b.png",
+   "size": [
+    36,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    276,
+    904
+   ]
+  },
+  "nose-profile-l": {
+   "kind": "nose",
+   "file": "noses/nose-profile-l.png",
+   "size": [
+    36,
+    33
+   ],
+   "source": "combat",
+   "at": [
+    329,
+    907
+   ]
+  },
+  "nose-turn-l-c": {
+   "kind": "nose",
+   "file": "noses/nose-turn-l-c.png",
+   "size": [
+    34,
+    37
+   ],
+   "source": "combat",
+   "at": [
+    383,
+    903
+   ]
+  },
+  "nose-front-b": {
+   "kind": "nose",
+   "file": "noses/nose-front-b.png",
+   "size": [
+    40,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    33,
+    959
+   ]
+  },
+  "nose-front-wide-b": {
+   "kind": "nose",
+   "file": "noses/nose-front-wide-b.png",
+   "size": [
+    38,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    96,
+    958
+   ]
+  },
+  "nose-turn-l-d": {
+   "kind": "nose",
+   "file": "noses/nose-turn-l-d.png",
+   "size": [
+    35,
+    39
+   ],
+   "source": "combat",
+   "at": [
+    155,
+    959
+   ]
+  },
+  "nose-turn-l-e": {
+   "kind": "nose",
+   "file": "noses/nose-turn-l-e.png",
+   "size": [
+    37,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    218,
+    958
+   ]
+  },
+  "nose-turn-r": {
+   "kind": "nose",
+   "file": "noses/nose-turn-r.png",
+   "size": [
+    36,
+    41
+   ],
+   "source": "combat",
+   "at": [
+    275,
+    957
+   ]
+  },
+  "nose-turn-r-b": {
+   "kind": "nose",
+   "file": "noses/nose-turn-r-b.png",
+   "size": [
+    33,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    331,
+    957
+   ]
+  },
+  "nose-turn-r-c": {
+   "kind": "nose",
+   "file": "noses/nose-turn-r-c.png",
+   "size": [
+    32,
+    42
+   ],
+   "source": "combat",
+   "at": [
+    384,
+    958
+   ]
+  },
+  "stache-rest": {
+   "kind": "mouth",
+   "file": "mouths/stache-rest.png",
+   "size": [
+    75,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    475,
+    894
+   ]
+  },
+  "stache-talk-small": {
+   "kind": "mouth",
+   "file": "mouths/stache-talk-small.png",
+   "size": [
+    76,
+    41
+   ],
+   "source": "combat",
+   "at": [
+    580,
+    894
+   ]
+  },
+  "stache-grin": {
+   "kind": "mouth",
+   "file": "mouths/stache-grin.png",
+   "size": [
+    77,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    702,
+    894
+   ]
+  },
+  "stache-rest-b": {
+   "kind": "mouth",
+   "file": "mouths/stache-rest-b.png",
+   "size": [
+    76,
+    43
+   ],
+   "source": "combat",
+   "at": [
+    823,
+    894
+   ]
+  },
+  "stache-talk": {
+   "kind": "mouth",
+   "file": "mouths/stache-talk.png",
+   "size": [
+    74,
+    47
+   ],
+   "source": "combat",
+   "at": [
+    919,
+    891
+   ]
+  },
+  "stache-smile-wide": {
+   "kind": "mouth",
+   "file": "mouths/stache-smile-wide.png",
+   "size": [
+    75,
+    43
+   ],
+   "source": "combat",
+   "at": [
+    1017,
+    892
+   ]
+  },
+  "stache-smile-teeth": {
+   "kind": "mouth",
+   "file": "mouths/stache-smile-teeth.png",
+   "size": [
+    76,
+    44
+   ],
+   "source": "combat",
+   "at": [
+    1114,
+    890
+   ]
+  },
+  "stache-clenched": {
+   "kind": "mouth",
+   "file": "mouths/stache-clenched.png",
+   "size": [
+    78,
+    47
+   ],
+   "source": "combat",
+   "at": [
+    1206,
+    891
+   ]
+  },
+  "stache-grin-big": {
+   "kind": "mouth",
+   "file": "mouths/stache-grin-big.png",
+   "size": [
+    77,
+    45
+   ],
+   "source": "combat",
+   "at": [
+    1309,
+    890
+   ]
+  },
+  "stache-grimace-wide": {
+   "kind": "mouth",
+   "file": "mouths/stache-grimace-wide.png",
+   "size": [
+    78,
+    47
+   ],
+   "source": "combat",
+   "at": [
+    1415,
+    891
+   ]
+  },
+  "stache-closed": {
+   "kind": "mouth",
+   "file": "mouths/stache-closed.png",
+   "size": [
+    79,
+    43
+   ],
+   "source": "combat",
+   "at": [
+    473,
+    941
+   ]
+  },
+  "stache-open-wide": {
+   "kind": "mouth",
+   "file": "mouths/stache-open-wide.png",
+   "size": [
+    75,
+    53
+   ],
+   "source": "combat",
+   "at": [
+    580,
+    939
+   ]
+  },
+  "stache-shout": {
+   "kind": "mouth",
+   "file": "mouths/stache-shout.png",
+   "size": [
+    78,
+    56
+   ],
+   "source": "combat",
+   "at": [
+    701,
+    938
+   ]
+  },
+  "stache-talk-teeth": {
+   "kind": "mouth",
+   "file": "mouths/stache-talk-teeth.png",
+   "size": [
+    76,
+    53
+   ],
+   "source": "combat",
+   "at": [
+    822,
+    941
+   ]
+  },
+  "stache-open-round": {
+   "kind": "mouth",
+   "file": "mouths/stache-open-round.png",
+   "size": [
+    74,
+    53
+   ],
+   "source": "combat",
+   "at": [
+    919,
+    942
+   ]
+  },
+  "stache-open-teeth": {
+   "kind": "mouth",
+   "file": "mouths/stache-open-teeth.png",
+   "size": [
+    76,
+    54
+   ],
+   "source": "combat",
+   "at": [
+    1017,
+    941
+   ]
+  },
+  "stache-grimace": {
+   "kind": "mouth",
+   "file": "mouths/stache-grimace.png",
+   "size": [
+    77,
+    46
+   ],
+   "source": "combat",
+   "at": [
+    1113,
+    944
+   ]
+  },
+  "stache-teeth-open": {
+   "kind": "mouth",
+   "file": "mouths/stache-teeth-open.png",
+   "size": [
+    77,
+    48
+   ],
+   "source": "combat",
+   "at": [
+    1206,
+    945
+   ]
+  },
+  "stache-tongue": {
+   "kind": "mouth",
+   "file": "mouths/stache-tongue.png",
+   "size": [
+    71,
+    59
+   ],
+   "source": "combat",
+   "at": [
+    1312,
+    939
+   ]
+  },
+  "stache-pursed": {
+   "kind": "mouth",
+   "file": "mouths/stache-pursed.png",
+   "size": [
+    75,
+    40
+   ],
+   "source": "combat",
+   "at": [
+    1416,
+    949
+   ]
+  }
+ }
+}

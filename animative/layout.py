@@ -16,6 +16,7 @@ keeps it out of `render.py --list`, which only lists folders holding `scripts/`.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -73,9 +74,66 @@ def character_dir(name: str) -> Path:
     return paths.ANIMATIVE_CHARACTERS_DIR / name
 
 
+def character_inputs_hash(name: str) -> str:
+    """A fingerprint of what a cut is made from: the rig and every sheet it names.
+
+    The rig is hashed as parsed JSON, not as bytes, so a checkout that rewrites line
+    endings (git on Windows) does not make a bundled cut look stale.
+    """
+    d = character_dir(name)
+    rigj = json.loads((d / "rig.json").read_text(encoding="utf-8"))
+    h = hashlib.sha256(json.dumps(rigj, sort_keys=True, separators=(",", ":")).encode())
+    for key in sorted(rigj["sources"]):
+        h.update(key.encode())
+        h.update((d / rigj["sources"][key]).read_bytes())
+    return h.hexdigest()
+
+
+def bundled_cut_dir(name: str) -> Path:
+    """Where a character ships its parts ready to use: animative/characters/<name>/parts/."""
+    return character_dir(name) / "parts"
+
+
+def bundle_is_fresh(name: str) -> bool:
+    lock = bundled_cut_dir(name) / "rig.lock.json"
+    if not lock.exists():
+        return False
+    return json.loads(lock.read_text(encoding="utf-8")).get("inputs_hash") == character_inputs_hash(name)
+
+
 def character_cut_dir(name: str) -> Path:
-    """A character's cut parts and rig.lock.json (derived, rebuilt by `animate.py cut`)."""
+    """A character's cut parts and rig.lock.json.
+
+    The bundled parts when they match the current rig and sheets, so a fresh clone
+    works from minute 0 with no cutting. Otherwise the cache, which `animate.py cut`
+    fills: editing a rig or swapping a sheet is picked up without touching the bundle.
+    """
+    if bundle_is_fresh(name):
+        return bundled_cut_dir(name)
     return paths.ANIMATIVE_CACHE_DIR / "characters" / name
+
+
+def ensure_cut(name: str) -> Path:
+    """The cut folder for a character: the bundled parts if current, else a current cache cut.
+
+    Only an out-of-date character loads the cutter (and scipy), so building a video with
+    a bundled host needs neither.
+    """
+    out = character_cut_dir(name)
+    lock = out / "rig.lock.json"
+    current = lock.exists() and json.loads(lock.read_text(encoding="utf-8")).get(
+        "inputs_hash") == character_inputs_hash(name)
+    if not current:
+        from animative import rig
+        rig.cut(name)
+        out = character_cut_dir(name)
+    return out
+
+
+def list_characters() -> list[str]:
+    root = paths.ANIMATIVE_CHARACTERS_DIR
+    return sorted(d.name for d in root.iterdir()
+                  if (d / "rig.json").exists() and not d.name.startswith("_")) if root.is_dir() else []
 
 
 def kit_dir() -> Path:

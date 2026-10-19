@@ -12,8 +12,11 @@ directed: shouts, screams and whispers are written into the script as tags.
 
 Hojayfa built it on 2026-10-18 for a 3:10 video about combat drones. That whole video is bundled
 as a worked example (`animative/examples/drone-war/`), and so is its host: **Hasib** himself, as a
-chibi character (`animative/characters/hasib/`). The recipe below is what actually worked, with
-the traps hit on the way. It has plenty of room to improve; improve it when you find something.
+chibi character (`animative/characters/hasib/`). Hasib ships ready to use: his parts are already
+cut, so a fresh clone makes videos with him from minute 0. Any other host (another person, another
+style, an animal, a mascot) can be made with the same recipe; see `references/characters.md`.
+The recipe below is what actually worked, with the traps hit on the way. It has plenty of room to
+improve; improve it when you find something.
 
 Read `references/recipe.md` before building anything. It has every command, the defaults that
 worked, and the traps. `references/edit-json.md` explains the edit file, and
@@ -81,11 +84,17 @@ Before any paid generation (a Gemini or Vertex voice, Lyria), state the estimate
 ## Quick start
 
 ```bash
-uv sync --extra animative                    # scipy, for cutting characters
 npm ci --prefix animative/kit                # HyperFrames + GSAP, exact versions
 uv run animate.py doctor                     # then ask about providers, see above
 uv run animate.py new my-video               # or --from drone-war to study the example
-uv run animate.py sheet hasib                # the host's model sheet: every pose, eye, mouth
+```
+
+Hasib's model sheet, every pose with every feeling and a live lip-sync, is
+`animative/characters/hasib/parts/index.html`: open it in a browser. For a different host:
+
+```bash
+uv sync --extra animative                    # scipy, only needed to cut a new character
+uv run animate.py character new rumi         # then follow references/characters.md
 ```
 
 Then follow `references/recipe.md` from step 1.

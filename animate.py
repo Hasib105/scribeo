@@ -10,7 +10,10 @@ this person chose for image, video, voice, music and effects.
     uv run animate.py providers set voice gemini-api --voice Fenrir
     uv run animate.py new my-video [--from drone-war]
     uv run animate.py list
-    uv run animate.py cut hasib | sheet hasib      # cut a character, write its proof sheet
+    uv run animate.py sheet hasib                  # the host's model sheet (Hasib ships ready to use)
+    uv run animate.py character new rumi           # scaffold another host: sheets go in sources/
+    uv run animate.py inspect rumi                 # number every piece on its sheets, to write rig.json
+    uv run animate.py cut rumi [--bundle]          # cut it; --bundle ships the parts in the repo
     uv run animate.py plan my-video                # the script and shot plan as one page
     uv run animate.py voice my-video estimate|prompt|record [beat ...]
     uv run animate.py takes my-video               # score takes against the script
@@ -52,10 +55,14 @@ def cmd_doctor(_: argparse.Namespace) -> int:
     except ImportError:
         print("  scipy    MISSING  uv sync --extra animative")
     print("\ncharacters")
-    for d in sorted(paths.ANIMATIVE_CHARACTERS_DIR.iterdir()):
-        if (d / "rig.json").exists():
-            cut = (layout.character_cut_dir(d.name) / "rig.lock.json").exists()
-            print(f"  {d.name:<10} {'cut' if cut else 'not cut yet (uv run animate.py cut ' + d.name + ')'}")
+    for name in layout.list_characters():
+        if layout.bundle_is_fresh(name):
+            state = "ready (bundled parts)"
+        elif (layout.character_cut_dir(name) / "rig.lock.json").exists():
+            state = "cut (cache)"
+        else:
+            state = f"not cut yet (uv run animate.py cut {name})"
+        print(f"  {name:<10} {state}")
     gaps = providers.missing()
     print("\nproviders" + (f"  (not chosen yet: {', '.join(gaps)})" if gaps else ""))
     print(providers.report())
@@ -101,7 +108,31 @@ def cmd_list(_: argparse.Namespace) -> int:
 
 def cmd_cut(a: argparse.Namespace) -> int:
     from animative import rig
-    rig.cut(a.character)
+    rig.cut(a.character, bundle=a.bundle)
+    if a.bundle:
+        rig.sheet(a.character)
+    return 0
+
+
+def cmd_inspect(a: argparse.Namespace) -> int:
+    from animative import rig
+    rig.inspect(a.character, a.min_area)
+    return 0
+
+
+def cmd_character(a: argparse.Namespace) -> int:
+    d = layout.character_dir(a.name)
+    if d.exists():
+        raise SystemExit(f"{d} already exists")
+    (d / "sources").mkdir(parents=True)
+    template = paths.ANIMATIVE_CHARACTERS_DIR / "_template"
+    for f in ("rig.json", "README.md"):
+        text = (template / f).read_text(encoding="utf-8").replace("<name>", a.name)
+        (d / f).write_text(text, encoding="utf-8")
+    print(f"Created {d}")
+    print("  reference.png  <- the base figure (step 1 in README.md)")
+    print("  sources/       <- the sprite sheets (step 2)")
+    print("  rig.json       <- name every piece (step 3: uv run animate.py inspect " + a.name + ")")
     return 0
 
 
@@ -211,10 +242,21 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--from", dest="from_", help="start from an example, e.g. drone-war")
     p.set_defaults(fn=cmd_new)
     sub.add_parser("list").set_defaults(fn=cmd_list)
-    for name, fn in (("cut", cmd_cut), ("sheet", cmd_sheet)):
-        p = sub.add_parser(name)
-        p.add_argument("character")
-        p.set_defaults(fn=fn)
+    p = sub.add_parser("cut")
+    p.add_argument("character")
+    p.add_argument("--bundle", action="store_true", help="write the parts into the repo, ready to commit")
+    p.set_defaults(fn=cmd_cut)
+    p = sub.add_parser("sheet")
+    p.add_argument("character")
+    p.set_defaults(fn=cmd_sheet)
+    p = sub.add_parser("inspect")
+    p.add_argument("character")
+    p.add_argument("--min-area", type=int, default=60)
+    p.set_defaults(fn=cmd_inspect)
+    p = sub.add_parser("character")
+    p.add_argument("action", choices=["new"])
+    p.add_argument("name")
+    p.set_defaults(fn=cmd_character)
     for name, fn in (("plan", cmd_plan), ("takes", cmd_takes), ("music", cmd_music), ("credits", cmd_credits)):
         p = sub.add_parser(name)
         p.add_argument("slug")
