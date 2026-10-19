@@ -873,9 +873,11 @@ def cmd_mix(ep: Ep) -> Path:
         v = decode(loudnorm(ep.scratch / "voice/takes" / b["take"], -16, work / ("v-" + b["take"])))
         i = int(b["t0"] * SR)
         mixv[i:i + len(v)] += v[: n - i]
+    voiced = set(timing.get("voiced", []))
     for w in timing["words"]:
-        if timing["source"] == "planned":
-            break
+        # duck only under real voice: a beat with no take yet has planned words, not sound
+        if w["beat"] not in voiced:
+            continue
         a, z = int((w["t0"] - 0.08) * SR), int((w["t1"] + 0.25) * SR)
         active[max(0, a):z] = 1.0
     # duck envelope: 12 dB under the voice, 80 ms attack, 300 ms release
