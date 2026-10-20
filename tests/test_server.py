@@ -100,7 +100,11 @@ def test_serve_request_stop_round_trip():
 
         proc = ws.server.proc
         down = cr.run_step({"action": "stop"}, files, CFG, workspace=ws)
-        assert "bye" in down.stdout
+        if os.name != "nt":
+            # Ctrl+C reaches the server as KeyboardInterrupt, so it says goodbye.
+            # Windows has no equivalent for a plain Python process (CTRL_BREAK
+            # terminates it outright), so there the stop is only checked below.
+            assert "bye" in down.stdout
         assert not ws.serving and proc is not None and proc.poll() is not None
     finally:
         ws.close()

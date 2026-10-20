@@ -499,6 +499,18 @@ _BY_EXT = {ext.lower(): lang for lang in LANGUAGES for ext in lang.exts}
 # Lookup
 # ---------------------------------------------------------------------------
 
+
+def _split_command(cmd: str) -> list[str]:
+    """Split like a shell. On Windows backslashes are path separators, so POSIX
+    escaping would eat them; that mode keeps the quotes on a token, so a
+    matched pair is stripped here to give `-k 'a and b'` the same one argument
+    on every platform."""
+    if os.name != "nt":
+        return shlex.split(cmd)
+    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "'\"" else p
+            for p in shlex.split(cmd, posix=False)]
+
+
 def by_name(name: str) -> Language | None:
     return _BY_NAME.get((name or "").strip().lower())
 
@@ -662,7 +674,7 @@ def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset()
     if _SHELL_META.search(cmd):
         return None, f"command {cmd!r} contains shell metacharacters"
     try:
-        parts = shlex.split(cmd, posix=(os.name != "nt"))
+        parts = _split_command(cmd)
     except ValueError:
         return None, f"command {cmd!r} could not be parsed"
     if not parts:
@@ -758,7 +770,7 @@ def is_tool_command(cmd: str) -> bool:
     if not cmd or _SHELL_META.search(cmd):
         return False
     try:
-        parts = shlex.split(cmd, posix=(os.name != "nt"))
+        parts = _split_command(cmd)
     except ValueError:
         return False
     match = _launcher_match(parts)
