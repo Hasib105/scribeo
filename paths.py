@@ -149,6 +149,7 @@ def list_projects() -> list[Project]:
 # Deriving outputs from a script path
 # ---------------------------------------------------------------------------
 
+
 def _project_of(script_path: Path) -> Project | None:
     """The Project owning `script_path`, if it sits under projects/<slug>/scripts."""
     try:

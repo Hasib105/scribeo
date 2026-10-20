@@ -59,8 +59,16 @@ WRAP_CHARS = 15
 MAX_LINES = 3
 
 LAYOUTS = (
-    "auto", "flow", "layers", "tree", "cycle", "grid", "hub", "compare",
-    "timeline", "matrix",
+    "auto",
+    "flow",
+    "layers",
+    "tree",
+    "cycle",
+    "grid",
+    "hub",
+    "compare",
+    "timeline",
+    "matrix",
 )
 
 #: Shapes drawn as pictograms with their caption underneath. They are sized as a
@@ -68,23 +76,60 @@ LAYOUTS = (
 #: footprint. Kept as a local name set so `manim_engine` staying the authority on
 #: *drawing* doesn't force an import cycle here.
 ICONISH = {
-    "phone", "mobile", "client_phone", "load_balancer", "lb", "balancer",
-    "server", "app", "app_server", "servers", "server_farm", "server_group",
-    "database", "db", "postgres", "sql", "redis", "cache", "cube", "dns",
-    "book", "table", "schema", "card", "cpu", "gear", "lock", "robot",
-    "docker", "thread", "network", "queue", "hash_table", "binary_tree",
-    "linked_list", "stack",
+    "phone",
+    "mobile",
+    "client_phone",
+    "load_balancer",
+    "lb",
+    "balancer",
+    "server",
+    "app",
+    "app_server",
+    "servers",
+    "server_farm",
+    "server_group",
+    "database",
+    "db",
+    "postgres",
+    "sql",
+    "redis",
+    "cache",
+    "cube",
+    "dns",
+    "book",
+    "table",
+    "schema",
+    "card",
+    "cpu",
+    "gear",
+    "lock",
+    "robot",
+    "docker",
+    "thread",
+    "network",
+    "queue",
+    "hash_table",
+    "binary_tree",
+    "linked_list",
+    "stack",
     # Glyphs that draw their own content scaled to the box they are given. Their
     # footprint has nothing to do with how long the label is, so sizing them
     # from the text produced a 512px star beside a 96px-tall atom in the same
     # row — wildly different visual weight for nodes of equal importance.
-    "star", "atom", "wave", "eye", "magnet", "spring", "pendulum",
+    "star",
+    "atom",
+    "wave",
+    "eye",
+    "magnet",
+    "spring",
+    "pendulum",
 }
 
 
 # ---------------------------------------------------------------------------
 # Boxes
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class Box:
@@ -113,8 +158,7 @@ class Box:
         return self.y + self.h
 
     def inflated(self, pad: float) -> Box:
-        return Box(self.x - pad, self.y - pad, self.w + 2 * pad, self.h + 2 * pad,
-                   self.shape)
+        return Box(self.x - pad, self.y - pad, self.w + 2 * pad, self.h + 2 * pad, self.shape)
 
 
 def normalize_shape(shape) -> str:
@@ -137,8 +181,10 @@ def normalize_shape(shape) -> str:
 
 def box_of(node: dict) -> Box:
     return Box(
-        float(node.get("x", 0)), float(node.get("y", 0)),
-        float(node.get("w", MIN_W)), float(node.get("h", MIN_H)),
+        float(node.get("x", 0)),
+        float(node.get("y", 0)),
+        float(node.get("w", MIN_W)),
+        float(node.get("h", MIN_H)),
         normalize_shape(node.get("shape")),
     )
 
@@ -146,6 +192,7 @@ def box_of(node: dict) -> Box:
 # ---------------------------------------------------------------------------
 # Text
 # ---------------------------------------------------------------------------
+
 
 def wrap_label(text, width: int = WRAP_CHARS, max_lines: int = MAX_LINES) -> list[str]:
     """Break a node label into short lines on word boundaries.
@@ -175,7 +222,7 @@ def wrap_label(text, width: int = WRAP_CHARS, max_lines: int = MAX_LINES) -> lis
         # Fold the overflow back into the last kept line rather than dropping
         # words: a truncated label is a wrong label.
         head = out[: max_lines - 1]
-        head.append(" ".join(out[max_lines - 1:]))
+        head.append(" ".join(out[max_lines - 1 :]))
         out = head
     return out
 
@@ -186,10 +233,18 @@ def wrap_label(text, width: int = WRAP_CHARS, max_lines: int = MAX_LINES) -> lis
 #: shape like a rectangle is why a circle node's label spilled out over the
 #: outline on both sides.
 _SHAPE_PAD = {
-    "circle": (1.15, 1.15), "ellipse": (1.30, 1.30), "ring": (1.15, 1.15),
-    "diamond": (1.55, 1.55), "decision": (1.55, 1.55), "rhombus": (1.55, 1.55),
-    "triangle": (1.85, 1.55), "star": (1.30, 1.30), "blob": (1.30, 1.30),
-    "hexagon": (1.18, 1.10), "pentagon": (1.30, 1.25), "octagon": (1.12, 1.12),
+    "circle": (1.15, 1.15),
+    "ellipse": (1.30, 1.30),
+    "ring": (1.15, 1.15),
+    "diamond": (1.55, 1.55),
+    "decision": (1.55, 1.55),
+    "rhombus": (1.55, 1.55),
+    "triangle": (1.85, 1.55),
+    "star": (1.30, 1.30),
+    "blob": (1.30, 1.30),
+    "hexagon": (1.18, 1.10),
+    "pentagon": (1.30, 1.25),
+    "octagon": (1.12, 1.12),
     "cloud": (1.35, 1.35),
 }
 
@@ -237,6 +292,7 @@ def auto_size(label_lines: list[str], shape: str = "box") -> tuple[float, float]
 # ---------------------------------------------------------------------------
 # Graph helpers
 # ---------------------------------------------------------------------------
+
 
 def edge_pairs(edges: list) -> list[tuple[str, str]]:
     """`(from, to)` for every edge that names both ends."""
@@ -332,6 +388,7 @@ def _rank_nodes(ids: list[str], pairs: list[tuple[str, str]]) -> list[list[str]]
 # ---------------------------------------------------------------------------
 # Placement
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class Region:
@@ -439,8 +496,12 @@ def _ring(ids, sizes, region: Region, center_first: bool = False) -> dict:
     for k, nid in enumerate(spokes):
         ang = -math.pi / 2 + 2 * math.pi * k / n
         w, h = sizes[nid]
-        placed[nid] = (region.cx + rx * math.cos(ang) - w / 2,
-                       region.cy + ry * math.sin(ang) - h / 2, w, h)
+        placed[nid] = (
+            region.cx + rx * math.cos(ang) - w / 2,
+            region.cy + ry * math.sin(ang) - h / 2,
+            w,
+            h,
+        )
     return placed
 
 
@@ -450,7 +511,7 @@ def _grid(ids, sizes, region: Region, cols: int = 0) -> dict:
         return {}
     cols = cols or max(1, round(math.sqrt(n * region.w / max(1.0, region.h))))
     cols = min(cols, n)
-    rows = [ids[i:i + cols] for i in range(0, n, cols)]
+    rows = [ids[i : i + cols] for i in range(0, n, cols)]
     heights = [max(sizes[i][1] for i in r) for r in rows]
     gap_y = 80.0
     total_h = sum(heights) + gap_y * max(0, len(rows) - 1)
@@ -524,9 +585,14 @@ def _compare(ids, nodes_by_id, sizes, region: Region) -> dict:
     return placed
 
 
-def layout_nodes(nodes: list, edges: list, layout: str = "auto",
-                 direction: str = "LR", frame=(FRAME_W, FRAME_H),
-                 has_title: bool = False) -> list:
+def layout_nodes(
+    nodes: list,
+    edges: list,
+    layout: str = "auto",
+    direction: str = "LR",
+    frame=(FRAME_W, FRAME_H),
+    has_title: bool = False,
+) -> list:
     """Place every node, returning new node dicts with x/y/w/h filled in.
 
     A node that already carries BOTH `x` and `y` keeps them — hand-placed
@@ -550,8 +616,7 @@ def layout_nodes(nodes: list, edges: list, layout: str = "auto",
         aw, ah = auto_size(wrap_label(n.get("label") or ""), shape)
         # An explicit w/h is a floor, never a ceiling: honour an author asking
         # for a bigger box, but never shrink below what the label needs.
-        sizes[str(n["id"])] = (max(aw, float(n.get("w") or 0)),
-                               max(ah, float(n.get("h") or 0)))
+        sizes[str(n["id"])] = (max(aw, float(n.get("w") or 0)), max(ah, float(n.get("h") or 0)))
 
     pinned = {str(n["id"]) for n in nodes if "x" in n and "y" in n}
     if len(pinned) == len(ids):
@@ -574,20 +639,32 @@ def layout_nodes(nodes: list, edges: list, layout: str = "auto",
     elif kind == "compare":
         placed = _compare(ids, by_id, sizes, region)
     elif kind == "timeline":
-        placed = _place_column(ids, sizes, region, region.cx) if is_vertical else _place_row(ids, sizes, region, region.cy)
+        placed = (
+            _place_column(ids, sizes, region, region.cx)
+            if is_vertical
+            else _place_row(ids, sizes, region, region.cy)
+        )
     elif kind == "layers":
         placed = _layered([[i] for i in ids], sizes, region, horizontal=False)
     elif kind == "flow":
-        placed = _layered(_rank_nodes(ids, pairs) if pairs else [[i] for i in ids],
-                          sizes, region, horizontal=not is_vertical)
+        placed = _layered(
+            _rank_nodes(ids, pairs) if pairs else [[i] for i in ids],
+            sizes,
+            region,
+            horizontal=not is_vertical,
+        )
     else:  # auto
         levels = _rank_nodes(ids, pairs) if pairs else []
         if not levels or len(levels) == 1:
-            placed = (_grid(ids, sizes, region) if len(ids) > 3
-                      else _place_row(ids, sizes, region, region.cy))
+            placed = (
+                _grid(ids, sizes, region)
+                if len(ids) > 3
+                else _place_row(ids, sizes, region, region.cy)
+            )
         else:
-            placed = _layered(levels, sizes, region,
-                              horizontal=direction.upper() not in ("TD", "TB"))
+            placed = _layered(
+                levels, sizes, region, horizontal=direction.upper() not in ("TD", "TB")
+            )
 
     placed = _fill_region(placed, region)
 
@@ -633,12 +710,14 @@ def _fill_region(placed: dict, region: Region) -> dict:
         return placed
     bcx, bcy = (x0 + x1) / 2, (y0 + y1) / 2
     return {
-        nid: (region.cx + (x - bcx) * scale - w * scale / 2,
-              region.cy + (y - bcy) * scale - h * scale / 2,
-              w * scale, h * scale)
+        nid: (
+            region.cx + (x - bcx) * scale - w * scale / 2,
+            region.cy + (y - bcy) * scale - h * scale / 2,
+            w * scale,
+            h * scale,
+        )
         for nid, (x, y, w, h) in (
-            (k, (v[0] + v[2] / 2, v[1] + v[3] / 2, v[2], v[3]))
-            for k, v in placed.items()
+            (k, (v[0] + v[2] / 2, v[1] + v[3] / 2, v[2], v[3])) for k, v in placed.items()
         )
     }
 
@@ -647,8 +726,12 @@ def _fill_region(placed: dict, region: Region) -> dict:
 # Reveal order
 # ---------------------------------------------------------------------------
 
-def reveal_order(nodes: list, edges: list, layout: str = "auto",
-                 ) -> tuple[dict[str, int], dict[int, int]]:
+
+def reveal_order(
+    nodes: list,
+    edges: list,
+    layout: str = "auto",
+) -> tuple[dict[str, int], dict[int, int]]:
     """A sequence number per node id and per edge index, for the animation.
 
     Every diagram used to animate the same way — title, then every node in JSON
@@ -680,8 +763,7 @@ def reveal_order(nodes: list, edges: list, layout: str = "auto",
     else:
         # No reading order to speak of (grid, compare, timeline, an edgeless
         # diagram): keep it flat, nodes then edges, as before.
-        return ({nid: 0 for nid in ids},
-                {i: 1 for i in range(len(edge_pairs(edges)))})
+        return ({nid: 0 for nid in ids}, {i: 1 for i in range(len(edge_pairs(edges)))})
 
     node_seq = {nid: rank_of.get(nid, 0) * 2 for nid in ids}
     # An edge belongs to the beat between its two ranks, so it lands after the
@@ -742,8 +824,7 @@ def _seg_hits_box(p0, p1, box: Box) -> bool:
     x1, y1 = p1
     dx, dy = x1 - x0, y1 - y0
     t0, t1 = 0.0, 1.0
-    for p, q in ((-dx, x0 - box.x), (dx, box.x1 - x0),
-                 (-dy, y0 - box.y), (dy, box.y1 - y0)):
+    for p, q in ((-dx, x0 - box.x), (dx, box.x1 - x0), (-dy, y0 - box.y), (dy, box.y1 - y0)):
         if abs(p) < 1e-9:
             if q < 0:
                 return False
@@ -762,9 +843,7 @@ def _seg_hits_box(p0, p1, box: Box) -> bool:
 
 def _path_hits(points, boxes) -> bool:
     return any(
-        _seg_hits_box(points[i], points[i + 1], b)
-        for i in range(len(points) - 1)
-        for b in boxes
+        _seg_hits_box(points[i], points[i + 1], b) for i in range(len(points) - 1) for b in boxes
     )
 
 
@@ -774,13 +853,16 @@ def _quad(p0, ctrl, p2, steps: int = 14) -> list[tuple[float, float]]:
     for i in range(steps + 1):
         t = i / steps
         u = 1 - t
-        out.append((u * u * p0[0] + 2 * u * t * ctrl[0] + t * t * p2[0],
-                    u * u * p0[1] + 2 * u * t * ctrl[1] + t * t * p2[1]))
+        out.append(
+            (
+                u * u * p0[0] + 2 * u * t * ctrl[0] + t * t * p2[0],
+                u * u * p0[1] + 2 * u * t * ctrl[1] + t * t * p2[1],
+            )
+        )
     return out
 
 
-def self_loop(box: Box, size: float = 0.0, headroom: float = 1e9
-              ) -> list[tuple[float, float]]:
+def self_loop(box: Box, size: float = 0.0, headroom: float = 1e9) -> list[tuple[float, float]]:
     """A loop leaving one side of a node and coming back into it.
 
     A self-edge used to produce a zero-length arrow that drew nothing at all,
@@ -799,13 +881,21 @@ def self_loop(box: Box, size: float = 0.0, headroom: float = 1e9
     start = (box.cx - box.w * 0.22, edge_y)
     end = (box.cx + box.w * 0.22, edge_y)
     peak = (box.cx, lift - r * 0.15 if up else lift + r * 0.15)
-    return (_quad(start, (start[0] - r * 0.9, lift), peak, 8)
-            + _quad(peak, (end[0] + r * 0.9, lift), end, 8)[1:])
+    return (
+        _quad(start, (start[0] - r * 0.9, lift), peak, 8)
+        + _quad(peak, (end[0] + r * 0.9, lift), end, 8)[1:]
+    )
 
 
-def route_edge(src: Box, dst: Box, obstacles: list[Box], *,
-               sibling_index: int = 0, sibling_count: int = 1,
-               top_limit: float = 0.0) -> list[tuple[float, float]]:
+def route_edge(
+    src: Box,
+    dst: Box,
+    obstacles: list[Box],
+    *,
+    sibling_index: int = 0,
+    sibling_count: int = 1,
+    top_limit: float = 0.0,
+) -> list[tuple[float, float]]:
     """Points from the source border to the target border, avoiding obstacles.
 
     Three things the old straight center-to-center line got wrong:

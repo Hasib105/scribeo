@@ -18,10 +18,10 @@ from canvas import BG, HEIGHT, MUTED, PANEL, TEXT, WIDTH, load_font
 MARGIN = 36
 BAR_H = 64
 RADIUS = 14
-MOVE_S = 0.55     # cursor travel to a click target
-RIPPLE_S = 0.40   # click ripple after the page changed
-TYPE_S = 0.11     # per typing frame
-FRAME_S = 0.10    # per animation frame
+MOVE_S = 0.55  # cursor travel to a click target
+RIPPLE_S = 0.40  # click ripple after the page changed
+TYPE_S = 0.11  # per typing frame
+FRAME_S = 0.10  # per animation frame
 ACCENT = (86, 156, 214)
 
 
@@ -43,7 +43,9 @@ def _chrome(url: str) -> Image.Image:
     win, content = _layout()
     img = Image.new("RGB", (WIDTH, HEIGHT), BG)
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((win[0] + 6, win[1] + 10, win[2] + 6, win[3] + 10), RADIUS, fill=(16, 18, 19))
+    d.rounded_rectangle(
+        (win[0] + 6, win[1] + 10, win[2] + 6, win[3] + 10), RADIUS, fill=(16, 18, 19)
+    )
     d.rounded_rectangle(win, RADIUS, fill=PANEL)
     cy = win[1] + BAR_H // 2
     for i, color in enumerate(((237, 106, 94), (245, 191, 79), (98, 197, 84))):
@@ -147,8 +149,13 @@ def build(shots: list[dict], url: str, duration: float):
     arrays = [np.asarray(b) for b in bases]
 
     def make_frame(t: float):
-        k = max(0, min(len(segs) - 1, next((j for j in range(len(segs)) if starts[j] + segs[j][1] > t),
-                                           len(segs) - 1)))
+        k = max(
+            0,
+            min(
+                len(segs) - 1,
+                next((j for j in range(len(segs)) if starts[j] + segs[j][1] > t), len(segs) - 1),
+            ),
+        )
         kind, length, idx, a, b, visible = segs[k]
         if not visible:
             return arrays[idx]

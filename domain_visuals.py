@@ -71,8 +71,12 @@ CIRCUIT_PARTS: dict[str, str] = {
 
 def _cache_path(kind: str, payload) -> Path:
     key = hashlib.sha1(
-        json.dumps({"v": DOMAIN_VERSION, "k": kind, "p": payload},
-                   sort_keys=True, ensure_ascii=False, default=str).encode("utf-8")
+        json.dumps(
+            {"v": DOMAIN_VERSION, "k": kind, "p": payload},
+            sort_keys=True,
+            ensure_ascii=False,
+            default=str,
+        ).encode("utf-8")
     ).hexdigest()[:16]
     out_dir = VISUALS_CACHE_DIR / kind
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -82,6 +86,7 @@ def _cache_path(kind: str, payload) -> Path:
 def available(kind: str) -> bool:
     """Whether this generator's optional dependency is installed."""
     import importlib.util
+
     mod = {"circuit": "schemdraw", "mol": "rdkit"}.get(kind)
     return bool(mod) and importlib.util.find_spec(mod) is not None
 
@@ -89,6 +94,7 @@ def available(kind: str) -> bool:
 # ---------------------------------------------------------------------------
 # circuit — schemdraw
 # ---------------------------------------------------------------------------
+
 
 def render_circuit(spec: dict, width_px: int = 1100) -> Path | None:
     """Draw a schematic from a parts list. Returns None if it can't.
@@ -122,12 +128,14 @@ def render_circuit(spec: dict, width_px: int = 1100) -> Path | None:
 
 def _draw_circuit(parts, loop: bool, out: Path, width_px: int) -> Path | None:
     import matplotlib
+
     matplotlib.use("Agg")
     import schemdraw
     import schemdraw.elements as elm
 
-    unknown = [str(p.get("type")) for p in parts
-               if str(p.get("type") or "").lower() not in CIRCUIT_PARTS]
+    unknown = [
+        str(p.get("type")) for p in parts if str(p.get("type") or "").lower() not in CIRCUIT_PARTS
+    ]
     if unknown:
         print(f"[circuit] unknown part(s): {', '.join(unknown)}")
         return None
@@ -159,6 +167,7 @@ def _draw_circuit(parts, loop: bool, out: Path, width_px: int) -> Path | None:
 # ---------------------------------------------------------------------------
 # mol — rdkit, from SMILES
 # ---------------------------------------------------------------------------
+
 
 def parse_smiles(smiles: str):
     """The parsed molecule, or None. Importable by the validator: a SMILES

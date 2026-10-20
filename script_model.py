@@ -203,8 +203,13 @@ _PORT_PATTERNS = (
     re.compile(r":(\d{4,5})\b"),
 )
 #: Where common dev servers listen when the command names no port.
-_DEFAULT_PORTS = (("runserver", "8000"), ("uvicorn", "8000"), ("flask", "5000"),
-                  ("vite", "5173"), ("npm run dev", "5173"))
+_DEFAULT_PORTS = (
+    ("runserver", "8000"),
+    ("uvicorn", "8000"),
+    ("flask", "5000"),
+    ("vite", "5173"),
+    ("npm run dev", "5173"),
+)
 
 
 def serve_port(cmd: str) -> str:
@@ -242,8 +247,12 @@ def terminal_command(step: dict, port: str = "") -> str:
         for key, value in (step.get("headers") or {}).items():
             parts += ["-H", shlex.quote(f"{key}: {value}")]
         if isinstance(body, (dict, list)):
-            parts += ["-H", shlex.quote("Content-Type: application/json"),
-                      "-d", shlex.quote(json.dumps(body, separators=(",", ":")))]
+            parts += [
+                "-H",
+                shlex.quote("Content-Type: application/json"),
+                "-d",
+                shlex.quote(json.dumps(body, separators=(",", ":"))),
+            ]
         elif isinstance(body, str):
             parts += ["-d", shlex.quote(body)]
         parts.append(request_url(step, port))
@@ -302,6 +311,7 @@ def uses_workspace(data: dict) -> bool:
 # vs gen_script._coerce_view_fields).
 # ---------------------------------------------------------------------------
 
+
 def coerce_view_fields(step: dict) -> None:
     """Fix common LLM schema drift for diagram/math/whiteboard/slide/listing."""
     wb = step.get("whiteboard")
@@ -316,7 +326,11 @@ def coerce_view_fields(step: dict) -> None:
     if isinstance(math, str):
         step["math"] = {"formula": math, "parts": [], "caption": ""}
     elif isinstance(math, list):
-        step["math"] = {"formula": " ".join(str(x) for x in math), "parts": [str(x) for x in math], "caption": ""}
+        step["math"] = {
+            "formula": " ".join(str(x) for x in math),
+            "parts": [str(x) for x in math],
+            "caption": "",
+        }
 
     diagram = step.get("diagram")
     if isinstance(diagram, str):
@@ -377,6 +391,7 @@ def normalize(data: dict) -> dict:
 # Step-state simulation — replaying the file/terminal accumulation exactly as
 # the renderer does, so the validator checks the SAME state the video shows.
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class StepState:
@@ -488,19 +503,21 @@ def simulate(data: dict) -> list[StepState]:
             if n:
                 pending_range = (1, n)
 
-        out.append(StepState(
-            index=i,
-            action=action,
-            target=target,
-            files_before=files_before,
-            files_after=dict(files),
-            active_file_before=active_before,
-            active_file_after=active_file,
-            added_range=added_range,
-            pending_range=pending_range,
-            terminal_before=terminal_before,
-            step=step,
-        ))
+        out.append(
+            StepState(
+                index=i,
+                action=action,
+                target=target,
+                files_before=files_before,
+                files_after=dict(files),
+                active_file_before=active_before,
+                active_file_after=active_file,
+                added_range=added_range,
+                pending_range=pending_range,
+                terminal_before=terminal_before,
+                step=step,
+            )
+        )
 
     return out
 

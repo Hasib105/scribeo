@@ -30,7 +30,7 @@ import stacks
 import validate_script as vs
 from workspace import Workspace
 
-APP = '''import json
+APP = """import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 GREETING = "hello"
@@ -65,7 +65,7 @@ try:
     server.serve_forever()
 except KeyboardInterrupt:
     print("bye", flush=True)
-'''
+"""
 
 
 def _ws():
@@ -85,17 +85,32 @@ def test_serve_request_stop_round_trip():
     try:
         up = cr.run_step(SERVE, files, CFG, workspace=ws)
         assert up.exit_code == 0 and "serving on http://127.0.0.1:" in up.stdout, up
-        assert ws.serving and ws.server is not None and ws.server.base_url.startswith("http://127.0.0.1:")
+        assert (
+            ws.serving
+            and ws.server is not None
+            and ws.server.base_url.startswith("http://127.0.0.1:")
+        )
 
         got = cr.run_step({"action": "request", "url": "/items?id=1"}, files, CFG, workspace=ws)
         assert got.stdout == '{"greeting": "hello", "path": "/items?id=1"}\n'
 
-        posted = cr.run_step({"action": "request", "method": "POST", "url": "/items",
-                              "body": {"name": "pen"}, "status": True}, files, CFG, workspace=ws)
+        posted = cr.run_step(
+            {
+                "action": "request",
+                "method": "POST",
+                "url": "/items",
+                "body": {"name": "pen"},
+                "status": True,
+            },
+            files,
+            CFG,
+            workspace=ws,
+        )
         assert posted.stdout == 'HTTP/1.1 201 Created\n{"got": {"name": "pen"}}\n'
 
-        missing = cr.run_step({"action": "request", "url": "/missing", "status": True},
-                              files, CFG, workspace=ws)
+        missing = cr.run_step(
+            {"action": "request", "url": "/missing", "status": True}, files, CFG, workspace=ws
+        )
         assert missing.stdout.startswith("HTTP/1.1 404")  # an HTTP error is output, not a crash
 
         proc = ws.server.proc
@@ -133,7 +148,10 @@ def test_wrong_order_is_refused():
     ws = _ws()
     files = {"app.py": APP}
     try:
-        assert cr.run_step({"action": "request", "url": "/"}, files, CFG, workspace=ws).source == "refused"
+        assert (
+            cr.run_step({"action": "request", "url": "/"}, files, CFG, workspace=ws).source
+            == "refused"
+        )
         assert cr.run_step({"action": "stop"}, files, CFG, workspace=ws).source == "refused"
         cr.run_step(SERVE, files, CFG, workspace=ws)
         assert cr.run_step(SERVE, files, CFG, workspace=ws).source == "refused"
@@ -146,7 +164,9 @@ def test_a_server_that_never_gets_ready_is_reported():
     ws = _ws()
     try:
         files = {"app.py": "print('starting but never ready', flush=True)\n"}
-        r = cr.run_step(SERVE, files, cr.RunnerConfig(use_cache=False, serve_timeout_s=2), workspace=ws)
+        r = cr.run_step(
+            SERVE, files, cr.RunnerConfig(use_cache=False, serve_timeout_s=2), workspace=ws
+        )
         assert r.exit_code != 0 and not ws.serving
     finally:
         ws.close()
@@ -172,9 +192,12 @@ def test_curl_display_and_port_from_the_serve_command():
     post = {"action": "request", "method": "POST", "url": "/items", "body": {"name": "pen"}}
     assert sm.terminal_command(post, "8001") == (
         "curl -s -X POST -H 'Content-Type: application/json' -d '{\"name\":\"pen\"}' "
-        "http://localhost:8001/items")
-    assert sm.terminal_command({"action": "request", "url": "/a", "status": True}, "") == \
-        "curl -s -i http://localhost/a"
+        "http://localhost:8001/items"
+    )
+    assert (
+        sm.terminal_command({"action": "request", "url": "/a", "status": True}, "")
+        == "curl -s -i http://localhost/a"
+    )
     assert sm.terminal_command({"action": "stop"}) == "^C"
 
 
@@ -184,16 +207,33 @@ def _codes(data):
 
 def test_validator_catches_server_steps_out_of_order():
     base = {"title": "t", "files": {"app.py": APP}, "workspace": True}
-    assert "E-NO-SERVER" in _codes(dict(base, steps=[{"action": "request", "url": "/", "say": "x"}]))
-    assert "E-SERVER-RUNNING" in _codes(dict(base, steps=[
-        {"action": "serve", "cmd": "python app.py", "say": "x"},
-        {"action": "serve", "cmd": "python app.py", "say": "x"}]))
-    no_ws = {"title": "t", "files": {"app.py": APP},
-             "steps": [{"action": "serve", "cmd": "python app.py", "say": "x"}]}
+    assert "E-NO-SERVER" in _codes(
+        dict(base, steps=[{"action": "request", "url": "/", "say": "x"}])
+    )
+    assert "E-SERVER-RUNNING" in _codes(
+        dict(
+            base,
+            steps=[
+                {"action": "serve", "cmd": "python app.py", "say": "x"},
+                {"action": "serve", "cmd": "python app.py", "say": "x"},
+            ],
+        )
+    )
+    no_ws = {
+        "title": "t",
+        "files": {"app.py": APP},
+        "steps": [{"action": "serve", "cmd": "python app.py", "say": "x"}],
+    }
     assert "E-SERVE-WORKSPACE" in _codes(no_ws)
-    assert "E-REQUEST-URL" in _codes(dict(base, steps=[
-        {"action": "serve", "cmd": "python app.py", "say": "x"},
-        {"action": "request", "url": "https://example.com/", "say": "x"}]))
+    assert "E-REQUEST-URL" in _codes(
+        dict(
+            base,
+            steps=[
+                {"action": "serve", "cmd": "python app.py", "say": "x"},
+                {"action": "request", "url": "https://example.com/", "say": "x"},
+            ],
+        )
+    )
 
 
 if __name__ == "__main__":
@@ -201,10 +241,16 @@ if __name__ == "__main__":
 
 
 def test_terminal_shows_only_when_needed():
-    steps = [{"action": "create", "file": "main.py"}, {"action": "serve", "cmd": "uvicorn main:app --port 8001"},
-             {"action": "request", "url": "/"}, {"action": "open", "file": "main.py"},
-             {"action": "type", "file": "main.py"}, {"action": "run", "cmd": "pytest -q"},
-             {"action": "type", "file": "main.py", "terminal": True}, {"action": "stop"}]
+    steps = [
+        {"action": "create", "file": "main.py"},
+        {"action": "serve", "cmd": "uvicorn main:app --port 8001"},
+        {"action": "request", "url": "/"},
+        {"action": "open", "file": "main.py"},
+        {"action": "type", "file": "main.py"},
+        {"action": "run", "cmd": "pytest -q"},
+        {"action": "type", "file": "main.py", "terminal": True},
+        {"action": "stop"},
+    ]
     plan = sm.terminal_plan({"workspace": True, "steps": steps})
     assert plan is not None
     # serve and stop show the terminal: the server's log and ^C are the point.

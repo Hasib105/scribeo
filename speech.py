@@ -99,15 +99,29 @@ LANGUAGES: tuple[SpokenLanguage, ...] = (
     SpokenLanguage("hi", "Hindi", "hi-IN-MadhurNeural", ("hindi",), kokoro_voice="hf_alpha"),
     SpokenLanguage("ur", "Urdu", "ur-PK-AsadNeural", ("urdu",)),
     SpokenLanguage("ar", "Arabic", "ar-EG-ShakirNeural", ("arabic",)),
-    SpokenLanguage("es", "Spanish", "es-ES-AlvaroNeural", ("spanish", "espanol"), kokoro_voice="ef_dora"),
-    SpokenLanguage("fr", "French", "fr-FR-HenriNeural", ("french", "francais"), kokoro_voice="ff_siwis"),
+    SpokenLanguage(
+        "es", "Spanish", "es-ES-AlvaroNeural", ("spanish", "espanol"), kokoro_voice="ef_dora"
+    ),
+    SpokenLanguage(
+        "fr", "French", "fr-FR-HenriNeural", ("french", "francais"), kokoro_voice="ff_siwis"
+    ),
     SpokenLanguage("de", "German", "de-DE-ConradNeural", ("german", "deutsch")),
-    SpokenLanguage("it", "Italian", "it-IT-DiegoNeural", ("italian", "italiano"), kokoro_voice="if_sara"),
-    SpokenLanguage("pt", "Portuguese", "pt-BR-AntonioNeural", ("portuguese", "pt-br"), kokoro_voice="pf_dora"),
+    SpokenLanguage(
+        "it", "Italian", "it-IT-DiegoNeural", ("italian", "italiano"), kokoro_voice="if_sara"
+    ),
+    SpokenLanguage(
+        "pt", "Portuguese", "pt-BR-AntonioNeural", ("portuguese", "pt-br"), kokoro_voice="pf_dora"
+    ),
     SpokenLanguage("ru", "Russian", "ru-RU-DmitryNeural", ("russian",)),
     SpokenLanguage("ja", "Japanese", "ja-JP-KeitaNeural", ("japanese",), kokoro_voice="jf_alpha"),
     SpokenLanguage("ko", "Korean", "ko-KR-InJoonNeural", ("korean",)),
-    SpokenLanguage("zh", "Chinese", "zh-CN-YunxiNeural", ("chinese", "mandarin", "zh-cn"), kokoro_voice="zf_xiaobei"),
+    SpokenLanguage(
+        "zh",
+        "Chinese",
+        "zh-CN-YunxiNeural",
+        ("chinese", "mandarin", "zh-cn"),
+        kokoro_voice="zf_xiaobei",
+    ),
     SpokenLanguage("id", "Indonesian", "id-ID-ArdiNeural", ("indonesian",)),
     SpokenLanguage("tr", "Turkish", "tr-TR-AhmetNeural", ("turkish",)),
 )
@@ -375,7 +389,9 @@ class KeyRing:
 
     def describe(self) -> str:
         """Counts and masked fragments only — never whole keys."""
-        return f"{len(self._keys)} {self.provider} key(s): " + ", ".join(mask(k) for k in self._keys)
+        return f"{len(self._keys)} {self.provider} key(s): " + ", ".join(
+            mask(k) for k in self._keys
+        )
 
     def run(self, call, *, sleep=time.sleep):
         """Call `call(api_key)`, rotating to the next key on quota errors.

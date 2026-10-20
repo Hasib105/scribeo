@@ -41,6 +41,11 @@ jobs:
       - name: Ruff
         run: uv run --no-sync ruff check . --output-format=github
 
+      # Layout is the formatter's call, not a reviewer's. Run `uv run ruff
+      # format .` locally to fix a failure here.
+      - name: Ruff format
+        run: uv run --no-sync ruff format --check .
+
   # Types and tests run on Windows on purpose. tests/test_frame_golden.py
   # compares rendered frames against recorded SHA-256 hashes, and the renderer
   # picks its font from an OS-specific candidate list (Consolas here, DejaVu on

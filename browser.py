@@ -37,10 +37,23 @@ TYPE_FRAMES = 8
 ANIMATE_FRAMES = 5
 ANIMATE_INTERVAL_MS = 100
 
-_LAUNCH_ARGS = ["--disable-gpu", "--disable-dev-shm-usage", "--no-first-run",
-                "--disable-extensions", "--mute-audio"]
-_NAMES = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
-          "microsoft-edge", "microsoft-edge-stable", "msedge", "chrome")
+_LAUNCH_ARGS = [
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--no-first-run",
+    "--disable-extensions",
+    "--mute-audio",
+]
+_NAMES = (
+    "google-chrome",
+    "google-chrome-stable",
+    "chromium",
+    "chromium-browser",
+    "microsoft-edge",
+    "microsoft-edge-stable",
+    "msedge",
+    "chrome",
+)
 _GLOBS = (
     "~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
     "~/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux*/headless_shell",
@@ -105,11 +118,14 @@ def validate_actions(actions) -> str | None:
         return '"do" must be a list of actions'
     for n, act in enumerate(actions):
         if not isinstance(act, dict) or len(act) != 1 or next(iter(act)) not in _ACTIONS:
-            return f'action {n} must be one of {{"click": sel}}, {{"type": [sel, text]}}, ' \
-                   f'{{"press": key}}, {{"wait": sel}}'
+            return (
+                f'action {n} must be one of {{"click": sel}}, {{"type": [sel, text]}}, '
+                f'{{"press": key}}, {{"wait": sel}}'
+            )
         kind, value = next(iter(act.items()))
-        if kind == "type" and not (isinstance(value, list) and len(value) == 2
-                                   and all(isinstance(v, str) for v in value)):
+        if kind == "type" and not (
+            isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value)
+        ):
             return f'action {n}: "type" takes [selector, text]'
         if kind != "type" and not isinstance(value, str):
             return f'action {n}: "{kind}" takes a string'
@@ -133,10 +149,13 @@ class Browser:
         if exe is None:
             raise BrowserError("no Chrome, Chromium or Edge found")
         self._pw = sync_playwright().start()
-        self._browser = self._pw.chromium.launch(executable_path=exe, headless=True, args=_LAUNCH_ARGS)
+        self._browser = self._pw.chromium.launch(
+            executable_path=exe, headless=True, args=_LAUNCH_ARGS
+        )
         self._page = self._browser.new_page(
             viewport={"width": VIEWPORT[0], "height": VIEWPORT[1]},
-            device_scale_factor=SCALE, color_scheme="light",
+            device_scale_factor=SCALE,
+            color_scheme="light",
         )
         return self._page
 
@@ -150,8 +169,9 @@ class Browser:
             pass
         self._pw = self._browser = self._page = None
 
-    def shoot(self, url: str, actions: list | None, out_dir: Path, *,
-              animate: bool = False) -> tuple[list[Shot], str]:
+    def shoot(
+        self, url: str, actions: list | None, out_dir: Path, *, animate: bool = False
+    ) -> tuple[list[Shot], str]:
         """Load `url`, run `actions`, screenshot after each. Returns the shots
         and the page's visible text at the end."""
         page = self._ensure()
@@ -161,8 +181,9 @@ class Browser:
         def snap(action: str, cursor=None) -> None:
             path = out_dir / f"shot_{len(shots):03d}.png"
             # A still shows a settled UI; an animate step wants the motion.
-            page.screenshot(path=str(path), animations="allow" if animate else "disabled",
-                            caret="initial")
+            page.screenshot(
+                path=str(path), animations="allow" if animate else "disabled", caret="initial"
+            )
             shots.append(Shot(str(path), action, cursor))
 
         def settle() -> None:
@@ -197,7 +218,7 @@ class Browser:
                     loc.click()
                     step = max(1, math.ceil(len(text) / TYPE_FRAMES))
                     for i in range(0, len(text), step):
-                        loc.press_sequentially(text[i:i + step])
+                        loc.press_sequentially(text[i : i + step])
                         snap("type", at)
                     settle()
                 elif kind == "press":

@@ -38,19 +38,31 @@ KINDS = ("function", "line", "scatter", "bar")
 
 #: Series colours, in order. Drawn from the shared IDE palette so a chart sits
 #: in the same world as the diagrams and code frames around it.
-_SERIES_COLORS = (THEME["accent"], THEME["orange"], THEME["green"],
-                  THEME["red"], THEME["yellow"])
+_SERIES_COLORS = (THEME["accent"], THEME["orange"], THEME["green"], THEME["red"], THEME["yellow"])
 
 #: Functions an `expr` may call. Everything is elementwise over a numpy array,
 #: so a domain sweep is one evaluation rather than a Python loop.
 _FUNCS = {
-    "sin": np.sin, "cos": np.cos, "tan": np.tan,
-    "asin": np.arcsin, "acos": np.arccos, "atan": np.arctan,
-    "sinh": np.sinh, "cosh": np.cosh, "tanh": np.tanh,
-    "exp": np.exp, "log": np.log, "log2": np.log2, "log10": np.log10,
-    "sqrt": np.sqrt, "abs": np.abs, "sign": np.sign,
-    "floor": np.floor, "ceil": np.ceil,
-    "min": np.minimum, "max": np.maximum,
+    "sin": np.sin,
+    "cos": np.cos,
+    "tan": np.tan,
+    "asin": np.arcsin,
+    "acos": np.arccos,
+    "atan": np.arctan,
+    "sinh": np.sinh,
+    "cosh": np.cosh,
+    "tanh": np.tanh,
+    "exp": np.exp,
+    "log": np.log,
+    "log2": np.log2,
+    "log10": np.log10,
+    "sqrt": np.sqrt,
+    "abs": np.abs,
+    "sign": np.sign,
+    "floor": np.floor,
+    "ceil": np.ceil,
+    "min": np.minimum,
+    "max": np.maximum,
     "erf": None,  # filled in below when scipy-free erf is available
 }
 _CONSTS = {"pi": math.pi, "e": math.e, "tau": math.tau}
@@ -87,8 +99,9 @@ def _check(node, allowed_names: set[str]) -> None:
             raise ExprError("only unary + and - are allowed")
         return _check(node.operand, allowed_names)
     if isinstance(node, ast.BinOp):
-        if not isinstance(node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div,
-                                    ast.Pow, ast.Mod, ast.FloorDiv)):
+        if not isinstance(
+            node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.Mod, ast.FloorDiv)
+        ):
             raise ExprError(f"operator {type(node.op).__name__} is not allowed")
         _check(node.left, allowed_names)
         return _check(node.right, allowed_names)
@@ -124,7 +137,9 @@ def eval_expr(expr: str, x) -> np.ndarray:
     _check(tree, {"x"})
     env = {"x": np.asarray(x, dtype=float), **_CONSTS, **_FUNCS}
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-        out = eval(compile(tree, "<expr>", "eval"), {"__builtins__": {}}, env)  # AST-whitelisted above
+        out = eval(
+            compile(tree, "<expr>", "eval"), {"__builtins__": {}}, env
+        )  # AST-whitelisted above
     return np.broadcast_to(np.asarray(out, dtype=float), np.shape(env["x"])).copy()
 
 
@@ -136,8 +151,9 @@ def _series_of(spec: dict) -> list[dict]:
 
 
 def cache_key(spec: dict) -> str:
-    payload = json.dumps({"v": PLOT_VERSION, "s": spec}, sort_keys=True,
-                         ensure_ascii=False, default=str)
+    payload = json.dumps(
+        {"v": PLOT_VERSION, "s": spec}, sort_keys=True, ensure_ascii=False, default=str
+    )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 
 
@@ -173,6 +189,7 @@ def render_plot(spec: dict, width_px: int = 1100, height_px: int = 760) -> Path 
 
 def _draw(spec, series, out: Path, width_px, height_px) -> Path | None:
     import matplotlib
+
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
@@ -205,13 +222,17 @@ def _draw(spec, series, out: Path, width_px, height_px) -> Path | None:
             xs = s.get("x") or []
             ys = s.get("y") or []
         if kind == "bar":
-            ax.bar([str(v) for v in xs], [float(v) for v in ys],
-                   color=color, alpha=0.85, label=label or None)
+            ax.bar(
+                [str(v) for v in xs],
+                [float(v) for v in ys],
+                color=color,
+                alpha=0.85,
+                label=label or None,
+            )
         elif kind == "scatter":
             ax.scatter(xs, ys, s=70, color=color, label=label or None, zorder=3)
         else:
-            ax.plot(xs, ys, color=color, linewidth=3.2, label=label or None,
-                    solid_capstyle="round")
+            ax.plot(xs, ys, color=color, linewidth=3.2, label=label or None, solid_capstyle="round")
 
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
@@ -256,9 +277,16 @@ def describe_kinds() -> str:
 
 def _selftest() -> int:  # pragma: no cover - manual helper
     os.environ.setdefault("MPLBACKEND", "Agg")
-    p = render_plot({"kind": "function", "expr": "1/x**4",
-                     "domain": [0.4, 0.75], "xlabel": "wavelength",
-                     "ylabel": "scattering", "grid": True})
+    p = render_plot(
+        {
+            "kind": "function",
+            "expr": "1/x**4",
+            "domain": [0.4, 0.75],
+            "xlabel": "wavelength",
+            "ylabel": "scattering",
+            "grid": True,
+        }
+    )
     print("wrote", p)
     return 0 if p else 1
 

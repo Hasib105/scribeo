@@ -1,5 +1,6 @@
 """The VS Code terminal plays a command out like a shell: idle prompt, typed
 command, Enter, streamed output, fresh prompt — and `uv run` runs a file."""
+
 import os
 import sys
 
@@ -22,12 +23,17 @@ def test_command_is_typed_then_output_streams_then_prompt_returns():
 
 
 def test_server_keeps_the_terminal_and_ctrl_c_is_not_typed():
-    frame_at, done = svg._terminal_timeline(["$ "], svg._Cmd("python manage.py runserver"),
-                                            "Quit the server with CONTROL-C.\n", 5.0,
-                                            prompt_after=False)
+    frame_at, done = svg._terminal_timeline(
+        ["$ "],
+        svg._Cmd("python manage.py runserver"),
+        "Quit the server with CONTROL-C.\n",
+        5.0,
+        prompt_after=False,
+    )
     assert frame_at(done + 1.0)[0][-1] == "Quit the server with CONTROL-C."
-    frame_at, done = svg._terminal_timeline(["Quit the server with CONTROL-C."],
-                                            svg._Cmd("^C"), "", 4.0)
+    frame_at, done = svg._terminal_timeline(
+        ["Quit the server with CONTROL-C."], svg._Cmd("^C"), "", 4.0
+    )
     assert frame_at(0.2)[0][-1] == "^C"  # lands at once, no prompt in front
     assert frame_at(done + 0.5)[0][-2:] == ["^C", "$ "]
 
@@ -46,8 +52,9 @@ def test_uv_run_runs_a_lone_file_but_a_uv_stack_runs_real_uv():
     files = {"main.py": "print(1)"}
     plan, _ = languages.resolve_command("uv run main.py", files)
     assert plan is not None and plan.language.name == "python" and plan.target == "main.py"
-    plan, _ = languages.resolve_command("uv run main.py", files, extra_bins=frozenset({"uv"}),
-                                        bins_language="python")
+    plan, _ = languages.resolve_command(
+        "uv run main.py", files, extra_bins=frozenset({"uv"}), bins_language="python"
+    )
     assert plan is not None and plan.args == ("run", "main.py")
 
 

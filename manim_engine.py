@@ -64,13 +64,30 @@ PALETTE = {
 }
 
 ICON_SHAPES = {
-    "phone", "mobile", "client_phone",
-    "load_balancer", "lb", "balancer",
-    "server", "app", "app_server", "servers", "server_farm", "server_group",
-    "database", "db", "postgres", "sql",
-    "redis", "cache", "cube",
-    "dns", "book",
-    "table", "schema", "card",
+    "phone",
+    "mobile",
+    "client_phone",
+    "load_balancer",
+    "lb",
+    "balancer",
+    "server",
+    "app",
+    "app_server",
+    "servers",
+    "server_farm",
+    "server_group",
+    "database",
+    "db",
+    "postgres",
+    "sql",
+    "redis",
+    "cache",
+    "cube",
+    "dns",
+    "book",
+    "table",
+    "schema",
+    "card",
 }
 
 # Shapes that are plain, empty containers (a rectangle, circle, diamond, …) —
@@ -84,10 +101,27 @@ ICON_SHAPES = {
 # rather than the reverse, so a shape added later doesn't silently regress
 # into the overlap this set exists to prevent.
 CONTAINER_SHAPES = {
-    "box", "circle", "diamond", "hexagon", "triangle", "pentagon",
-    "octagon", "cylinder", "capsule", "stadium", "parallelogram", "trapezoid",
-    "process", "decision", "data", "terminator", "use_case", "shield",
-    "function", "blob", "cloud",
+    "box",
+    "circle",
+    "diamond",
+    "hexagon",
+    "triangle",
+    "pentagon",
+    "octagon",
+    "cylinder",
+    "capsule",
+    "stadium",
+    "parallelogram",
+    "trapezoid",
+    "process",
+    "decision",
+    "data",
+    "terminator",
+    "use_case",
+    "shield",
+    "function",
+    "blob",
+    "cloud",
 }
 # `star` and `wave` used to be listed above, i.e. treated as empty containers.
 # They are not: a wave IS a stroke across the middle of its own box, so a
@@ -106,6 +140,7 @@ CONTAINER_SHAPES = {
 def manim_available() -> bool:
     try:
         import manim  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -125,26 +160,34 @@ def _color(name, default="white") -> str:
 
 def _to_manim(x: float, y: float) -> np.ndarray:
     """Pixel (y-down) → Manim coords (centered, y-up)."""
-    return np.array([
-        (x / PIXEL_W - 0.5) * FRAME_W,
-        (0.5 - y / PIXEL_H) * FRAME_H,
-        0.0,
-    ])
+    return np.array(
+        [
+            (x / PIXEL_W - 0.5) * FRAME_W,
+            (0.5 - y / PIXEL_H) * FRAME_H,
+            0.0,
+        ]
+    )
 
 
 def _size(w: float, h: float) -> tuple[float, float]:
     return w / PIXEL_W * FRAME_W, h / PIXEL_H * FRAME_H
 
 
-def _text(content: str, font_size: int = 24, color: str = "#FFFFFF", font: str | None = None, **kwargs):
+def _text(
+    content: str, font_size: int = 24, color: str = "#FFFFFF", font: str | None = None, **kwargs
+):
     """IDE-matching monospace text (same font/colors as the code editor)."""
     from manim_icons import sketch_text
+
     weight = kwargs.pop("weight", "NORMAL")
     chosen = font if font is not None else mono_font_family()
     try:
-        return sketch_text(content, font_size=font_size, color=color, weight=weight, font=chosen, **kwargs)
+        return sketch_text(
+            content, font_size=font_size, color=color, weight=weight, font=chosen, **kwargs
+        )
     except Exception:
         from manim import Text
+
         content = (content or "").replace("\\n", "\n")
         return Text(content, font_size=font_size, color=color)
 
@@ -177,18 +220,25 @@ def _fit_mobject(mob, max_w: float, max_h: float, pad: float = 0.88):
     return mob
 
 
-def _stacked_text(lines: list[str], font_size: int, color: str, *, weight: str = "BOLD",
-                  font: str | None = None, buff: float = 0.08):
+def _stacked_text(
+    lines: list[str],
+    font_size: int,
+    color: str,
+    *,
+    weight: str = "BOLD",
+    font: str | None = None,
+    buff: float = 0.08,
+):
     """Multi-line label as a vertical VGroup (single line returns plain Text)."""
     from manim import VGroup
+
     cleaned = [ln for ln in lines if ln]
     if not cleaned:
         return _text(" ", font_size=font_size, color=color, weight=weight, font=font)
     if len(cleaned) == 1:
         return _text(cleaned[0], font_size=font_size, color=color, weight=weight, font=font)
     parts = [
-        _text(ln, font_size=font_size, color=color, weight=weight, font=font)
-        for ln in cleaned
+        _text(ln, font_size=font_size, color=color, weight=weight, font=font) for ln in cleaned
     ]
     g = VGroup(*parts)
     g.arrange(direction=np.array([0, -1, 0]), buff=buff, center=True)
@@ -233,10 +283,15 @@ def _boxes_overlap(a: tuple, b: tuple) -> bool:
     return ax0 < bx1 and ax1 > bx0 and ay0 < by1 and ay1 > by0
 
 
-def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
-                       obstacle_boxes: list | None = None,
-                       anchor: np.ndarray | None = None,
-                       prefer: np.ndarray | None = None):
+def _edge_label_badge(
+    text: str,
+    color: str,
+    start: np.ndarray,
+    end: np.ndarray,
+    obstacle_boxes: list | None = None,
+    anchor: np.ndarray | None = None,
+    prefer: np.ndarray | None = None,
+):
     """Readable edge label: sit off the arrow (prefer above), on a solid pill.
 
     Midpoint-on-arrow placement collides with short edges and fat table cards
@@ -253,8 +308,7 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
     thread was still waiting). Now it falls back to the other side of the
     arrow, then a bigger lift, before accepting an overlap.
     """
-    lab = _stacked_text(_label_lines(text, wrap=18), font_size=20, color=color,
-                        weight="BOLD")
+    lab = _stacked_text(_label_lines(text, wrap=18), font_size=20, color=color, weight="BOLD")
     vec = end - start
     length = float(np.linalg.norm(vec[:2]))
     if length < 1e-6:
@@ -305,9 +359,11 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
         """
         b = box_at(p)
         total = 0.0
-        for ob in (obstacle_boxes or []):
+        for ob in obstacle_boxes or []:
             if _boxes_overlap(b, ob):
-                total += (min(b[2], ob[2]) - max(b[0], ob[0])) *                          (min(b[3], ob[3]) - max(b[1], ob[1]))
+                total += (min(b[2], ob[2]) - max(b[0], ob[0])) * (
+                    min(b[3], ob[3]) - max(b[1], ob[1])
+                )
         over_x = max(0.0, abs(p[0]) + badge.width / 2 - FRAME_W / 2)
         over_y = max(0.0, abs(p[1]) + badge.height / 2 - FRAME_H / 2)
         return total + (over_x + over_y) * 12.0
@@ -336,8 +392,9 @@ def _edge_label_badge(text: str, color: str, start: np.ndarray, end: np.ndarray,
 BEAT_MAX = 4
 
 
-def _beats(steps: list[tuple[str, object, float]],
-           reveal: str = "progressive") -> list[list[tuple]]:
+def _beats(
+    steps: list[tuple[str, object, float]], reveal: str = "progressive"
+) -> list[list[tuple]]:
     """Group the deferred animation steps into staggered beats.
 
     The title always gets its own beat (it sets the frame before anything else
@@ -367,8 +424,7 @@ def _beats(steps: list[tuple[str, object, float]],
         joinable = len(beats[-1]) < BEAT_MAX and not (
             len(beats) == 1 and len(beats[0]) == 1 and beats[0][0][0] == "write"
         )
-        if joinable and not (kind == "grow" and beats[-1][-1][0] == "grow"
-                             and len(beats[-1]) >= 2):
+        if joinable and not (kind == "grow" and beats[-1][-1][0] == "grow" and len(beats[-1]) >= 2):
             beats[-1].append(step)
         else:
             beats.append([step])
@@ -405,13 +461,19 @@ _PX_KEY = None if (PIXEL_W, PIXEL_H) == (1920, 1080) else [PIXEL_W, PIXEL_H]
 
 def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
-        {"v": RENDERER_VERSION, "d": diagram, "t": round(duration, 2), "title": title,
-         "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {}),
-         # Only stamped when the diagram actually uses a provider, so adding
-         # them doesn't invalidate every clip already cached. Without it,
-         # changing the default icon set would keep serving diagrams drawn
-         # with the old glyph.
-         **({"pv": visuals.version_key()} if _uses_providers(diagram) else {})},
+        {
+            "v": RENDERER_VERSION,
+            "d": diagram,
+            "t": round(duration, 2),
+            "title": title,
+            "fps": fps,
+            **({"px": _PX_KEY} if _PX_KEY else {}),
+            # Only stamped when the diagram actually uses a provider, so adding
+            # them doesn't invalidate every clip already cached. Without it,
+            # changing the default icon set would keep serving diagrams drawn
+            # with the old glyph.
+            **({"pv": visuals.version_key()} if _uses_providers(diagram) else {}),
+        },
         sort_keys=True,
         ensure_ascii=False,
     )
@@ -420,8 +482,7 @@ def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
 
 def _uses_providers(diagram: dict) -> bool:
     nodes = (diagram or {}).get("nodes") or []
-    return any(visuals.is_provider_shape(n.get("shape")) for n in nodes
-               if isinstance(n, dict))
+    return any(visuals.is_provider_shape(n.get("shape")) for n in nodes if isinstance(n, dict))
 
 
 def _layout_nodes(diagram: dict, has_title: bool = False) -> dict:
@@ -516,10 +577,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 # layout keeps clear, so the title can never land on a node.
                 t = _stacked_text(
                     dl.wrap_label(show_title.upper(), width=38, max_lines=2),
-                    font_size=42, color=_color("cyan"), buff=0.14,
+                    font_size=42,
+                    color=_color("cyan"),
+                    buff=0.14,
                 )
-                _fit_mobject(t, FRAME_W * 0.92, _size(0, dl.TITLE_BAND)[1] * 0.92,
-                             pad=1.0)
+                _fit_mobject(t, FRAME_W * 0.92, _size(0, dl.TITLE_BAND)[1] * 0.92, pad=1.0)
                 t.move_to(_to_manim(PIXEL_W / 2, dl.MARGIN / 2 + dl.TITLE_BAND / 2))
                 _clamp_to_frame(t, margin=0.2)
                 add("write", t, 18.0, SEQ_TITLE)
@@ -555,7 +617,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     # the whole box let it fill the space the caption was going
                     # to occupy, so every label rendered on top of its icon.
                     supplied = visuals.build(
-                        dict(n, shape=shape), mw, mh * (1.0 - room) * 0.96, stroke)
+                        dict(n, shape=shape), mw, mh * (1.0 - room) * 0.96, stroke
+                    )
                     if supplied is not None:
                         # Group, not VGroup, when the provider handed back an
                         # ImageMobject: VGroup only accepts VMobjects, so a
@@ -563,19 +626,19 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         # one did not, which is why the first plot rendered fine
                         # and the first molecule with a caption did not.
                         from manim import Group
-                        container = (VGroup if isinstance(supplied, VMobject)
-                                     else Group)
+
+                        container = VGroup if isinstance(supplied, VMobject) else Group
                         group = container() if label else None
                         supplied.move_to([center[0], center[1] + mh * room / 2, 0])
                         add("fade", supplied, 20.0, node_seq.get(nid, 0))
                         if label and group is not None:
                             lab = _stacked_text(
                                 _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
-                                font_size=18, color=label_color,
+                                font_size=18,
+                                color=label_color,
                             )
                             _fit_mobject(lab, mw * 0.98, mh * room * 0.92)
-                            lab.move_to([center[0],
-                                         center[1] - mh / 2 + mh * room / 2, 0])
+                            lab.move_to([center[0], center[1] - mh / 2 + mh * room / 2, 0])
                             add("write", lab, 12.0, node_seq.get(nid, 0))
                             group.add(supplied, lab)
                         node_mobs[nid] = group if group is not None else supplied
@@ -585,6 +648,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 # --- Neon icon nodes (phone / LB / server / db / redis / …) ---
                 if shape in ICON_SHAPES:
                     from manim_icons import build_icon
+
                     scale = float(n.get("scale") or max(0.7, min(1.4, mh / 1.8)))
                     icon = build_icon(
                         shape,
@@ -628,7 +692,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         if label:
                             lab = _stacked_text(
                                 _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
-                                font_size=18, color=label_color,
+                                font_size=18,
+                                color=label_color,
                             )
                             _fit_mobject(lab, mw * 0.95, mh * max(label_room, 0.2) * 0.9)
                             lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
@@ -641,9 +706,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 if shape == "xbar":
                     bar_w = max(0.15, mw * 0.35)
                     bar = Rectangle(
-                        width=bar_w, height=mh,
-                        stroke_color=_color("gray"), stroke_width=3,
-                        fill_color="#32343A", fill_opacity=0.9,
+                        width=bar_w,
+                        height=mh,
+                        stroke_color=_color("gray"),
+                        stroke_width=3,
+                        fill_color="#32343A",
+                        fill_opacity=0.9,
                     )
                     bar.move_to(center)
                     cross = Cross(bar, stroke_color=_color("red"), stroke_width=6)
@@ -657,10 +725,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group = VGroup()
                     cols, rows = 3, 4
                     pad_x, pad_y = mw * 0.18, mh * 0.12
-                    xs = [center[0] - mw / 2 + pad_x + i * ((mw - 2 * pad_x) / max(1, cols - 1))
-                          for i in range(cols)]
-                    ys = [center[1] + mh / 2 - pad_y - j * ((mh - 2 * pad_y) / max(1, rows - 1))
-                          for j in range(rows)]
+                    xs = [
+                        center[0] - mw / 2 + pad_x + i * ((mw - 2 * pad_x) / max(1, cols - 1))
+                        for i in range(cols)
+                    ]
+                    ys = [
+                        center[1] + mh / 2 - pad_y - j * ((mh - 2 * pad_y) / max(1, rows - 1))
+                        for j in range(rows)
+                    ]
                     lines = VGroup()
                     dots = VGroup()
                     rng = np.random.default_rng(_stable_seed(nid) % (2**32))
@@ -668,10 +740,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         for a in range(rows):
                             for b in range(rows):
                                 if rng.random() < 0.35:
-                                    lines.add(Line(
-                                        [xs[i], ys[a], 0], [xs[i + 1], ys[b], 0],
-                                        stroke_width=1.5, color=stroke,
-                                    ))
+                                    lines.add(
+                                        Line(
+                                            [xs[i], ys[a], 0],
+                                            [xs[i + 1], ys[b], 0],
+                                            stroke_width=1.5,
+                                            color=stroke,
+                                        )
+                                    )
                     for i in range(cols):
                         for j in range(rows):
                             dots.add(Dot(point=[xs[i], ys[j], 0], radius=0.06, color=stroke))
@@ -690,72 +766,110 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 if shape == "circle":
                     mob = Circle(
                         radius=min(mw, mh) / 2,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "diamond":
                     mob = Polygon(
-                        [0, mh / 2, 0], [mw / 2, 0, 0], [0, -mh / 2, 0], [-mw / 2, 0, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        [0, mh / 2, 0],
+                        [mw / 2, 0, 0],
+                        [0, -mh / 2, 0],
+                        [-mw / 2, 0, 0],
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "cloud":
                     mob = VGroup(
-                        Circle(radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0)
-                        .shift([-mw * 0.15, -mh * 0.05, 0]),
-                        Circle(radius=mw * 0.28, stroke_color=stroke, stroke_width=3, fill_opacity=0)
-                        .shift([mw * 0.1, 0, 0]),
-                        Circle(radius=mw * 0.2, stroke_color=stroke, stroke_width=3, fill_opacity=0)
-                        .shift([0, mh * 0.12, 0]),
+                        Circle(
+                            radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([-mw * 0.15, -mh * 0.05, 0]),
+                        Circle(
+                            radius=mw * 0.28, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([mw * 0.1, 0, 0]),
+                        Circle(
+                            radius=mw * 0.2, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([0, mh * 0.12, 0]),
                     )
                 elif shape == "hexagon":
                     from manim import RegularPolygon
+
                     mob = RegularPolygon(6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     mob.scale_to_fit_width(mw * 0.9)
                     mob.scale_to_fit_height(mh * 0.9)
                 elif shape == "triangle":
                     from manim import Triangle
+
                     mob = Triangle(stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     mob.scale_to_fit_width(mw * 0.85)
                     mob.scale_to_fit_height(mh * 0.85)
                 elif shape == "star":
                     from manim import Star
+
                     mob = Star(5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     mob.scale_to_fit_width(mw * 0.9)
                     mob.scale_to_fit_height(mh * 0.9)
                 elif shape == "pentagon":
                     from manim import RegularPolygon
+
                     mob = RegularPolygon(5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     mob.scale_to_fit_width(mw * 0.9)
                     mob.scale_to_fit_height(mh * 0.9)
                 elif shape == "octagon":
                     from manim import RegularPolygon
+
                     mob = RegularPolygon(8, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     mob.scale_to_fit_width(mw * 0.9)
                     mob.scale_to_fit_height(mh * 0.9)
                 elif shape == "cylinder":
                     from manim import Cylinder
-                    mob = Cylinder(radius=mw * 0.4, height=mh * 0.8, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+
+                    mob = Cylinder(
+                        radius=mw * 0.4,
+                        height=mh * 0.8,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                 elif shape in ("arrow", "arrow_right"):
                     from manim import Arrow as MArrow
+
                     mob = MArrow(
-                        [-mw * 0.4, 0, 0], [mw * 0.4, 0, 0],
-                        stroke_color=stroke, stroke_width=6, buff=0,
+                        [-mw * 0.4, 0, 0],
+                        [mw * 0.4, 0, 0],
+                        stroke_color=stroke,
+                        stroke_width=6,
+                        buff=0,
                     )
                 elif shape == "arrow_up":
                     from manim import Arrow as MArrow
+
                     mob = MArrow(
-                        [0, -mh * 0.35, 0], [0, mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=6, buff=0,
+                        [0, -mh * 0.35, 0],
+                        [0, mh * 0.35, 0],
+                        stroke_color=stroke,
+                        stroke_width=6,
+                        buff=0,
                     )
                 elif shape == "arrow_down":
                     from manim import Arrow as MArrow
+
                     mob = MArrow(
-                        [0, mh * 0.35, 0], [0, -mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=6, buff=0,
+                        [0, mh * 0.35, 0],
+                        [0, -mh * 0.35, 0],
+                        stroke_color=stroke,
+                        stroke_width=6,
+                        buff=0,
                     )
                 elif shape in ("capsule", "stadium"):
                     mob = RoundedRectangle(
-                        width=mw, height=mh, corner_radius=min(mw, mh) * 0.4,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw,
+                        height=mh,
+                        corner_radius=min(mw, mh) * 0.4,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "parallelogram":
                     offset = mw * 0.15
@@ -764,7 +878,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [mw / 2 + offset, -mh / 2, 0],
                         [mw / 2 - offset, mh / 2, 0],
                         [-mw / 2 - offset, mh / 2, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "trapezoid":
                     top_w = mw * 0.6
@@ -773,29 +889,59 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [mw / 2, -mh / 2, 0],
                         [top_w / 2, mh / 2, 0],
                         [-top_w / 2, mh / 2, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "cross":
                     arm_w = mw * 0.25
                     arm_h = mh * 0.8
                     bar_w = mw * 0.8
                     bar_h = mh * 0.25
-                    v = Rectangle(width=arm_w, height=arm_h, stroke_color=stroke, stroke_width=4, fill_opacity=0)
-                    h = Rectangle(width=bar_w, height=bar_h, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    v = Rectangle(
+                        width=arm_w,
+                        height=arm_h,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
+                    h = Rectangle(
+                        width=bar_w,
+                        height=bar_h,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     mob = VGroup(v, h)
                 elif shape == "ring":
-                    outer = Circle(radius=min(mw, mh) / 2, stroke_color=stroke, stroke_width=4, fill_opacity=0)
-                    inner = Circle(radius=min(mw, mh) / 3.5, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer = Circle(
+                        radius=min(mw, mh) / 2, stroke_color=stroke, stroke_width=4, fill_opacity=0
+                    )
+                    inner = Circle(
+                        radius=min(mw, mh) / 3.5,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     mob = VGroup(outer, inner)
                 elif shape == "process":
                     mob = RoundedRectangle(
-                        width=mw, height=mh * 0.7, corner_radius=0.04,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw,
+                        height=mh * 0.7,
+                        corner_radius=0.04,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "decision":
                     mob = Polygon(
-                        [0, mh / 2, 0], [mw / 2, 0, 0], [0, -mh / 2, 0], [-mw / 2, 0, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        [0, mh / 2, 0],
+                        [mw / 2, 0, 0],
+                        [0, -mh / 2, 0],
+                        [-mw / 2, 0, 0],
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "data":
                     offset = mw * 0.12
@@ -804,22 +950,35 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [mw / 2, -mh / 2, 0],
                         [mw / 2 - offset, mh / 2, 0],
                         [-mw / 2, mh / 2, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "terminator":
                     mob = RoundedRectangle(
-                        width=mw, height=mh * 0.6, corner_radius=min(mw, mh) * 0.3,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw,
+                        height=mh * 0.6,
+                        corner_radius=min(mw, mh) * 0.3,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "blob":
                     import random
+
                     rng = random.Random(_stable_seed(nid) % 10000)
                     pts = []
                     n_pts = 8
                     for i in range(n_pts):
                         angle = 2 * 3.14159 * i / n_pts
                         r = 0.35 + rng.random() * 0.15
-                        pts.append([r * mw * 0.5 * 1.7 * np.cos(angle), r * mh * 0.5 * 1.7 * np.sin(angle), 0])
+                        pts.append(
+                            [
+                                r * mw * 0.5 * 1.7 * np.cos(angle),
+                                r * mh * 0.5 * 1.7 * np.sin(angle),
+                                0,
+                            ]
+                        )
                     mob = Polygon(*pts, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                 elif shape == "wave":
                     mob = VMobject(stroke_color=stroke, stroke_width=4)
@@ -833,12 +992,22 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "terminal":
                     group = VGroup()
                     body = RoundedRectangle(
-                        width=mw, height=mh, corner_radius=0.08,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw,
+                        height=mh,
+                        corner_radius=0.08,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to(center)
-                    bar = Rectangle(width=mw, height=mh * 0.15, stroke_width=0,
-                                    fill_color="#333355", fill_opacity=1)
+                    bar = Rectangle(
+                        width=mw,
+                        height=mh * 0.15,
+                        stroke_width=0,
+                        fill_color="#333355",
+                        fill_opacity=1,
+                    )
                     bar.move_to([center[0], center[1] + mh * 0.42, 0])
                     group.add(body, bar)
                     mob = group
@@ -859,28 +1028,39 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     continue
                 elif shape == "function":
                     mob = RoundedRectangle(
-                        width=mw, height=mh * 0.7, corner_radius=0.12,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw,
+                        height=mh * 0.7,
+                        corner_radius=0.12,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                 elif shape == "class_box":
                     # Two-pane class: name in header, optional fields/methods below.
                     header_h = mh * 0.32
                     body_h = mh - header_h
                     outer = RoundedRectangle(
-                        width=mw, height=mh, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4,
-                        fill_color="#1a1a2e", fill_opacity=0.92,
+                        width=mw,
+                        height=mh,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.92,
                     )
                     outer.move_to(center)
                     divider = Line(
                         [center[0] - mw / 2 + 0.04, center[1] + mh / 2 - header_h, 0],
                         [center[0] + mw / 2 - 0.04, center[1] + mh / 2 - header_h, 0],
-                        stroke_color=stroke, stroke_width=3,
+                        stroke_color=stroke,
+                        stroke_width=3,
                     )
-                    name_txt = (label or n.get("title") or "Class")
+                    name_txt = label or n.get("title") or "Class"
                     name_mob = _stacked_text(
                         _label_lines(name_txt)[:1] or ["Class"],
-                        font_size=22, color=label_color,
+                        font_size=22,
+                        color=label_color,
                     )
                     _fit_mobject(name_mob, mw * 0.9, header_h * 0.8)
                     name_mob.move_to([center[0], center[1] + mh / 2 - header_h / 2, 0])
@@ -893,8 +1073,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     if body_lines:
                         body_mob = _stacked_text(
                             [str(x) for x in body_lines[:6]],
-                            font_size=16, color=_color("ink"),
-                            weight="NORMAL", font="Consolas", buff=0.06,
+                            font_size=16,
+                            color=_color("ink"),
+                            weight="NORMAL",
+                            font="Consolas",
+                            buff=0.06,
                         )
                         _fit_mobject(body_mob, mw * 0.9, body_h * 0.85)
                         body_mob.move_to([center[0], center[1] - header_h / 2 + 0.02, 0])
@@ -910,18 +1093,32 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     continue
                 elif shape == "package":
                     box = RoundedRectangle(
-                        width=mw, height=mh * 0.7, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw,
+                        height=mh * 0.7,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
-                    tab = Rectangle(width=mw * 0.35, height=mh * 0.2, stroke_width=3, stroke_color=stroke,
-                                    fill_color="#1a1a2e", fill_opacity=0.9)
+                    tab = Rectangle(
+                        width=mw * 0.35,
+                        height=mh * 0.2,
+                        stroke_width=3,
+                        stroke_color=stroke,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     tab.move_to([center[0], center[1] + mh * 0.45, 0])
                     mob = VGroup(box, tab)
                 elif shape == "gear":
                     from manim import RegularPolygon
+
                     outer = RegularPolygon(12, stroke_color=stroke, stroke_width=4, fill_opacity=0)
                     outer.scale_to_fit_width(mw * 0.9)
-                    inner = Circle(radius=mw * 0.18, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    inner = Circle(
+                        radius=mw * 0.18, stroke_color=stroke, stroke_width=4, fill_opacity=0
+                    )
                     mob = VGroup(outer, inner)
                 # ── Data structure shapes ──
                 elif shape == "binary_tree":
@@ -941,8 +1138,22 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                                 child_y = ny - mh * 0.3
                                 left = (nx - child_x_off, child_y)
                                 right = (nx + child_x_off, child_y)
-                                group.add(Line([nx, ny, 0], [left[0], left[1], 0], stroke_width=2, color=stroke))
-                                group.add(Line([nx, ny, 0], [right[0], right[1], 0], stroke_width=2, color=stroke))
+                                group.add(
+                                    Line(
+                                        [nx, ny, 0],
+                                        [left[0], left[1], 0],
+                                        stroke_width=2,
+                                        color=stroke,
+                                    )
+                                )
+                                group.add(
+                                    Line(
+                                        [nx, ny, 0],
+                                        [right[0], right[1], 0],
+                                        stroke_width=2,
+                                        color=stroke,
+                                    )
+                                )
                                 new_nodes.extend([left, right])
                         nodes_at_level = new_nodes
                     mob = group
@@ -953,15 +1164,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     gap = (mw - n_nodes * node_w) / (n_nodes + 1)
                     for i in range(n_nodes):
                         x = center[0] - mw / 2 + gap + i * (node_w + gap) + node_w / 2
-                        box = RoundedRectangle(width=node_w, height=mh * 0.5, corner_radius=0.06,
-                                                stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        box = RoundedRectangle(
+                            width=node_w,
+                            height=mh * 0.5,
+                            corner_radius=0.06,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         box.move_to([x, center[1], 0])
                         group.add(box)
                         if i < n_nodes - 1:
                             arr = Arrow(
                                 [x + node_w / 2, center[1], 0],
                                 [x + node_w + gap * 0.6, center[1], 0],
-                                stroke_width=3, color=stroke, buff=0,
+                                stroke_width=3,
+                                color=stroke,
+                                buff=0,
                             )
                             group.add(arr)
                     mob = group
@@ -971,8 +1190,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     item_h = mh / (n_items * 1.4)
                     for i in range(n_items):
                         y = center[1] - mh / 2 + item_h * 0.5 + i * (item_h + item_h * 0.4)
-                        box = Rectangle(width=mw * 0.6, height=item_h, stroke_color=stroke,
-                                        stroke_width=3, fill_opacity=0)
+                        box = Rectangle(
+                            width=mw * 0.6,
+                            height=item_h,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         box.move_to([center[0], y, 0])
                         group.add(box)
                     mob = group
@@ -982,15 +1206,22 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     item_w = mw / (n_items * 1.6)
                     for i in range(n_items):
                         x = center[0] - mw / 2 + item_w * 0.5 + i * (item_w + item_w * 0.5)
-                        box = Rectangle(width=item_w, height=mh * 0.5, stroke_color=stroke,
-                                        stroke_width=3, fill_opacity=0)
+                        box = Rectangle(
+                            width=item_w,
+                            height=mh * 0.5,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         box.move_to([x, center[1], 0])
                         group.add(box)
                         if i < n_items - 1:
                             arr = Arrow(
                                 [x + item_w / 2, center[1], 0],
                                 [x + item_w + item_w * 0.25, center[1], 0],
-                                stroke_width=3, color=stroke, buff=0,
+                                stroke_width=3,
+                                color=stroke,
+                                buff=0,
                             )
                             group.add(arr)
                     mob = group
@@ -1000,16 +1231,28 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     row_h = mh / (n_rows * 1.4)
                     for i in range(n_rows):
                         y = center[1] - mh / 2 + row_h * 0.5 + i * (row_h + row_h * 0.4)
-                        key_box = Rectangle(width=mw * 0.3, height=row_h, stroke_color=stroke,
-                                            stroke_width=3, fill_opacity=0)
-                        val_box = Rectangle(width=mw * 0.5, height=row_h, stroke_color=stroke,
-                                            stroke_width=3, fill_opacity=0)
+                        key_box = Rectangle(
+                            width=mw * 0.3,
+                            height=row_h,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
+                        val_box = Rectangle(
+                            width=mw * 0.5,
+                            height=row_h,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         key_box.move_to([center[0] - mw * 0.15, y, 0])
                         val_box.move_to([center[0] + mw * 0.2, y, 0])
                         arr = Arrow(
                             [center[0] - mw * 0.0, y, 0],
                             [center[0] + mw * 0.05, y, 0],
-                            stroke_width=2, color=stroke, buff=0,
+                            stroke_width=2,
+                            color=stroke,
+                            buff=0,
                         )
                         group.add(key_box, val_box, arr)
                     mob = group
@@ -1028,11 +1271,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     for i in range(n):
                         for j in range(i + 1, n):
                             if rng.random() < 0.4:
-                                group.add(Line(
-                                    [pts[i][0], pts[i][1], 0],
-                                    [pts[j][0], pts[j][1], 0],
-                                    stroke_width=2, color=stroke,
-                                ))
+                                group.add(
+                                    Line(
+                                        [pts[i][0], pts[i][1], 0],
+                                        [pts[j][0], pts[j][1], 0],
+                                        stroke_width=2,
+                                        color=stroke,
+                                    )
+                                )
                     mob = group
                 # ── UML shapes ──
                 elif shape == "uml_class":
@@ -1059,8 +1305,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     for sec_h in sections_h:
                         y = y_top - sec_h / 2
                         box = Rectangle(
-                            width=mw, height=sec_h, stroke_color=stroke,
-                            stroke_width=3, fill_color="#1a1a2e", fill_opacity=0.92,
+                            width=mw,
+                            height=sec_h,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_color="#1a1a2e",
+                            fill_opacity=0.92,
                         )
                         box.move_to([center[0], y, 0])
                         group.add(box)
@@ -1077,8 +1327,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     add("write", name_mob, 10.0, node_seq.get(nid, 0))
                     if attrs:
                         attr_mob = _stacked_text(
-                            attrs[:5], font_size=15, color=_color("ink"),
-                            weight="NORMAL", font="Consolas", buff=0.05,
+                            attrs[:5],
+                            font_size=15,
+                            color=_color("ink"),
+                            weight="NORMAL",
+                            font="Consolas",
+                            buff=0.05,
                         )
                         _fit_mobject(attr_mob, mw * 0.9, panes[1][1] * 0.8)
                         attr_mob.move_to([center[0], panes[1][0], 0])
@@ -1086,8 +1340,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         group.add(attr_mob)
                     if methods:
                         meth_mob = _stacked_text(
-                            methods[:5], font_size=15, color=_color("ink"),
-                            weight="NORMAL", font="Consolas", buff=0.05,
+                            methods[:5],
+                            font_size=15,
+                            color=_color("ink"),
+                            weight="NORMAL",
+                            font="Consolas",
+                            buff=0.05,
                         )
                         _fit_mobject(meth_mob, mw * 0.9, panes[2][1] * 0.8)
                         meth_mob.move_to([center[0], panes[2][0], 0])
@@ -1098,19 +1356,37 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     continue
                 elif shape == "use_case":
                     mob = Ellipse(
-                        width=mw * 0.9, height=mh * 0.55,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw * 0.9,
+                        height=mh * 0.55,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "component":
                     group = VGroup()
-                    main = Rectangle(width=mw * 0.75, height=mh * 0.8, stroke_color=stroke,
-                                     stroke_width=4, fill_opacity=0)
+                    main = Rectangle(
+                        width=mw * 0.75,
+                        height=mh * 0.8,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     main.move_to([center[0] + mw * 0.08, center[1], 0])
-                    tab1 = Rectangle(width=mw * 0.2, height=mh * 0.15, stroke_width=3, stroke_color=stroke,
-                                     fill_opacity=0)
+                    tab1 = Rectangle(
+                        width=mw * 0.2,
+                        height=mh * 0.15,
+                        stroke_width=3,
+                        stroke_color=stroke,
+                        fill_opacity=0,
+                    )
                     tab1.move_to([center[0] - mw * 0.15, center[1] + mh * 0.25, 0])
-                    tab2 = Rectangle(width=mw * 0.2, height=mh * 0.15, stroke_width=3, stroke_color=stroke,
-                                     fill_opacity=0)
+                    tab2 = Rectangle(
+                        width=mw * 0.2,
+                        height=mh * 0.15,
+                        stroke_width=3,
+                        stroke_color=stroke,
+                        fill_opacity=0,
+                    )
                     tab2.move_to([center[0] - mw * 0.15, center[1] - mh * 0.25, 0])
                     group.add(main, tab1, tab2)
                     mob = group
@@ -1121,37 +1397,82 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     gap_x = (mw - n_actors * actor_w) / (n_actors + 1)
                     for i in range(n_actors):
                         x = center[0] - mw / 2 + gap_x + i * (actor_w + gap_x) + actor_w / 2
-                        box = Rectangle(width=actor_w, height=mh * 0.2, stroke_color=stroke,
-                                        stroke_width=3, fill_opacity=0)
+                        box = Rectangle(
+                            width=actor_w,
+                            height=mh * 0.2,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         box.move_to([x, center[1] + mh * 0.35, 0])
                         group.add(box)
-                        group.add(Line([x, center[1] + mh * 0.25, 0], [x, center[1] - mh * 0.4, 0],
-                                       stroke_width=2, color=stroke, stroke_opacity=0.5))
+                        group.add(
+                            Line(
+                                [x, center[1] + mh * 0.25, 0],
+                                [x, center[1] - mh * 0.4, 0],
+                                stroke_width=2,
+                                color=stroke,
+                                stroke_opacity=0.5,
+                            )
+                        )
                     mob = group
                 # ── Networking shapes ──
                 elif shape == "globe":
-                    g = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
-                    eq = Ellipse(width=mw * 0.8, height=mh * 0.25, stroke_color=stroke, stroke_width=2, fill_opacity=0)
-                    meridian = Ellipse(width=mw * 0.35, height=mh * 0.8, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    g = Circle(
+                        radius=min(mw, mh) * 0.4,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
+                    eq = Ellipse(
+                        width=mw * 0.8,
+                        height=mh * 0.25,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        fill_opacity=0,
+                    )
+                    meridian = Ellipse(
+                        width=mw * 0.35,
+                        height=mh * 0.8,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        fill_opacity=0,
+                    )
                     mob = VGroup(g, eq, meridian)
                 elif shape == "router":
                     group = VGroup()
-                    box = RoundedRectangle(width=mw * 0.6, height=mh * 0.35, corner_radius=0.06,
-                                           stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    box = RoundedRectangle(
+                        width=mw * 0.6,
+                        height=mh * 0.35,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     box.move_to(center)
                     group.add(box)
                     for i in range(3):
                         x = center[0] - mw * 0.2 + i * mw * 0.2
-                        arr = Arrow([x, center[1] - mh * 0.17, 0], [x, center[1] - mh * 0.4, 0],
-                                    stroke_width=3, color=stroke, buff=0)
+                        arr = Arrow(
+                            [x, center[1] - mh * 0.17, 0],
+                            [x, center[1] - mh * 0.4, 0],
+                            stroke_width=3,
+                            color=stroke,
+                            buff=0,
+                        )
                         group.add(arr)
                     dot = Dot([center[0], center[1] + mh * 0.17, 0], radius=0.06, color=stroke)
                     group.add(dot)
                     mob = group
                 elif shape == "api":
                     mob = RoundedRectangle(
-                        width=mw, height=mh * 0.65, corner_radius=0.1,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw,
+                        height=mh * 0.65,
+                        corner_radius=0.1,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     endpoints = VGroup(
                         _text("GET", font_size=14, color="#4CAF50"),
@@ -1179,17 +1500,26 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     for i in range(len(pts)):
                         for j in range(i + 1, len(pts)):
                             if rng.random() < 0.5:
-                                group.add(Line(
-                                    [pts[i][0], pts[i][1], 0],
-                                    [pts[j][0], pts[j][1], 0],
-                                    stroke_width=2, color=stroke,
-                                ))
+                                group.add(
+                                    Line(
+                                        [pts[i][0], pts[i][1], 0],
+                                        [pts[j][0], pts[j][1], 0],
+                                        stroke_width=2,
+                                        color=stroke,
+                                    )
+                                )
                     mob = group
                 elif shape == "cloud_server":
                     cloud = VGroup(
-                        Circle(radius=mw * 0.18, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([-mw * 0.12, 0, 0]),
-                        Circle(radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([mw * 0.08, 0, 0]),
-                        Circle(radius=mw * 0.16, stroke_color=stroke, stroke_width=3, fill_opacity=0).shift([0, mh * 0.1, 0]),
+                        Circle(
+                            radius=mw * 0.18, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([-mw * 0.12, 0, 0]),
+                        Circle(
+                            radius=mw * 0.22, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([mw * 0.08, 0, 0]),
+                        Circle(
+                            radius=mw * 0.16, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                        ).shift([0, mh * 0.1, 0]),
                     )
                     mob = cloud
                 elif shape == "cdn":
@@ -1207,11 +1537,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         a = 2 * np.pi * i / 3
                         b = 2 * np.pi * j / 3
                         r = min(mw, mh) * 0.3
-                        group.add(Line(
-                            [center[0] + r * np.cos(a), center[1] + r * np.sin(a), 0],
-                            [center[0] + r * np.cos(b), center[1] + r * np.sin(b), 0],
-                            stroke_width=2, color=stroke,
-                        ))
+                        group.add(
+                            Line(
+                                [center[0] + r * np.cos(a), center[1] + r * np.sin(a), 0],
+                                [center[0] + r * np.cos(b), center[1] + r * np.sin(b), 0],
+                                stroke_width=2,
+                                color=stroke,
+                            )
+                        )
                     mob = group
                 # ── Security shapes ──
                 elif shape == "shield":
@@ -1227,37 +1560,52 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "lock":
                     group = VGroup()
                     shackle = Arc(
-                        radius=mw * 0.15, start_angle=np.pi, angle=-np.pi,
-                        stroke_color=stroke, stroke_width=5,
+                        radius=mw * 0.15,
+                        start_angle=np.pi,
+                        angle=-np.pi,
+                        stroke_color=stroke,
+                        stroke_width=5,
                     )
                     shackle.move_to([center[0], center[1] + mh * 0.12, 0])
                     body = RoundedRectangle(
-                        width=mw * 0.5, height=mh * 0.45, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw * 0.5,
+                        height=mh * 0.45,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to([center[0], center[1] - mh * 0.1, 0])
-                    keyhole = Circle(radius=mw * 0.04, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    keyhole = Circle(
+                        radius=mw * 0.04, stroke_color=stroke, stroke_width=2, fill_opacity=0
+                    )
                     keyhole.move_to([center[0], center[1] - mh * 0.05, 0])
                     group.add(shackle, body, keyhole)
                     mob = group
                 elif shape == "key":
                     group = VGroup()
-                    head = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    head = Circle(
+                        radius=mw * 0.15, stroke_color=stroke, stroke_width=4, fill_opacity=0
+                    )
                     head.move_to([center[0] - mw * 0.2, center[1], 0])
                     shaft = Line(
                         [center[0] - mw * 0.05, center[1], 0],
                         [center[0] + mw * 0.35, center[1], 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     tooth1 = Line(
                         [center[0] + mw * 0.2, center[1], 0],
                         [center[0] + mw * 0.2, center[1] - mh * 0.15, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     tooth2 = Line(
                         [center[0] + mw * 0.3, center[1], 0],
                         [center[0] + mw * 0.3, center[1] - mh * 0.12, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     group.add(head, shaft, tooth1, tooth2)
                     mob = group
@@ -1269,10 +1617,21 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     for row in range(3):
                         for col in range(n_bricks):
                             offset = brick_w * 0.4 if row % 2 == 1 else 0
-                            x = center[0] - mw / 2 + brick_w * 0.5 + col * (brick_w + brick_w * 0.3) + offset
+                            x = (
+                                center[0]
+                                - mw / 2
+                                + brick_w * 0.5
+                                + col * (brick_w + brick_w * 0.3)
+                                + offset
+                            )
                             y = center[1] - mh * 0.25 + row * (brick_h + brick_h * 0.3)
-                            brick = Rectangle(width=brick_w, height=brick_h, stroke_color=stroke,
-                                              stroke_width=3, fill_opacity=0)
+                            brick = Rectangle(
+                                width=brick_w,
+                                height=brick_h,
+                                stroke_color=stroke,
+                                stroke_width=3,
+                                fill_opacity=0,
+                            )
                             brick.move_to([x, y, 0])
                             group.add(brick)
                     mob = group
@@ -1280,18 +1639,35 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group = VGroup()
                     for i in range(5):
                         r = min(mw, mh) * (0.1 + i * 0.07)
-                        arc = Arc(radius=r, start_angle=np.pi * 0.3, angle=np.pi * 1.4,
-                                 stroke_color=stroke, stroke_width=2)
+                        arc = Arc(
+                            radius=r,
+                            start_angle=np.pi * 0.3,
+                            angle=np.pi * 1.4,
+                            stroke_color=stroke,
+                            stroke_width=2,
+                        )
                         arc.move_to(center)
                         group.add(arc)
                     mob = group
                 elif shape == "eye":
                     group = VGroup()
-                    outer = Ellipse(width=mw * 0.85, height=mh * 0.5, stroke_color=stroke,
-                                    stroke_width=4, fill_opacity=0)
-                    iris = Circle(radius=mw * 0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0)
-                    pupil = Circle(radius=mw * 0.06, stroke_color=stroke, stroke_width=0,
-                                   fill_color=stroke, fill_opacity=1)
+                    outer = Ellipse(
+                        width=mw * 0.85,
+                        height=mh * 0.5,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
+                    iris = Circle(
+                        radius=mw * 0.15, stroke_color=stroke, stroke_width=3, fill_opacity=0
+                    )
+                    pupil = Circle(
+                        radius=mw * 0.06,
+                        stroke_color=stroke,
+                        stroke_width=0,
+                        fill_color=stroke,
+                        fill_opacity=1,
+                    )
                     # `outer` needs centering too. Without it the eyelid stayed
                     # at the scene origin while the iris moved to the node, so
                     # the group's bounding box spanned both and the eye rendered
@@ -1305,20 +1681,35 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "docker":
                     group = VGroup()
                     body = RoundedRectangle(
-                        width=mw * 0.7, height=mh * 0.45, corner_radius=0.08,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw * 0.7,
+                        height=mh * 0.45,
+                        corner_radius=0.08,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to([center[0], center[1] - mh * 0.05, 0])
                     for i in range(3):
-                        c = Rectangle(width=mw * 0.15, height=mh * 0.12, stroke_color=stroke,
-                                      stroke_width=2, fill_opacity=0)
+                        c = Rectangle(
+                            width=mw * 0.15,
+                            height=mh * 0.12,
+                            stroke_color=stroke,
+                            stroke_width=2,
+                            fill_opacity=0,
+                        )
                         c.move_to([center[0] - mw * 0.15 + i * mw * 0.15, center[1] + mh * 0.25, 0])
                         group.add(c)
                     group.add(body)
                     mob = group
                 elif shape == "kubernetes":
                     group = VGroup()
-                    hub = Circle(radius=min(mw, mh) * 0.2, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    hub = Circle(
+                        radius=min(mw, mh) * 0.2,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     hub.move_to(center)
                     group.add(hub)
                     for i in range(7):
@@ -1327,10 +1718,14 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         px = center[0] + r * np.cos(angle)
                         py = center[1] + r * np.sin(angle)
                         spoke = Line(
-                            [center[0] + min(mw, mh) * 0.2 * np.cos(angle),
-                             center[1] + min(mw, mh) * 0.2 * np.sin(angle), 0],
+                            [
+                                center[0] + min(mw, mh) * 0.2 * np.cos(angle),
+                                center[1] + min(mw, mh) * 0.2 * np.sin(angle),
+                                0,
+                            ],
                             [px, py, 0],
-                            stroke_color=stroke, stroke_width=3,
+                            stroke_color=stroke,
+                            stroke_width=3,
                         )
                         dot = Dot([px, py, 0], radius=0.07, color=stroke)
                         group.add(spoke, dot)
@@ -1341,15 +1736,23 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     stage_w = mw / (n_stages * 1.6)
                     for i in range(n_stages):
                         x = center[0] - mw / 2 + stage_w * 0.5 + i * (stage_w + stage_w * 0.6)
-                        box = RoundedRectangle(width=stage_w, height=mh * 0.4, corner_radius=0.06,
-                                               stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        box = RoundedRectangle(
+                            width=stage_w,
+                            height=mh * 0.4,
+                            corner_radius=0.06,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         box.move_to([x, center[1], 0])
                         group.add(box)
                         if i < n_stages - 1:
                             arr = Arrow(
                                 [x + stage_w / 2, center[1], 0],
                                 [x + stage_w + stage_w * 0.3, center[1], 0],
-                                stroke_width=3, color=stroke, buff=0,
+                                stroke_width=3,
+                                color=stroke,
+                                buff=0,
                             )
                             group.add(arr)
                     mob = group
@@ -1360,22 +1763,34 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     main_line = Line(
                         [center[0] - mw * 0.4, main_y, 0],
                         [center[0] + mw * 0.4, main_y, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     feat_line = Line(
                         [center[0] - mw * 0.1, main_y, 0],
                         [center[0] + mw * 0.25, feat_y, 0],
-                        stroke_color=stroke, stroke_width=3, stroke_opacity=0.7,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        stroke_opacity=0.7,
                     )
                     feat_cont = Line(
                         [center[0] + mw * 0.25, feat_y, 0],
                         [center[0] + mw * 0.3, main_y, 0],
-                        stroke_color=stroke, stroke_width=3, stroke_opacity=0.7,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        stroke_opacity=0.7,
                     )
-                    for x in [center[0] - mw * 0.3, center[0], center[0] + mw * 0.15, center[0] + mw * 0.35]:
+                    for x in [
+                        center[0] - mw * 0.3,
+                        center[0],
+                        center[0] + mw * 0.15,
+                        center[0] + mw * 0.35,
+                    ]:
                         group.add(Dot([x, main_y, 0], radius=0.07, color=stroke))
                     for x in [center[0] - mw * 0.05, center[0] + mw * 0.1, center[0] + mw * 0.22]:
-                        group.add(Dot([x, feat_y, 0], radius=0.06, color=stroke, stroke_opacity=0.7))
+                        group.add(
+                            Dot([x, feat_y, 0], radius=0.06, color=stroke, stroke_opacity=0.7)
+                        )
                     group.add(main_line, feat_line, feat_cont)
                     mob = group
                 elif shape == "rocket":
@@ -1386,58 +1801,89 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [mw * 0.12, -mh * 0.25, 0],
                         [-mw * 0.12, -mh * 0.25, 0],
                         [-mw * 0.12, mh * 0.1, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                     fin_l = Polygon(
                         [-mw * 0.12, -mh * 0.05, 0],
                         [-mw * 0.25, -mh * 0.2, 0],
                         [-mw * 0.12, -mh * 0.25, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     fin_r = Polygon(
                         [mw * 0.12, -mh * 0.05, 0],
                         [mw * 0.25, -mh * 0.2, 0],
                         [mw * 0.12, -mh * 0.25, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     flame = Polygon(
                         [-mw * 0.06, -mh * 0.25, 0],
                         [mw * 0.06, -mh * 0.25, 0],
                         [0, -mh * 0.42, 0],
-                        stroke_color="#FBBF24", stroke_width=3, fill_opacity=0,
+                        stroke_color="#FBBF24",
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     group.add(body, fin_l, fin_r, flame)
                     mob = group
                 elif shape == "monitor":
                     group = VGroup()
-                    screen = Rectangle(width=mw * 0.7, height=mh * 0.55, stroke_color=stroke,
-                                       stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    screen = Rectangle(
+                        width=mw * 0.7,
+                        height=mh * 0.55,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     screen.move_to([center[0], center[1] + mh * 0.08, 0])
                     stand = Line(
                         [center[0], center[1] - mh * 0.2, 0],
                         [center[0], center[1] - mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     base = Line(
                         [center[0] - mw * 0.15, center[1] - mh * 0.35, 0],
                         [center[0] + mw * 0.15, center[1] - mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     group.add(screen, stand, base)
                     mob = group
                 # ── AI / ML shapes ──
                 elif shape == "brain":
                     group = VGroup()
-                    left = Arc(radius=min(mw, mh) * 0.35, start_angle=np.pi * 0.2, angle=np.pi * 0.8,
-                               stroke_color=stroke, stroke_width=4)
-                    right = Arc(radius=min(mw, mh) * 0.35, start_angle=-np.pi * 0.2, angle=-np.pi * 0.8,
-                                stroke_color=stroke, stroke_width=4)
+                    left = Arc(
+                        radius=min(mw, mh) * 0.35,
+                        start_angle=np.pi * 0.2,
+                        angle=np.pi * 0.8,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                    )
+                    right = Arc(
+                        radius=min(mw, mh) * 0.35,
+                        start_angle=-np.pi * 0.2,
+                        angle=-np.pi * 0.8,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                    )
                     left.move_to([center[0] - mw * 0.05, center[1], 0])
                     right.move_to([center[0] + mw * 0.05, center[1], 0])
                     for i in range(3):
                         y = center[1] - mh * 0.15 + i * mh * 0.15
-                        wrinkle = Arc(radius=mw * 0.12, start_angle=0.5, angle=1.2,
-                                      stroke_color=stroke, stroke_width=2)
+                        wrinkle = Arc(
+                            radius=mw * 0.12,
+                            start_angle=0.5,
+                            angle=1.2,
+                            stroke_color=stroke,
+                            stroke_width=2,
+                        )
                         wrinkle.move_to([center[0], y, 0])
                         group.add(wrinkle)
                     group.add(left, right)
@@ -1456,27 +1902,53 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         for ni in range(layers[li]):
                             for nj in range(layers[li + 1]):
                                 y1 = center[1] + mh * 0.3 - ni * (mh * 0.6 / max(1, layers[li] - 1))
-                                y2 = center[1] + mh * 0.3 - nj * (mh * 0.6 / max(1, layers[li + 1] - 1))
-                                group.add(Line(
-                                    [layer_x[li], y1, 0], [layer_x[li + 1], y2, 0],
-                                    stroke_width=1, color=stroke, stroke_opacity=0.3,
-                                ))
+                                y2 = (
+                                    center[1]
+                                    + mh * 0.3
+                                    - nj * (mh * 0.6 / max(1, layers[li + 1] - 1))
+                                )
+                                group.add(
+                                    Line(
+                                        [layer_x[li], y1, 0],
+                                        [layer_x[li + 1], y2, 0],
+                                        stroke_width=1,
+                                        color=stroke,
+                                        stroke_opacity=0.3,
+                                    )
+                                )
                     mob = group
                 elif shape == "robot":
                     group = VGroup()
-                    head = RoundedRectangle(width=mw * 0.5, height=mh * 0.4, corner_radius=0.08,
-                                            stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    head = RoundedRectangle(
+                        width=mw * 0.5,
+                        height=mh * 0.4,
+                        corner_radius=0.08,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     head.move_to([center[0], center[1] + mh * 0.1, 0])
-                    eye_l = Circle(radius=mw * 0.05, stroke_color=stroke, stroke_width=2,
-                                   fill_color=stroke, fill_opacity=0.8)
-                    eye_r = Circle(radius=mw * 0.05, stroke_color=stroke, stroke_width=2,
-                                   fill_color=stroke, fill_opacity=0.8)
+                    eye_l = Circle(
+                        radius=mw * 0.05,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        fill_color=stroke,
+                        fill_opacity=0.8,
+                    )
+                    eye_r = Circle(
+                        radius=mw * 0.05,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        fill_color=stroke,
+                        fill_opacity=0.8,
+                    )
                     eye_l.move_to([center[0] - mw * 0.1, center[1] + mh * 0.15, 0])
                     eye_r.move_to([center[0] + mw * 0.1, center[1] + mh * 0.15, 0])
                     antenna = Line(
                         [center[0], center[1] + mh * 0.3, 0],
                         [center[0], center[1] + mh * 0.42, 0],
-                        stroke_color=stroke, stroke_width=3,
+                        stroke_color=stroke,
+                        stroke_width=3,
                     )
                     ant_dot = Dot([center[0], center[1] + mh * 0.42, 0], radius=0.05, color=stroke)
                     group.add(head, eye_l, eye_r, antenna, ant_dot)
@@ -1484,23 +1956,43 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "gpu":
                     group = VGroup()
                     body = RoundedRectangle(
-                        width=mw * 0.75, height=mh * 0.55, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw * 0.75,
+                        height=mh * 0.55,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to(center)
                     group.add(body)
                     for i in range(3):
                         x = center[0] - mw * 0.2 + i * mw * 0.2
-                        pin = Rectangle(width=mw * 0.06, height=mh * 0.12, stroke_width=2,
-                                        stroke_color=stroke, fill_opacity=0)
+                        pin = Rectangle(
+                            width=mw * 0.06,
+                            height=mh * 0.12,
+                            stroke_width=2,
+                            stroke_color=stroke,
+                            fill_opacity=0,
+                        )
                         pin.move_to([x, center[1] - mh * 0.35, 0])
                         group.add(pin)
                     mob = group
                 elif shape == "chip":
                     group = VGroup()
-                    body = Square(side_length=min(mw, mh) * 0.6, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    body = Square(
+                        side_length=min(mw, mh) * 0.6,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     body.move_to(center)
-                    inner = Square(side_length=min(mw, mh) * 0.3, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    inner = Square(
+                        side_length=min(mw, mh) * 0.3,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        fill_opacity=0,
+                    )
                     inner.move_to(center)
                     group.add(body, inner)
                     for i in range(4):
@@ -1509,8 +2001,18 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             y = center[1] + mh * 0.3 - j * mh * 0.2
                             pin_h = Line(
                                 [x, y, 0],
-                                [x + (0 if abs(x - center[0]) < mw * 0.15 else (mw * 0.08 if x < center[0] else -mw * 0.08)), y, 0],
-                                stroke_color=stroke, stroke_width=2,
+                                [
+                                    x
+                                    + (
+                                        0
+                                        if abs(x - center[0]) < mw * 0.15
+                                        else (mw * 0.08 if x < center[0] else -mw * 0.08)
+                                    ),
+                                    y,
+                                    0,
+                                ],
+                                stroke_color=stroke,
+                                stroke_width=2,
                             )
                             group.add(pin_h)
                     mob = group
@@ -1522,8 +2024,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         angle = i * np.pi / 3
                         rx = mw * 0.35
                         ry = mh * 0.15
-                        orbit = Ellipse(width=rx * 2, height=ry * 2, stroke_color=stroke,
-                                        stroke_width=2, fill_opacity=0)
+                        orbit = Ellipse(
+                            width=rx * 2,
+                            height=ry * 2,
+                            stroke_color=stroke,
+                            stroke_width=2,
+                            fill_opacity=0,
+                        )
                         orbit.rotate(angle)
                         orbit.move_to(center)
                         group.add(orbit)
@@ -1531,8 +2038,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 # ── OS / Hardware shapes ──
                 elif shape == "cpu":
                     group = VGroup()
-                    body = Square(side_length=min(mw, mh) * 0.55, stroke_color=stroke,
-                                  stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body = Square(
+                        side_length=min(mw, mh) * 0.55,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     body.move_to(center)
                     group.add(body)
                     for i in range(4):
@@ -1542,43 +2054,74 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             pin = Line(
                                 [x, y, 0],
                                 [x + (mw * 0.06 if x < center[0] else -mw * 0.06), y, 0],
-                                stroke_color=stroke, stroke_width=2,
+                                stroke_color=stroke,
+                                stroke_width=2,
                             )
                             group.add(pin)
                     mob = group
                 elif shape == "memory":
                     group = VGroup()
                     body = RoundedRectangle(
-                        width=mw * 0.65, height=mh * 0.35, corner_radius=0.04,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw * 0.65,
+                        height=mh * 0.35,
+                        corner_radius=0.04,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to(center)
                     group.add(body)
                     for i in range(6):
                         x = center[0] - mw * 0.2 + i * mw * 0.08
-                        chip = Rectangle(width=mw * 0.05, height=mh * 0.15, stroke_width=2,
-                                         stroke_color=stroke, fill_opacity=0)
+                        chip = Rectangle(
+                            width=mw * 0.05,
+                            height=mh * 0.15,
+                            stroke_width=2,
+                            stroke_color=stroke,
+                            fill_opacity=0,
+                        )
                         chip.move_to([x, center[1], 0])
                         group.add(chip)
                     mob = group
                 elif shape == "disk":
                     group = VGroup()
-                    outer = Circle(radius=min(mw, mh) * 0.38, stroke_color=stroke, stroke_width=4, fill_opacity=0)
-                    inner = Circle(radius=min(mw, mh) * 0.12, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                    outer = Circle(
+                        radius=min(mw, mh) * 0.38,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
+                    inner = Circle(
+                        radius=min(mw, mh) * 0.12,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
+                    )
                     outer.move_to(center)
                     inner.move_to(center)
                     group.add(outer, inner)
                     for i in range(3):
                         r = min(mw, mh) * (0.18 + i * 0.06)
-                        arc = Arc(radius=r, start_angle=np.pi * 0.3, angle=np.pi * 1.2,
-                                 stroke_color=stroke, stroke_width=1, stroke_opacity=0.4)
+                        arc = Arc(
+                            radius=r,
+                            start_angle=np.pi * 0.3,
+                            angle=np.pi * 1.2,
+                            stroke_color=stroke,
+                            stroke_width=1,
+                            stroke_opacity=0.4,
+                        )
                         arc.move_to(center)
                         group.add(arc)
                     mob = group
                 elif shape == "process":
                     mob = RoundedRectangle(
-                        width=mw, height=mh * 0.7, corner_radius=0.04,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw,
+                        height=mh * 0.7,
+                        corner_radius=0.04,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                 elif shape == "thread":
                     group = VGroup()
@@ -1587,7 +2130,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         line = Line(
                             [center[0] - mw * 0.35, y, 0],
                             [center[0] + mw * 0.35, y, 0],
-                            stroke_color=stroke, stroke_width=3,
+                            stroke_color=stroke,
+                            stroke_width=3,
                         )
                         group.add(line)
                         for x in [center[0] - mw * 0.2, center[0], center[0] + mw * 0.2]:
@@ -1618,52 +2162,105 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [-mw * 0.15, mh * 0.35, 0],
                         [-mw * 0.05, mh * 0.35, 0],
                         [-mw * 0.05, mh * 0.1, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
-                    body = RoundedRectangle(width=mw * 0.65, height=mh * 0.5, corner_radius=0.04,
-                                            stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    body = RoundedRectangle(
+                        width=mw * 0.65,
+                        height=mh * 0.5,
+                        corner_radius=0.04,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     body.move_to([center[0] + mw * 0.02, center[1] - mh * 0.05, 0])
                     group.add(tab, body)
                     mob = group
                 # ── Web / Mobile shapes ──
                 elif shape == "browser":
                     group = VGroup()
-                    frame = Rectangle(width=mw * 0.8, height=mh * 0.7, stroke_color=stroke,
-                                      stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    frame = Rectangle(
+                        width=mw * 0.8,
+                        height=mh * 0.7,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     frame.move_to(center)
-                    bar = Rectangle(width=mw * 0.8, height=mh * 0.1, stroke_width=0,
-                                    fill_color="#333355", fill_opacity=1)
+                    bar = Rectangle(
+                        width=mw * 0.8,
+                        height=mh * 0.1,
+                        stroke_width=0,
+                        fill_color="#333355",
+                        fill_opacity=1,
+                    )
                     bar.move_to([center[0], center[1] + mh * 0.3, 0])
-                    url = Rectangle(width=mw * 0.5, height=mh * 0.05, stroke_width=0,
-                                    fill_color="#222244", fill_opacity=1)
+                    url = Rectangle(
+                        width=mw * 0.5,
+                        height=mh * 0.05,
+                        stroke_width=0,
+                        fill_color="#222244",
+                        fill_opacity=1,
+                    )
                     url.move_to([center[0] + mw * 0.05, center[1] + mh * 0.3, 0])
                     for i in range(3):
-                        c = Circle(radius=mh * 0.02, stroke_width=0,
-                                   fill_color="#F44336" if i == 0 else "#FF9800" if i == 1 else "#4CAF50",
-                                   fill_opacity=1)
+                        c = Circle(
+                            radius=mh * 0.02,
+                            stroke_width=0,
+                            fill_color="#F44336" if i == 0 else "#FF9800" if i == 1 else "#4CAF50",
+                            fill_opacity=1,
+                        )
                         c.move_to([center[0] - mw * 0.33 + i * mh * 0.06, center[1] + mh * 0.3, 0])
                         group.add(c)
                     group.add(frame, bar, url)
                     mob = group
                 elif shape == "smartphone":
                     group = VGroup()
-                    body = RoundedRectangle(width=mw * 0.35, height=mh * 0.7, corner_radius=0.1,
-                                            stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body = RoundedRectangle(
+                        width=mw * 0.35,
+                        height=mh * 0.7,
+                        corner_radius=0.1,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     body.move_to(center)
-                    screen = Rectangle(width=mw * 0.28, height=mh * 0.55, stroke_width=0,
-                                       fill_color="#111122", fill_opacity=1)
+                    screen = Rectangle(
+                        width=mw * 0.28,
+                        height=mh * 0.55,
+                        stroke_width=0,
+                        fill_color="#111122",
+                        fill_opacity=1,
+                    )
                     screen.move_to([center[0], center[1] + mh * 0.02, 0])
-                    home = Circle(radius=mh * 0.025, stroke_color=stroke, stroke_width=2, fill_opacity=0)
+                    home = Circle(
+                        radius=mh * 0.025, stroke_color=stroke, stroke_width=2, fill_opacity=0
+                    )
                     home.move_to([center[0], center[1] - mh * 0.28, 0])
                     group.add(body, screen, home)
                     mob = group
                 elif shape == "tablet":
                     group = VGroup()
-                    body = RoundedRectangle(width=mw * 0.55, height=mh * 0.65, corner_radius=0.08,
-                                            stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9)
+                    body = RoundedRectangle(
+                        width=mw * 0.55,
+                        height=mh * 0.65,
+                        corner_radius=0.08,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
+                    )
                     body.move_to(center)
-                    screen = Rectangle(width=mw * 0.48, height=mh * 0.55, stroke_width=0,
-                                       fill_color="#111122", fill_opacity=1)
+                    screen = Rectangle(
+                        width=mw * 0.48,
+                        height=mh * 0.55,
+                        stroke_width=0,
+                        fill_color="#111122",
+                        fill_opacity=1,
+                    )
                     screen.move_to(center)
                     group.add(body, screen)
                     mob = group
@@ -1671,8 +2268,13 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     group = VGroup()
                     for i in range(3):
                         r = min(mw, mh) * (0.12 + i * 0.1)
-                        arc = Arc(radius=r, start_angle=np.pi * 0.2, angle=np.pi * 0.6,
-                                 stroke_color=stroke, stroke_width=3)
+                        arc = Arc(
+                            radius=r,
+                            start_angle=np.pi * 0.2,
+                            angle=np.pi * 0.6,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                        )
                         arc.move_to([center[0], center[1] - mh * 0.1, 0])
                         group.add(arc)
                     dot = Dot([center[0], center[1] - mh * 0.1, 0], radius=0.06, color=stroke)
@@ -1681,9 +2283,24 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "bluetooth":
                     group = VGroup()
                     rune = VGroup(
-                        Line([0, mh * 0.35, 0], [0, -mh * 0.35, 0], stroke_color=stroke, stroke_width=4),
-                        Line([0, mh * 0.35, 0], [mw * 0.2, mh * 0.05, 0], stroke_color=stroke, stroke_width=4),
-                        Line([0, -mh * 0.35, 0], [mw * 0.2, -mh * 0.05, 0], stroke_color=stroke, stroke_width=4),
+                        Line(
+                            [0, mh * 0.35, 0],
+                            [0, -mh * 0.35, 0],
+                            stroke_color=stroke,
+                            stroke_width=4,
+                        ),
+                        Line(
+                            [0, mh * 0.35, 0],
+                            [mw * 0.2, mh * 0.05, 0],
+                            stroke_color=stroke,
+                            stroke_width=4,
+                        ),
+                        Line(
+                            [0, -mh * 0.35, 0],
+                            [mw * 0.2, -mh * 0.05, 0],
+                            stroke_color=stroke,
+                            stroke_width=4,
+                        ),
                     )
                     rune.move_to(center)
                     group.add(rune)
@@ -1696,24 +2313,38 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [0, mh * 0.3, 0],
                         [0, -mh * 0.35, 0],
                         [-mw * 0.35, -mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     right = Polygon(
                         [0, mh * 0.3, 0],
                         [mw * 0.35, mh * 0.35, 0],
                         [mw * 0.35, -mh * 0.35, 0],
                         [0, -mh * 0.35, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     group.add(left, right)
                     mob = group
                 elif shape == "clipboard":
                     group = VGroup()
-                    clip = Rectangle(width=mw * 0.15, height=mh * 0.1, stroke_color=stroke,
-                                     stroke_width=3, fill_opacity=0)
+                    clip = Rectangle(
+                        width=mw * 0.15,
+                        height=mh * 0.1,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
+                    )
                     clip.move_to([center[0], center[1] + mh * 0.35, 0])
-                    body = Rectangle(width=mw * 0.55, height=mh * 0.65, stroke_color=stroke,
-                                     stroke_width=4, fill_opacity=0)
+                    body = Rectangle(
+                        width=mw * 0.55,
+                        height=mh * 0.65,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     body.move_to([center[0], center[1] - mh * 0.02, 0])
                     group.add(clip, body)
                     for i in range(3):
@@ -1721,7 +2352,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         line = Line(
                             [center[0] - mw * 0.15, y, 0],
                             [center[0] + mw * 0.15, y, 0],
-                            stroke_color=stroke, stroke_width=2, stroke_opacity=0.5,
+                            stroke_color=stroke,
+                            stroke_width=2,
+                            stroke_opacity=0.5,
                         )
                         group.add(line)
                     mob = group
@@ -1736,7 +2369,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         [-mw * 0.05, mh * 0.2, 0],
                         [-mw * 0.05, mh * 0.05, 0],
                         [-mw * 0.2, mh * 0.05, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                     piece.move_to(center)
                     group.add(piece)
@@ -1746,23 +2381,36 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     handle = Line(
                         [center[0] - mw * 0.3, center[1] - mh * 0.2, 0],
                         [center[0] + mw * 0.1, center[1] + mh * 0.15, 0],
-                        stroke_color=stroke, stroke_width=5,
+                        stroke_color=stroke,
+                        stroke_width=5,
                     )
-                    head = Arc(radius=mw * 0.12, start_angle=np.pi * 0.3, angle=np.pi * 1.2,
-                               stroke_color=stroke, stroke_width=5)
+                    head = Arc(
+                        radius=mw * 0.12,
+                        start_angle=np.pi * 0.3,
+                        angle=np.pi * 1.2,
+                        stroke_color=stroke,
+                        stroke_width=5,
+                    )
                     head.move_to([center[0] + mw * 0.15, center[1] + mh * 0.2, 0])
                     group.add(handle, head)
                     mob = group
                 elif shape == "lightbulb":
                     group = VGroup()
-                    bulb = Circle(radius=min(mw, mh) * 0.25, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    bulb = Circle(
+                        radius=min(mw, mh) * 0.25,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     bulb.move_to([center[0], center[1] + mh * 0.05, 0])
                     base = Polygon(
                         [-mw * 0.08, -mh * 0.15, 0],
                         [mw * 0.08, -mh * 0.15, 0],
                         [mw * 0.06, -mh * 0.3, 0],
                         [-mw * 0.06, -mh * 0.3, 0],
-                        stroke_color=stroke, stroke_width=3, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=3,
+                        fill_opacity=0,
                     )
                     base.move_to([center[0], center[1] - mh * 0.18, 0])
                     group.add(bulb, base)
@@ -1772,13 +2420,16 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     pole = Line(
                         [center[0] - mw * 0.3, center[1] - mh * 0.35, 0],
                         [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     cloth = Polygon(
                         [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
                         [center[0] + mw * 0.2, center[1] + mh * 0.25, 0],
                         [center[0] - mw * 0.3, center[1] + mh * 0.1, 0],
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
                     group.add(pole, cloth)
                     mob = group
@@ -1799,7 +2450,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     pole = Line(
                         [center[0] - mw * 0.3, center[1] - mh * 0.35, 0],
                         [center[0] - mw * 0.3, center[1] + mh * 0.4, 0],
-                        stroke_color=stroke, stroke_width=4,
+                        stroke_color=stroke,
+                        stroke_width=4,
                     )
                     group.add(pole)
                     for row in range(3):
@@ -1807,15 +2459,25 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             if (row + col) % 2 == 0:
                                 x = center[0] - mw * 0.25 + col * mw * 0.17
                                 y = center[1] + mh * 0.25 - row * mh * 0.17
-                                sq = Rectangle(width=mw * 0.17, height=mh * 0.17, stroke_width=0,
-                                               fill_color=stroke, fill_opacity=0.6)
+                                sq = Rectangle(
+                                    width=mw * 0.17,
+                                    height=mh * 0.17,
+                                    stroke_width=0,
+                                    fill_color=stroke,
+                                    fill_opacity=0.6,
+                                )
                                 sq.move_to([x, y, 0])
                                 group.add(sq)
                     mob = group
                 elif shape == "target":
                     group = VGroup()
                     for r in [0.38, 0.25, 0.12]:
-                        c = Circle(radius=min(mw, mh) * r, stroke_color=stroke, stroke_width=3, fill_opacity=0)
+                        c = Circle(
+                            radius=min(mw, mh) * r,
+                            stroke_color=stroke,
+                            stroke_width=3,
+                            fill_opacity=0,
+                        )
                         c.move_to(center)
                         group.add(c)
                     dot = Dot(center, radius=0.06, color=stroke)
@@ -1823,13 +2485,19 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mob = group
                 elif shape == "compass":
                     group = VGroup()
-                    outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer = Circle(
+                        radius=min(mw, mh) * 0.4,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     outer.move_to(center)
                     group.add(outer)
                     needle = Line(
                         [center[0], center[1] - mh * 0.25, 0],
                         [center[0], center[1] + mh * 0.25, 0],
-                        stroke_color=stroke, stroke_width=3,
+                        stroke_color=stroke,
+                        stroke_width=3,
                     )
                     group.add(needle)
                     dot = Dot(center, radius=0.05, color=stroke)
@@ -1838,34 +2506,58 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 elif shape == "map":
                     group = VGroup()
                     body = RoundedRectangle(
-                        width=mw * 0.8, height=mh * 0.65, corner_radius=0.06,
-                        stroke_color=stroke, stroke_width=4, fill_color="#1a1a2e", fill_opacity=0.9,
+                        width=mw * 0.8,
+                        height=mh * 0.65,
+                        corner_radius=0.06,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_color="#1a1a2e",
+                        fill_opacity=0.9,
                     )
                     body.move_to(center)
                     fold1 = Line(
                         [center[0] - mw * 0.1, center[1] - mh * 0.32, 0],
                         [center[0] - mw * 0.1, center[1] + mh * 0.32, 0],
-                        stroke_color=stroke, stroke_width=2, stroke_opacity=0.4,
+                        stroke_color=stroke,
+                        stroke_width=2,
+                        stroke_opacity=0.4,
                     )
                     group.add(body, fold1)
                     mob = group
                 elif shape == "clock":
                     group = VGroup()
-                    outer = Circle(radius=min(mw, mh) * 0.4, stroke_color=stroke, stroke_width=4, fill_opacity=0)
+                    outer = Circle(
+                        radius=min(mw, mh) * 0.4,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
+                    )
                     outer.move_to(center)
                     group.add(outer)
-                    hour = Line(center, [center[0] + mw * 0.15, center[1] + mh * 0.15, 0],
-                               stroke_color=stroke, stroke_width=3)
-                    minute = Line(center, [center[0], center[1] + mh * 0.28, 0],
-                                  stroke_color=stroke, stroke_width=2)
+                    hour = Line(
+                        center,
+                        [center[0] + mw * 0.15, center[1] + mh * 0.15, 0],
+                        stroke_color=stroke,
+                        stroke_width=3,
+                    )
+                    minute = Line(
+                        center,
+                        [center[0], center[1] + mh * 0.28, 0],
+                        stroke_color=stroke,
+                        stroke_width=2,
+                    )
                     group.add(hour, minute)
                     dot = Dot(center, radius=0.04, color=stroke)
                     group.add(dot)
                     mob = group
                 else:
                     mob = RoundedRectangle(
-                        width=mw, height=mh, corner_radius=0.08,
-                        stroke_color=stroke, stroke_width=4, fill_opacity=0,
+                        width=mw,
+                        height=mh,
+                        corner_radius=0.08,
+                        stroke_color=stroke,
+                        stroke_width=4,
+                        fill_opacity=0,
                     )
 
                 mob.move_to(center)
@@ -1875,7 +2567,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 if shape == "code" or code:
                     if label:
                         lab = _stacked_text(
-                            _label_lines(label, wrap=dl.WRAP_CHARS), font_size=20, color=label_color,
+                            _label_lines(label, wrap=dl.WRAP_CHARS),
+                            font_size=20,
+                            color=label_color,
                         )
                         content.add(lab)
                     code_txt = _text(
@@ -1886,10 +2580,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         line_spacing=0.85,
                     )
                     content.add(code_txt)
-                    content.arrange(direction=np.array([0, -1, 0]), buff=0.12, aligned_edge=np.array([-1, 0, 0]))
+                    content.arrange(
+                        direction=np.array([0, -1, 0]), buff=0.12, aligned_edge=np.array([-1, 0, 0])
+                    )
                     content.move_to(center)
                     _fit_mobject(content, mw, mh, pad=0.88)
-                    add("write", content, 22.0 + 2.0 * len((code or "").splitlines()), node_seq.get(nid, 0))
+                    add(
+                        "write",
+                        content,
+                        22.0 + 2.0 * len((code or "").splitlines()),
+                        node_seq.get(nid, 0),
+                    )
                     node_mobs[nid] = VGroup(mob, content)
                 elif label and shape not in CONTAINER_SHAPES:
                     # Detailed pictogram — caption below, not centered on
@@ -1902,7 +2603,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     if mob.height > icon_h * 1.05:
                         mob.scale_to_fit_height(icon_h * 0.95)
                     lab = _stacked_text(
-                        _label_lines(label, wrap=dl.WRAP_CHARS), font_size=18, color=label_color,
+                        _label_lines(label, wrap=dl.WRAP_CHARS),
+                        font_size=18,
+                        color=label_color,
                     )
                     _fit_mobject(lab, mw * 0.95, mh * label_room * 0.9)
                     lab.move_to([center[0], center[1] - mh / 2 + mh * label_room / 2, 0])
@@ -1910,7 +2613,9 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     node_mobs[nid] = VGroup(mob, lab)
                 elif label:
                     lab = _stacked_text(
-                        _label_lines(label, wrap=dl.WRAP_CHARS), font_size=22, color=label_color,
+                        _label_lines(label, wrap=dl.WRAP_CHARS),
+                        font_size=22,
+                        color=label_color,
                     )
                     _fit_mobject(lab, mw, mh, pad=0.85)
                     lab.move_to(center)
@@ -1927,8 +2632,12 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
             # about the x/y it was told to render at).
             def _box_of(mob):
                 c = mob.get_center()
-                return (c[0] - mob.width / 2, c[1] - mob.height / 2,
-                        c[0] + mob.width / 2, c[1] + mob.height / 2)
+                return (
+                    c[0] - mob.width / 2,
+                    c[1] - mob.height / 2,
+                    c[0] + mob.width / 2,
+                    c[1] + mob.height / 2,
+                )
 
             obstacle_boxes = []
             if show_title:
@@ -1944,12 +2653,18 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 ncy = n["y"] + n.get("h", 70) / 2
                 nc = _to_manim(ncx, ncy)
                 nmw, nmh = _size(n.get("w", 140), n.get("h", 70))
-                obstacle_boxes.append((nc[0] - nmw / 2, nc[1] - nmh / 2, nc[0] + nmw / 2, nc[1] + nmh / 2))
+                obstacle_boxes.append(
+                    (nc[0] - nmw / 2, nc[1] - nmh / 2, nc[0] + nmw / 2, nc[1] + nmh / 2)
+                )
 
             def _dl_box(node):
-                return dl.Box(float(node["x"]), float(node["y"]),
-                              float(node.get("w", 140)), float(node.get("h", 70)),
-                              str(node.get("shape") or "box").lower().replace("-", "_"))
+                return dl.Box(
+                    float(node["x"]),
+                    float(node["y"]),
+                    float(node.get("w", 140)),
+                    float(node.get("h", 70)),
+                    str(node.get("shape") or "box").lower().replace("-", "_"),
+                )
 
             # Routing is decided in pixel space by `diagram_layout` (testable
             # without Manim) and only converted for drawing here.
@@ -1970,12 +2685,17 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 # every STRAIGHT edge and only showed up on routed ones.
                 if len(pts) == 2 and not dashed:
                     return Arrow(
-                        pts[0], pts[1], buff=0.0, stroke_width=width, color=color,
+                        pts[0],
+                        pts[1],
+                        buff=0.0,
+                        stroke_width=width,
+                        color=color,
                         max_tip_length_to_length_ratio=0.14,
                         # Without a floor, a short edge gets a tip so small the
                         # arrow reads as a plain line and loses its direction.
-                        tip_length=max(0.16, min(0.32, 0.14 * float(
-                            np.linalg.norm(pts[1] - pts[0])))),
+                        tip_length=max(
+                            0.16, min(0.32, 0.14 * float(np.linalg.norm(pts[1] - pts[0])))
+                        ),
                     ), "grow"
                 # The arrowhead is drawn by hand rather than with `add_tip`:
                 # that method lives on TipableVMobject (Line, Arrow), not on the
@@ -1989,14 +2709,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 apex = pts[-1]
                 base = apex - d * tip_len
                 tip = Polygon(
-                    apex, base + perp * tip_w / 2, base - perp * tip_w / 2,
-                    stroke_width=0, color=color, fill_color=color, fill_opacity=1,
+                    apex,
+                    base + perp * tip_w / 2,
+                    base - perp * tip_w / 2,
+                    stroke_width=0,
+                    color=color,
+                    fill_color=color,
+                    fill_opacity=1,
                 )
                 # Stop the stroke at the tip's base so it doesn't show through.
                 curve = VMobject(stroke_color=color, stroke_width=width)
                 curve.set_points_smoothly([*pts[:-1], base])
                 if dashed:
                     from manim import DashedVMobject
+
                     curve = DashedVMobject(curve, num_dashes=max(8, len(pts) * 2))
                 return VGroup(curve, tip), "create"
 
@@ -2008,16 +2734,18 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     continue
                 k, total_k = fan[ei] if ei < len(fan) else (0, 1)
                 points = dl.route_edge(
-                    route_boxes[sid], route_boxes[did], all_boxes,
-                    sibling_index=k, sibling_count=total_k,
+                    route_boxes[sid],
+                    route_boxes[did],
+                    all_boxes,
+                    sibling_index=k,
+                    sibling_count=total_k,
                     top_limit=(dl.MARGIN + dl.TITLE_BAND) if show_title else dl.MARGIN,
                 )
                 col = _color(e.get("color"), "blue")
                 # `style: "dashed"` has been in the script model all along and
                 # the renderer never read it, so every edge drew solid.
                 dashed = str(e.get("style") or "").lower() in ("dashed", "dotted")
-                arrow, arrow_kind = _arrow_from(
-                    points, col, float(e.get("width") or 4), dashed)
+                arrow, arrow_kind = _arrow_from(points, col, float(e.get("width") or 4), dashed)
                 add(arrow_kind, arrow, 16.0, edge_seq.get(ei, 1))
 
                 if e.get("label"):
@@ -2032,7 +2760,8 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     badge = _edge_label_badge(
                         str(e["label"]),
                         _color(e.get("label_color") or e.get("color"), "orange"),
-                        _to_manim(ax, ay), _to_manim(bx, by),
+                        _to_manim(ax, ay),
+                        _to_manim(bx, by),
                         obstacle_boxes=obstacle_boxes,
                         anchor=anchor,
                         prefer=anchor - chord,
@@ -2044,9 +2773,21 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                     mx, my = dl.path_midpoint(points)
                     mid = _to_manim(mx, my) + np.array([0, 0.55, 0])
                     cloud = VGroup(
-                        Circle(radius=0.22, stroke_color=_color("white"), stroke_width=2, fill_opacity=0),
-                        Circle(radius=0.28, stroke_color=_color("white"), stroke_width=2, fill_opacity=0).shift([0.2, 0, 0]),
-                        Circle(radius=0.2, stroke_color=_color("white"), stroke_width=2, fill_opacity=0).shift([0.05, 0.15, 0]),
+                        Circle(
+                            radius=0.22,
+                            stroke_color=_color("white"),
+                            stroke_width=2,
+                            fill_opacity=0,
+                        ),
+                        Circle(
+                            radius=0.28,
+                            stroke_color=_color("white"),
+                            stroke_width=2,
+                            fill_opacity=0,
+                        ).shift([0.2, 0, 0]),
+                        Circle(
+                            radius=0.2, stroke_color=_color("white"), stroke_width=2, fill_opacity=0
+                        ).shift([0.05, 0.15, 0]),
                     )
                     cloud.move_to(mid)
                     add("create", cloud, 10.0, edge_seq.get(ei, 1))
@@ -2095,17 +2836,18 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         pos = _to_manim(*anchor_px) - np.array([0.0, gap, 0.0])
                     elif side in ("left",):
                         pos = _to_manim(nb.x, nb.cy) - np.array(
-                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0]
+                        )
                     elif side in ("right",):
                         pos = _to_manim(nb.x1, nb.cy) + np.array(
-                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0])
+                            [badge.width / 2 + ann_margin * 2, 0.0, 0.0]
+                        )
                     else:  # above
                         pos = _to_manim(nb.cx, nb.y) + np.array([0.0, gap, 0.0])
                 else:
                     # Historic form: an explicit x/y, anchored at the badge's
                     # LEFT edge rather than its center. Still honoured exactly.
-                    anchor = _to_manim(float(ann.get("x", 100)),
-                                       float(ann.get("y", 100)))
+                    anchor = _to_manim(float(ann.get("x", 100)), float(ann.get("y", 100)))
                     pos = anchor + np.array([badge.width / 2, 0.0, 0.0])
 
                 if not clear_of_obstacles(pos):
@@ -2181,26 +2923,28 @@ def render_scene_to_mp4(scene_cls, kind: str, key: str, out_mp4: str, fps: int =
     _ensure_dir(media_dir)
 
     try:
-        with tempconfig({
-            "pixel_width": PIXEL_W,
-            "pixel_height": PIXEL_H,
-            "frame_rate": fps,
-            "frame_width": FRAME_W,
-            "frame_height": FRAME_H,
-            "background_color": BG,
-            "media_dir": media_dir,
-            "video_dir": os.path.join(media_dir, "videos"),
-            "images_dir": os.path.join(media_dir, "images"),
-            "text_dir": os.path.join(media_dir, "texts"),
-            "partial_movie_dir": os.path.join(media_dir, "partial"),
-            "output_file": stem,
-            "format": "mp4",
-            "write_to_movie": True,
-            "disable_caching": True,
-            "preview": False,
-            "verbosity": "ERROR",
-            "progress_bar": "none",
-        }):
+        with tempconfig(
+            {
+                "pixel_width": PIXEL_W,
+                "pixel_height": PIXEL_H,
+                "frame_rate": fps,
+                "frame_width": FRAME_W,
+                "frame_height": FRAME_H,
+                "background_color": BG,
+                "media_dir": media_dir,
+                "video_dir": os.path.join(media_dir, "videos"),
+                "images_dir": os.path.join(media_dir, "images"),
+                "text_dir": os.path.join(media_dir, "texts"),
+                "partial_movie_dir": os.path.join(media_dir, "partial"),
+                "output_file": stem,
+                "format": "mp4",
+                "write_to_movie": True,
+                "disable_caching": True,
+                "preview": False,
+                "verbosity": "ERROR",
+                "progress_bar": "none",
+            }
+        ):
             scene = scene_cls()
             scene.render()
     except Exception as exc:

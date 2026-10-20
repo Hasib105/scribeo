@@ -50,8 +50,14 @@ _BACKTICK_SHELL = r"`[^`\n]+`"
 
 _UNIVERSAL: tuple[tuple[str, str], ...] = (
     (r"\beval\s*\(", "eval()"),
-    (r"\b(?:system|popen|_popen|execve|execvp|execl|spawn(?:Sync)?|fork)\s*\(", "process execution"),
-    (r"\bProcessBuilder\b|\bRuntime\s*\.\s*getRuntime\b|\bProcess\s*\.\s*Start\b", "process execution"),
+    (
+        r"\b(?:system|popen|_popen|execve|execvp|execl|spawn(?:Sync)?|fork)\s*\(",
+        "process execution",
+    ),
+    (
+        r"\bProcessBuilder\b|\bRuntime\s*\.\s*getRuntime\b|\bProcess\s*\.\s*Start\b",
+        "process execution",
+    ),
     (r"\bShellExecute\w*\s*\(", "process execution"),
 )
 
@@ -128,37 +134,73 @@ class Language:
 
 _PY_SCOPE = ("class", "def")
 _BRACE_SCOPE = (
-    "class", "struct", "interface", "enum", "trait", "impl", "namespace",
-    "module", "package", "object", "record", "func", "fn", "function", "def",
-    "sub", "type", "protocol", "extension",
+    "class",
+    "struct",
+    "interface",
+    "enum",
+    "trait",
+    "impl",
+    "namespace",
+    "module",
+    "package",
+    "object",
+    "record",
+    "func",
+    "fn",
+    "function",
+    "def",
+    "sub",
+    "type",
+    "protocol",
+    "extension",
 )
 
-_PY_ENV = (("PYTHONIOENCODING", "utf-8"), ("PYTHONDONTWRITEBYTECODE", "1"),
-           ("PYTHONHASHSEED", "0"), ("PYTHONUTF8", "1"))
+_PY_ENV = (
+    ("PYTHONIOENCODING", "utf-8"),
+    ("PYTHONDONTWRITEBYTECODE", "1"),
+    ("PYTHONHASHSEED", "0"),
+    ("PYTHONUTF8", "1"),
+)
 _PY_TOOL_ENV = (*_PY_ENV, ("NO_COLOR", "1"))
 # npm talks to the registry and nags by default; a render wants neither. Its
 # cache is the shared toolchain one, so a workspace snapshot never carries it.
-_NPM_ENV = (("NO_COLOR", "1"), ("npm_config_update_notifier", "false"),
-            ("npm_config_fund", "false"), ("npm_config_audit", "false"),
-            ("npm_config_prefer_offline", "true"), ("npm_config_cache", "{toolcache}/npm"))
-_GO_ENV = (("GOPROXY", "off"), ("GOFLAGS", "-mod=mod"), ("GOTOOLCHAIN", "local"),
-           ("GOCACHE", "{toolcache}/go-build"), ("GOPATH", "{toolcache}/go-path"),
-           ("GOMODCACHE", "{toolcache}/go-mod"), ("CGO_ENABLED", "0"))
+_NPM_ENV = (
+    ("NO_COLOR", "1"),
+    ("npm_config_update_notifier", "false"),
+    ("npm_config_fund", "false"),
+    ("npm_config_audit", "false"),
+    ("npm_config_prefer_offline", "true"),
+    ("npm_config_cache", "{toolcache}/npm"),
+)
+_GO_ENV = (
+    ("GOPROXY", "off"),
+    ("GOFLAGS", "-mod=mod"),
+    ("GOTOOLCHAIN", "local"),
+    ("GOCACHE", "{toolcache}/go-build"),
+    ("GOPATH", "{toolcache}/go-path"),
+    ("GOMODCACHE", "{toolcache}/go-mod"),
+    ("CGO_ENABLED", "0"),
+)
 _CARGO_ENV = (("CARGO_HOME", "{toolcache}/cargo"), ("CARGO_TERM_COLOR", "never"))
 
 LANGUAGES: tuple[Language, ...] = (
     Language(
-        name="python", exts=(".py", ".pyw", ".pyi"), lexer="python",
-        scope_keywords=_PY_SCOPE, gate="ast",
-        toolchains=(Toolchain(
-            # `uv run main.py` is how a modern project runs a script; for a
-            # lone file it prints exactly what `python main.py` does. In a
-            # `uv` stack the real uv binary wins (see resolve_command).
-            launchers=(("python",), ("python3",), ("py",), ("uv", "run")),
-            probe=("{python}", "-VV"),
-            run=("{python}", "-E", "-s", "-B", "{file}"),
-            env=_PY_ENV,
-        ),),
+        name="python",
+        exts=(".py", ".pyw", ".pyi"),
+        lexer="python",
+        scope_keywords=_PY_SCOPE,
+        gate="ast",
+        toolchains=(
+            Toolchain(
+                # `uv run main.py` is how a modern project runs a script; for a
+                # lone file it prints exactly what `python main.py` does. In a
+                # `uv` stack the real uv binary wins (see resolve_command).
+                launchers=(("python",), ("python3",), ("py",), ("uv", "run")),
+                probe=("{python}", "-VV"),
+                run=("{python}", "-E", "-s", "-B", "{file}"),
+                env=_PY_ENV,
+            ),
+        ),
         tools=(
             Toolchain(
                 launchers=(("pytest",), ("python", "-m", "pytest"), ("python3", "-m", "pytest")),
@@ -166,202 +208,322 @@ LANGUAGES: tuple[Language, ...] = (
                 # No cache dir: a .pytest_cache would make the second run's
                 # output depend on the first (`--lf`, "rerun" hints).
                 run=("{python}", "-s", "-m", "pytest", "-p", "no:cacheprovider", "{args}"),
-                env=_PY_TOOL_ENV, passthrough=True, build_timeout_s=60.0,
+                env=_PY_TOOL_ENV,
+                passthrough=True,
+                build_timeout_s=60.0,
             ),
             Toolchain(
                 launchers=(("python", "-m", "unittest"), ("python3", "-m", "unittest")),
                 probe=("{python}", "-c", "import unittest"),
                 run=("{python}", "-s", "-m", "unittest", "{args}"),
-                env=_PY_TOOL_ENV, passthrough=True,
+                env=_PY_TOOL_ENV,
+                passthrough=True,
             ),
             Toolchain(
                 launchers=(("python", "manage.py"), ("python3", "manage.py")),
                 probe=("{python}", "-c", "import django"),
                 run=("{python}", "-s", "manage.py", "{args}"),
-                env=_PY_TOOL_ENV, passthrough=True, needs="manage.py", build_timeout_s=60.0,
+                env=_PY_TOOL_ENV,
+                passthrough=True,
+                needs="manage.py",
+                build_timeout_s=60.0,
             ),
         ),
     ),
     Language(
-        name="javascript", exts=(".js", ".mjs", ".cjs"), lexer="javascript",
+        name="javascript",
+        exts=(".js", ".mjs", ".cjs"),
+        lexer="javascript",
         scope_keywords=_BRACE_SCOPE,
         deny=(
-            (r"require\s*\(\s*['\"](?:node:)?(?:child_process|fs|net|http|https|dgram|cluster|worker_threads|vm)['\"]",
-             "requiring a system module"),
-            (r"\bfrom\s+['\"](?:node:)?(?:child_process|fs|net|http|https|dgram|cluster|worker_threads|vm)['\"]",
-             "importing a system module"),
+            (
+                r"require\s*\(\s*['\"](?:node:)?(?:child_process|fs|net|http|https|dgram|cluster|worker_threads|vm)['\"]",
+                "requiring a system module",
+            ),
+            (
+                r"\bfrom\s+['\"](?:node:)?(?:child_process|fs|net|http|https|dgram|cluster|worker_threads|vm)['\"]",
+                "importing a system module",
+            ),
             (r"\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", "network access"),
             (r"\bnew\s+Function\s*\(", "dynamic code construction"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("node",),),
-            probe=("node", "--version"),
-            run=("node", "--no-warnings", "{file}"),
-            env=(("NODE_OPTIONS", ""), ("NODE_PATH", "")),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("node",),),
+                probe=("node", "--version"),
+                run=("node", "--no-warnings", "{file}"),
+                env=(("NODE_OPTIONS", ""), ("NODE_PATH", "")),
+            ),
+        ),
         tools=(
-            Toolchain(launchers=(("npm", "test"),), probe=("npm", "--version"),
-                      run=("npm", "test", "{args}"), env=_NPM_ENV,
-                      passthrough=True, needs="package.json", build_timeout_s=120.0),
-            Toolchain(launchers=(("npm", "run"),), probe=("npm", "--version"),
-                      run=("npm", "run", "{args}"), env=_NPM_ENV,
-                      passthrough=True, needs="package.json", build_timeout_s=120.0),
-            Toolchain(launchers=(("node", "--test"),), probe=("node", "--version"),
-                      run=("node", "--test", "{args}"), env=(("NO_COLOR", "1"),),
-                      passthrough=True, build_timeout_s=60.0),
+            Toolchain(
+                launchers=(("npm", "test"),),
+                probe=("npm", "--version"),
+                run=("npm", "test", "{args}"),
+                env=_NPM_ENV,
+                passthrough=True,
+                needs="package.json",
+                build_timeout_s=120.0,
+            ),
+            Toolchain(
+                launchers=(("npm", "run"),),
+                probe=("npm", "--version"),
+                run=("npm", "run", "{args}"),
+                env=_NPM_ENV,
+                passthrough=True,
+                needs="package.json",
+                build_timeout_s=120.0,
+            ),
+            Toolchain(
+                launchers=(("node", "--test"),),
+                probe=("node", "--version"),
+                run=("node", "--test", "{args}"),
+                env=(("NO_COLOR", "1"),),
+                passthrough=True,
+                build_timeout_s=60.0,
+            ),
         ),
     ),
     Language(
-        name="typescript", exts=(".ts", ".mts", ".cts"), lexer="typescript",
+        name="typescript",
+        exts=(".ts", ".mts", ".cts"),
+        lexer="typescript",
         scope_keywords=_BRACE_SCOPE,
         deny=(
-            (r"\bfrom\s+['\"](?:node:)?(?:child_process|fs|net|http|https|vm)['\"]",
-             "importing a system module"),
+            (
+                r"\bfrom\s+['\"](?:node:)?(?:child_process|fs|net|http|https|vm)['\"]",
+                "importing a system module",
+            ),
             (r"\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b", "network access"),
         ),
         toolchains=(
             # Every one of these type-checks or transpiles before it runs a line,
             # so they get a build budget rather than the interpreted-code one.
-            Toolchain(launchers=(("tsx",),), probe=("tsx", "--version"),
-                      run=("tsx", "{file}"), build_timeout_s=60.0),
-            Toolchain(launchers=(("ts-node",),), probe=("ts-node", "--version"),
-                      run=("ts-node", "{file}"), build_timeout_s=60.0),
             Toolchain(
-                launchers=(("deno", "run"),), probe=("deno", "--version"),
+                launchers=(("tsx",),),
+                probe=("tsx", "--version"),
+                run=("tsx", "{file}"),
+                build_timeout_s=60.0,
+            ),
+            Toolchain(
+                launchers=(("ts-node",),),
+                probe=("ts-node", "--version"),
+                run=("ts-node", "{file}"),
+                build_timeout_s=60.0,
+            ),
+            Toolchain(
+                launchers=(("deno", "run"),),
+                probe=("deno", "--version"),
                 run=("deno", "run", "--no-remote", "--quiet", "{file}"),
                 build_timeout_s=60.0,
             ),
-            Toolchain(launchers=(("bun", "run"),), probe=("bun", "--version"),
-                      run=("bun", "run", "{file}"), build_timeout_s=60.0),
+            Toolchain(
+                launchers=(("bun", "run"),),
+                probe=("bun", "--version"),
+                run=("bun", "run", "{file}"),
+                build_timeout_s=60.0,
+            ),
         ),
     ),
     Language(name="tsx", exts=(".tsx", ".jsx"), lexer="tsx", scope_keywords=_BRACE_SCOPE),
     Language(
-        name="go", exts=(".go",), lexer="go", scope_keywords=_BRACE_SCOPE,
+        name="go",
+        exts=(".go",),
+        lexer="go",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
             (r"\"(?:os/exec|net|net/http|syscall)\"", "importing a system package"),
-            (r"\bos\s*\.\s*(?:Remove(?:All)?|Create|WriteFile|Rename|Chmod)\b", "filesystem writes"),
+            (
+                r"\bos\s*\.\s*(?:Remove(?:All)?|Create|WriteFile|Rename|Chmod)\b",
+                "filesystem writes",
+            ),
             (r"\bexec\s*\.\s*Command\b", "process execution"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("go", "run"),),
-            probe=("go", "version"),
-            run=("go", "run", "{file}"),
-            # Offline: a module fetch fails loudly instead of stalling a render.
-            # GOCACHE is the shared persistent one — a throwaway build cache
-            # means recompiling fmt and the runtime on every step, which alone
-            # blows the timeout.
-            env=_GO_ENV,
-            build_timeout_s=90.0,
-        ),),
-        tools=(Toolchain(launchers=(("go", "test"),), probe=("go", "version"),
-                         run=("go", "test", "{args}"), env=_GO_ENV,
-                         passthrough=True, build_timeout_s=120.0),),
+        toolchains=(
+            Toolchain(
+                launchers=(("go", "run"),),
+                probe=("go", "version"),
+                run=("go", "run", "{file}"),
+                # Offline: a module fetch fails loudly instead of stalling a render.
+                # GOCACHE is the shared persistent one — a throwaway build cache
+                # means recompiling fmt and the runtime on every step, which alone
+                # blows the timeout.
+                env=_GO_ENV,
+                build_timeout_s=90.0,
+            ),
+        ),
+        tools=(
+            Toolchain(
+                launchers=(("go", "test"),),
+                probe=("go", "version"),
+                run=("go", "test", "{args}"),
+                env=_GO_ENV,
+                passthrough=True,
+                build_timeout_s=120.0,
+            ),
+        ),
     ),
     Language(
-        name="rust", exts=(".rs",), lexer="rust", scope_keywords=_BRACE_SCOPE,
+        name="rust",
+        exts=(".rs",),
+        lexer="rust",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
             (r"\bstd\s*::\s*(?:process|net)\b", "process or network access"),
-            (r"\bstd\s*::\s*fs\s*::\s*(?:remove_\w+|write|create_dir\w*|rename)\b", "filesystem writes"),
+            (
+                r"\bstd\s*::\s*fs\s*::\s*(?:remove_\w+|write|create_dir\w*|rename)\b",
+                "filesystem writes",
+            ),
             (r"\bFile\s*::\s*create\b", "opening a file for writing"),
             (r"\bunsafe\s*\{", "unsafe blocks"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("rustc",),),
-            probe=("rustc", "--version"),
-            compile=("rustc", "-O", "--edition", "2021", "{file}", "-o", "{exe}"),
-            run=("{exe}",),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("rustc",),),
+                probe=("rustc", "--version"),
+                compile=("rustc", "-O", "--edition", "2021", "{file}", "-o", "{exe}"),
+                run=("{exe}",),
+            ),
+        ),
         # --offline: a crate fetch fails loudly instead of stalling a render.
         tools=tuple(
-            Toolchain(launchers=(("cargo", sub),), probe=("cargo", "--version"),
-                      run=("cargo", sub, "--offline", "{args}"), env=_CARGO_ENV,
-                      passthrough=True, needs="Cargo.toml", build_timeout_s=300.0)
+            Toolchain(
+                launchers=(("cargo", sub),),
+                probe=("cargo", "--version"),
+                run=("cargo", sub, "--offline", "{args}"),
+                env=_CARGO_ENV,
+                passthrough=True,
+                needs="Cargo.toml",
+                build_timeout_s=300.0,
+            )
             for sub in ("run", "test")
         ),
     ),
     Language(
-        name="java", exts=(".java",), lexer="java", scope_keywords=_BRACE_SCOPE,
+        name="java",
+        exts=(".java",),
+        lexer="java",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
             (r"\bimport\s+java\.(?:net|nio\.file)\b", "importing a system package"),
             (r"\bFiles\s*\.\s*(?:write|delete|createFile|move)\b", "filesystem writes"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("java",),),
-            probe=("java", "-version"),
-            # JDK 11+ single-file source mode: compiles in memory, one command.
-            run=("java", "-XX:TieredStopAtLevel=1", "{file}"),
-            build_timeout_s=60.0,
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("java",),),
+                probe=("java", "-version"),
+                # JDK 11+ single-file source mode: compiles in memory, one command.
+                run=("java", "-XX:TieredStopAtLevel=1", "{file}"),
+                build_timeout_s=60.0,
+            ),
+        ),
     ),
     Language(
-        name="c", exts=(".c", ".h"), lexer="c", scope_keywords=_BRACE_SCOPE,
+        name="c",
+        exts=(".c", ".h"),
+        lexer="c",
+        scope_keywords=_BRACE_SCOPE,
         deny=_C_FAMILY_DENY,
         toolchains=(
             Toolchain(
-                launchers=(("gcc",), ("cc",)), probe=("gcc", "--version"),
+                launchers=(("gcc",), ("cc",)),
+                probe=("gcc", "--version"),
                 compile=("gcc", "-O2", "-std=c17", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
             Toolchain(
-                launchers=(("clang",),), probe=("clang", "--version"),
+                launchers=(("clang",),),
+                probe=("clang", "--version"),
                 compile=("clang", "-O2", "-std=c17", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
         ),
     ),
     Language(
-        name="cpp", exts=(".cpp", ".cc", ".cxx", ".hpp", ".hh"), lexer="cpp",
-        scope_keywords=_BRACE_SCOPE, deny=_C_FAMILY_DENY,
+        name="cpp",
+        exts=(".cpp", ".cc", ".cxx", ".hpp", ".hh"),
+        lexer="cpp",
+        scope_keywords=_BRACE_SCOPE,
+        deny=_C_FAMILY_DENY,
         toolchains=(
             Toolchain(
-                launchers=(("g++",),), probe=("g++", "--version"),
+                launchers=(("g++",),),
+                probe=("g++", "--version"),
                 compile=("g++", "-O2", "-std=c++20", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
             Toolchain(
-                launchers=(("clang++",),), probe=("clang++", "--version"),
+                launchers=(("clang++",),),
+                probe=("clang++", "--version"),
                 compile=("clang++", "-O2", "-std=c++20", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
         ),
     ),
     Language(
-        name="ruby", exts=(".rb",), lexer="ruby", scope_keywords=_BRACE_SCOPE,
+        name="ruby",
+        exts=(".rb",),
+        lexer="ruby",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
-            (r"\brequire\s+['\"](?:socket|net/\w+|open-uri|fileutils|open3)['\"]", "requiring a system library"),
+            (
+                r"\brequire\s+['\"](?:socket|net/\w+|open-uri|fileutils|open3)['\"]",
+                "requiring a system library",
+            ),
             (_BACKTICK_SHELL + r"|%x[\{\(\[]", "shell interpolation"),
             (r"\bFile\s*\.\s*(?:delete|unlink|write)\b", "filesystem writes"),
             (r"\bFile\s*\.\s*open\s*\([^)]*['\"][wa]", "opening a file for writing"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("ruby",),), probe=("ruby", "--version"),
-            run=("ruby", "--disable-gems", "{file}"),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("ruby",),),
+                probe=("ruby", "--version"),
+                run=("ruby", "--disable-gems", "{file}"),
+            ),
+        ),
     ),
     Language(
-        name="php", exts=(".php",), lexer="php", scope_keywords=_BRACE_SCOPE,
+        name="php",
+        exts=(".php",),
+        lexer="php",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
-            (r"\b(?:shell_exec|passthru|proc_open|pcntl_\w+|curl_\w+|fsockopen)\s*\(", "process or network access"),
+            (
+                r"\b(?:shell_exec|passthru|proc_open|pcntl_\w+|curl_\w+|fsockopen)\s*\(",
+                "process or network access",
+            ),
             (r"\b(?:unlink|file_put_contents|fwrite|rmdir|rename)\s*\(", "filesystem writes"),
             (r"\bfile_get_contents\s*\(\s*['\"]https?://", "network access"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("php",),), probe=("php", "--version"),
-            run=("php", "-n", "-d", "display_errors=1", "{file}"),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("php",),),
+                probe=("php", "--version"),
+                run=("php", "-n", "-d", "display_errors=1", "{file}"),
+            ),
+        ),
     ),
     Language(
-        name="perl", exts=(".pl", ".pm"), lexer="perl", scope_keywords=("sub", "package"),
+        name="perl",
+        exts=(".pl", ".pm"),
+        lexer="perl",
+        scope_keywords=("sub", "package"),
         deny=(
             (r"\buse\s+(?:Socket|LWP|IO::Socket|Net::\w+)\b", "network libraries"),
             (r"\b(?:unlink|rmdir|rename)\s*[\(\s]", "filesystem writes"),
             (_BACKTICK_SHELL + r"|\bqx[\{\(]", "shell interpolation"),
         ),
-        toolchains=(Toolchain(launchers=(("perl",),), probe=("perl", "--version"), run=("perl", "-w", "{file}")),),
+        toolchains=(
+            Toolchain(
+                launchers=(("perl",),), probe=("perl", "--version"), run=("perl", "-w", "{file}")
+            ),
+        ),
     ),
     Language(
-        name="lua", exts=(".lua",), lexer="lua", scope_keywords=("function",),
+        name="lua",
+        exts=(".lua",),
+        lexer="lua",
+        scope_keywords=("function",),
         deny=(
             (r"\bos\s*\.\s*(?:execute|remove|rename|tmpname)\b", "process or filesystem access"),
             (r"\bio\s*\.\s*(?:open|popen)\b", "filesystem or process access"),
@@ -371,84 +533,142 @@ LANGUAGES: tuple[Language, ...] = (
         toolchains=(Toolchain(launchers=(("lua",),), probe=("lua", "-v"), run=("lua", "{file}")),),
     ),
     Language(
-        name="r", exts=(".r", ".R"), lexer="r", scope_keywords=("function",),
+        name="r",
+        exts=(".r", ".R"),
+        lexer="r",
+        scope_keywords=("function",),
         deny=(
             (r"\b(?:system|system2|shell)\s*\(", "process execution"),
-            (r"\b(?:file\.remove|unlink|writeLines|write\.csv|download\.file)\s*\(",
-             "filesystem or network access"),
+            (
+                r"\b(?:file\.remove|unlink|writeLines|write\.csv|download\.file)\s*\(",
+                "filesystem or network access",
+            ),
         ),
-        toolchains=(Toolchain(
-            launchers=(("Rscript",),), probe=("Rscript", "--version"),
-            run=("Rscript", "--vanilla", "{file}"),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("Rscript",),),
+                probe=("Rscript", "--version"),
+                run=("Rscript", "--vanilla", "{file}"),
+            ),
+        ),
     ),
     Language(
-        name="julia", exts=(".jl",), lexer="julia", scope_keywords=("function", "struct", "module"),
+        name="julia",
+        exts=(".jl",),
+        lexer="julia",
+        scope_keywords=("function", "struct", "module"),
         deny=(
             (r"\brun\s*\(\s*`", "process execution"),
             (r"\busing\s+(?:Sockets|HTTP|Downloads)\b", "network libraries"),
             (r"\b(?:rm|write|open)\s*\([^)]*['\"][wa]", "filesystem writes"),
         ),
-        toolchains=(Toolchain(
-            launchers=(("julia",),), probe=("julia", "--version"),
-            run=("julia", "--startup-file=no", "--history-file=no", "{file}"),
-        ),),
+        toolchains=(
+            Toolchain(
+                launchers=(("julia",),),
+                probe=("julia", "--version"),
+                run=("julia", "--startup-file=no", "--history-file=no", "{file}"),
+            ),
+        ),
     ),
     Language(
-        name="swift", exts=(".swift",), lexer="swift", scope_keywords=_BRACE_SCOPE,
+        name="swift",
+        exts=(".swift",),
+        lexer="swift",
+        scope_keywords=_BRACE_SCOPE,
         deny=(
             (r"\bimport\s+Network\b", "network libraries"),
             (r"\bURLSession\b", "network access"),
             (r"\bFileManager\s*\.\s*default\s*\.\s*(?:removeItem|createFile)", "filesystem writes"),
         ),
-        toolchains=(Toolchain(launchers=(("swift",),), probe=("swift", "--version"),
-                              run=("swift", "{file}"), build_timeout_s=90.0),),
+        toolchains=(
+            Toolchain(
+                launchers=(("swift",),),
+                probe=("swift", "--version"),
+                run=("swift", "{file}"),
+                build_timeout_s=90.0,
+            ),
+        ),
     ),
     Language(
-        name="haskell", exts=(".hs",), lexer="haskell",
+        name="haskell",
+        exts=(".hs",),
+        lexer="haskell",
         scope_keywords=("data", "newtype", "class", "instance", "module", "type"),
         deny=(
-            (r"\bimport\s+(?:System\.Process|Network\.\w+|System\.Directory)\b", "system libraries"),
+            (
+                r"\bimport\s+(?:System\.Process|Network\.\w+|System\.Directory)\b",
+                "system libraries",
+            ),
             (r"\bwriteFile\b|\bremoveFile\b", "filesystem writes"),
             (r"\bunsafePerformIO\b", "unsafe IO"),
         ),
         toolchains=(
-            Toolchain(launchers=(("runghc",),), probe=("runghc", "--version"),
-                      run=("runghc", "{file}"), build_timeout_s=90.0),
-            Toolchain(launchers=(("runhaskell",),), probe=("runhaskell", "--version"),
-                      run=("runhaskell", "{file}"), build_timeout_s=90.0),
+            Toolchain(
+                launchers=(("runghc",),),
+                probe=("runghc", "--version"),
+                run=("runghc", "{file}"),
+                build_timeout_s=90.0,
+            ),
+            Toolchain(
+                launchers=(("runhaskell",),),
+                probe=("runhaskell", "--version"),
+                run=("runhaskell", "{file}"),
+                build_timeout_s=90.0,
+            ),
         ),
     ),
     Language(
-        name="elixir", exts=(".ex", ".exs"), lexer="elixir",
+        name="elixir",
+        exts=(".ex", ".exs"),
+        lexer="elixir",
         scope_keywords=("defmodule", "defstruct", "defp", "def"),
         deny=(
             (r"\bSystem\s*\.\s*cmd\b|\b:os\s*\.\s*cmd\b", "process execution"),
             (r"\bFile\s*\.\s*(?:write|rm|rm_rf|mkdir)\b", "filesystem writes"),
             (r"\b:(?:gen_tcp|httpc|ssl)\b", "network libraries"),
         ),
-        toolchains=(Toolchain(launchers=(("elixir",),), probe=("elixir", "--version"),
-                              run=("elixir", "{file}"), build_timeout_s=60.0),),
+        toolchains=(
+            Toolchain(
+                launchers=(("elixir",),),
+                probe=("elixir", "--version"),
+                run=("elixir", "{file}"),
+                build_timeout_s=60.0,
+            ),
+        ),
     ),
     Language(
-        name="zig", exts=(".zig",), lexer="zig", scope_keywords=("fn", "struct", "const"),
+        name="zig",
+        exts=(".zig",),
+        lexer="zig",
+        scope_keywords=("fn", "struct", "const"),
         deny=(
             (r"\bstd\s*\.\s*(?:process|net|ChildProcess)\b", "process or network access"),
             (r"\bstd\s*\.\s*fs\s*\.\s*\w*(?:delete|create|write)", "filesystem writes"),
         ),
-        toolchains=(Toolchain(launchers=(("zig", "run"),), probe=("zig", "version"),
-                              run=("zig", "run", "{file}"), build_timeout_s=90.0,
-                              env=(("ZIG_GLOBAL_CACHE_DIR", "{toolcache}/zig"),)),),
+        toolchains=(
+            Toolchain(
+                launchers=(("zig", "run"),),
+                probe=("zig", "version"),
+                run=("zig", "run", "{file}"),
+                build_timeout_s=90.0,
+                env=(("ZIG_GLOBAL_CACHE_DIR", "{toolcache}/zig"),),
+            ),
+        ),
     ),
     Language(
-        name="bash", exts=(".sh", ".bash"), lexer="bash", scope_keywords=("function",),
+        name="bash",
+        exts=(".sh", ".bash"),
+        lexer="bash",
+        scope_keywords=("function",),
         # A shell script is nothing but process execution, so the universal gate
         # would refuse every one of them. It is skipped for bash (see
         # `_gate_patterns`) in favour of this explicit list of the commands a
         # teaching script has no business running.
         deny=(
-            (r"\b(?:rm|rmdir|mv|dd|mkfs|shred|chown|chmod|kill|pkill|shutdown|reboot)\b",
-             "a destructive command"),
+            (
+                r"\b(?:rm|rmdir|mv|dd|mkfs|shred|chown|chmod|kill|pkill|shutdown|reboot)\b",
+                "a destructive command",
+            ),
             (r"\b(?:curl|wget|nc|ncat|netcat|ssh|scp|ftp|telnet)\b", "network access"),
             (r"\b(?:sudo|su|doas)\b", "privilege escalation"),
             (r"(?:>|>>)\s*/", "writing outside the work directory"),
@@ -457,7 +677,8 @@ LANGUAGES: tuple[Language, ...] = (
         ),
         toolchains=(
             Toolchain(
-                launchers=(("bash",),), probe=("bash", "--version"),
+                launchers=(("bash",),),
+                probe=("bash", "--version"),
                 run=("bash", "--noprofile", "--norc", "{file}"),
                 # On Windows, PATH's `bash` is System32's WSL launcher, which
                 # runs in a different filesystem namespace and cannot see the
@@ -469,8 +690,12 @@ LANGUAGES: tuple[Language, ...] = (
                     "/bin/bash",
                 ),
             ),
-            Toolchain(launchers=(("sh",),), probe=("sh", "--version"), run=("sh", "{file}"),
-                      prefer=(r"C:\Program Files\Git\usr\bin\sh.exe", "/bin/sh")),
+            Toolchain(
+                launchers=(("sh",),),
+                probe=("sh", "--version"),
+                run=("sh", "{file}"),
+                prefer=(r"C:\Program Files\Git\usr\bin\sh.exe", "/bin/sh"),
+            ),
         ),
     ),
     # Highlight-only entries: no toolchain a single file can meaningfully run,
@@ -507,8 +732,10 @@ def _split_command(cmd: str) -> list[str]:
     on every platform."""
     if os.name != "nt":
         return shlex.split(cmd)
-    return [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "'\"" else p
-            for p in shlex.split(cmd, posix=False)]
+    return [
+        p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "'\"" else p
+        for p in shlex.split(cmd, posix=False)
+    ]
 
 
 def by_name(name: str) -> Language | None:
@@ -581,8 +808,8 @@ _ARTIFACT = re.compile(r"^(?:\./|\.\\)?([A-Za-z_][\w.-]*?)(?:\.exe)?$")
 #: When a stack installs that tool, the tool itself runs instead.
 _STACK_FIRST = frozenset({"uv"})
 
-PHASE_BOTH = "both"          # compile if needed, then run: `python x.py`, `go run x.go`
-PHASE_COMPILE = "compile"    # compiler only, show its diagnostics: `gcc x.c -o x`
+PHASE_BOTH = "both"  # compile if needed, then run: `python x.py`, `go run x.go`
+PHASE_COMPILE = "compile"  # compiler only, show its diagnostics: `gcc x.c -o x`
 PHASE_ARTIFACT = "artifact"  # run what a previous compile step produced: `./x`
 
 
@@ -654,8 +881,9 @@ def _artifact_name(target: str, flags) -> str:
     return os.path.splitext(os.path.basename(target))[0]
 
 
-def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset(),
-                    bins_language: str = "") -> tuple[CommandPlan | None, str]:
+def resolve_command(
+    cmd: str, files, *, extra_bins: frozenset[str] = frozenset(), bins_language: str = ""
+) -> tuple[CommandPlan | None, str]:
     """Turn `cmd` into a CommandPlan, or return (None, reason).
 
     `extra_bins` are executables a stack environment installed (`uvicorn`,
@@ -711,10 +939,7 @@ def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset()
         targets.append(token)
 
     if len(targets) != 1:
-        return None, (
-            f"command {cmd!r} must name exactly one source file "
-            f"(found {len(targets)})"
-        )
+        return None, (f"command {cmd!r} must name exactly one source file (found {len(targets)})")
     target = targets[0]
     if not _valid_target(target):
         return None, f"{target!r} is not a usable relative source path"
@@ -738,8 +963,9 @@ def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset()
 _ESCAPING = re.compile(r"(?:^|[\\/=])\.\.(?:[\\/]|$)|^[\\/]|^[A-Za-z]:|=[\\/]|=[A-Za-z]:")
 
 
-def _resolve_tool(lang: Language, tool: Toolchain, launcher: list[str], rest: list[str],
-                  files) -> tuple[CommandPlan | None, str]:
+def _resolve_tool(
+    lang: Language, tool: Toolchain, launcher: list[str], rest: list[str], files
+) -> tuple[CommandPlan | None, str]:
     """`pytest -q test_cart.py`, `python manage.py migrate`, `npm test`.
 
     The arguments are the tool's business — a pytest `-k` expression, a Django
@@ -760,8 +986,14 @@ def _resolve_tool(lang: Language, tool: Toolchain, launcher: list[str], rest: li
 def _stack_tool(name: str) -> Toolchain:
     """A passthrough tool for an executable found in a stack environment. No
     probe: the file being in the environment is the proof it is installed."""
-    return Toolchain(launchers=((name,),), probe=(), run=(name, "{args}"),
-                     env=(("NO_COLOR", "1"),), passthrough=True, build_timeout_s=120.0)
+    return Toolchain(
+        launchers=((name,),),
+        probe=(),
+        run=(name, "{args}"),
+        env=(("NO_COLOR", "1"),),
+        passthrough=True,
+        build_timeout_s=120.0,
+    )
 
 
 def is_tool_command(cmd: str) -> bool:
@@ -789,10 +1021,7 @@ def _resolve_artifact(parts: list[str], files) -> tuple[CommandPlan | None, str]
     stem = m.group(1)
 
     compiled = _compiled_sources(files)
-    candidates = [
-        name for name in compiled
-        if os.path.splitext(os.path.basename(name))[0] == stem
-    ]
+    candidates = [name for name in compiled if os.path.splitext(os.path.basename(name))[0] == stem]
     if not candidates:
         # `gcc main.c -o app` then `./app`: the artifact was renamed, so fall
         # back to the sole compilable source rather than guessing between many.
@@ -819,6 +1048,7 @@ def _resolve_artifact(parts: list[str], files) -> tuple[CommandPlan | None, str]
 # ---------------------------------------------------------------------------
 # Source gate
 # ---------------------------------------------------------------------------
+
 
 def _gate_patterns(lang: Language) -> tuple[tuple[str, str], ...]:
     if lang.name == "bash":

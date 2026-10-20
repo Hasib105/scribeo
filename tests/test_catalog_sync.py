@@ -125,7 +125,9 @@ def main() -> int:
             "that catalog.py replaces. Delete it (Phase 6)."
         )
 
-    skill_shapes_path = os.path.join(ROOT, ".claude", "skills", "tutorial-video", "references", "shapes.md")
+    skill_shapes_path = os.path.join(
+        ROOT, ".claude", "skills", "tutorial-video", "references", "shapes.md"
+    )
     if os.path.exists(skill_shapes_path):
         on_disk = open(skill_shapes_path, encoding="utf-8").read()
         generated = catalog.catalog_markdown()
@@ -142,8 +144,10 @@ def main() -> int:
             print(" -", f)
         return 1
 
-    print(f"OK: catalog.py matches the renderer ({len(cataloged)} names, "
-          f"{len(implemented)} implemented literals, {len(catalog.DEAD_SHAPES)} dead).")
+    print(
+        f"OK: catalog.py matches the renderer ({len(cataloged)} names, "
+        f"{len(implemented)} implemented literals, {len(catalog.DEAD_SHAPES)} dead)."
+    )
     return 0
 
 

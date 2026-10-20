@@ -40,14 +40,31 @@ import validate_script as vs
 #: for them. Built from the registry so a new `Language(...)` entry makes
 #: "write me a zig tutorial" read as a code topic without editing this file.
 _LANG_NAMES = re.compile(
-    r"\b(" + "|".join(
+    r"\b("
+    + "|".join(
         sorted(
             set(languages.executable_names())
-            | {"c\\+\\+", "cpp", "golang", "js", "ts", "node", "c#", "csharp",
-               "kotlin", "scala", "dart", "sql", "shell", "bash"},
-            key=len, reverse=True,
+            | {
+                "c\\+\\+",
+                "cpp",
+                "golang",
+                "js",
+                "ts",
+                "node",
+                "c#",
+                "csharp",
+                "kotlin",
+                "scala",
+                "dart",
+                "sql",
+                "shell",
+                "bash",
+            },
+            key=len,
+            reverse=True,
         )
-    ) + r")\b",
+    )
+    + r")\b",
     re.I,
 )
 
@@ -115,40 +132,67 @@ def detect_domain(topic: str) -> str:
     hint that the `icon:`/`plot` escape hatches existed at all.
     """
     t = topic.lower()
-    if re.search(r"system\s*design|microservice|load\s*balanc|cdn|kafka|redis|postgres|"
-                 r"architecture|distributed|rate\s*limit|message\s*queue|api\s*gateway", t):
+    if re.search(
+        r"system\s*design|microservice|load\s*balanc|cdn|kafka|redis|postgres|"
+        r"architecture|distributed|rate\s*limit|message\s*queue|api\s*gateway",
+        t,
+    ):
         return "system_design"
     # Trailing `\w*`, not a closing `\b`: a subject is named in the plural at
     # least as often as the singular, and `\b(resistor)\b` misses "resistors"
     # while `\b(molecul)\b` misses both "molecules" and "molecular".
-    if re.search(r"\b(chemistry|chemical\w*|molecul\w*|reaction\w*|acid\w*|"
-                 r"titration\w*|periodic\s*table|stoichiometry|catalyst\w*|"
-                 r"solvent\w*|isotope\w*|covalent|ionic\s*bond)\b", t):
+    if re.search(
+        r"\b(chemistry|chemical\w*|molecul\w*|reaction\w*|acid\w*|"
+        r"titration\w*|periodic\s*table|stoichiometry|catalyst\w*|"
+        r"solvent\w*|isotope\w*|covalent|ionic\s*bond)\b",
+        t,
+    ):
         return "chemistry"
-    if re.search(r"\b(biolog\w*|cell\w*|dna|rna|gene\w*|protein\w*|enzyme\w*|"
-                 r"neuron\w*|mitochondri\w*|photosynthesis|evolution|virus\w*|"
-                 r"bacteri\w*|immun\w*|metabolis\w*|organism\w*|replicat\w*)\b", t):
+    if re.search(
+        r"\b(biolog\w*|cell\w*|dna|rna|gene\w*|protein\w*|enzyme\w*|"
+        r"neuron\w*|mitochondri\w*|photosynthesis|evolution|virus\w*|"
+        r"bacteri\w*|immun\w*|metabolis\w*|organism\w*|replicat\w*)\b",
+        t,
+    ):
         return "biology"
-    if re.search(r"\b(circuit\w*|resistor\w*|capacitor\w*|inductor\w*|"
-                 r"transistor\w*|diode\w*|ohm\w*|voltage\w*|kirchhoff|"
-                 r"breadboard\w*|electronic\w*)\b", t):
+    if re.search(
+        r"\b(circuit\w*|resistor\w*|capacitor\w*|inductor\w*|"
+        r"transistor\w*|diode\w*|ohm\w*|voltage\w*|kirchhoff|"
+        r"breadboard\w*|electronic\w*)\b",
+        t,
+    ):
         return "electronics"
-    if re.search(r"\b(astronom\w*|astrophysic\w*|planet\w*|orbit\w*|galax\w*|"
-                 r"stellar|star\w*|telescope\w*|cosmolog\w*|black\s*hole\w*|"
-                 r"solar\s*system|nebula\w*)\b", t):
+    if re.search(
+        r"\b(astronom\w*|astrophysic\w*|planet\w*|orbit\w*|galax\w*|"
+        r"stellar|star\w*|telescope\w*|cosmolog\w*|black\s*hole\w*|"
+        r"solar\s*system|nebula\w*)\b",
+        t,
+    ):
         return "astronomy"
-    if re.search(r"\bphysics|newton|force|velocity|acceleration|momentum?|energy|"
-                 r"wave|optics|thermodynamics|relativity|quantum\b", t):
+    if re.search(
+        r"\bphysics|newton|force|velocity|acceleration|momentum?|energy|"
+        r"wave|optics|thermodynamics|relativity|quantum\b",
+        t,
+    ):
         return "physics"
-    if re.search(r"\b(data\s*structure|algorithm|binary\s*tree|linked\s*list|hash\s*table|"
-                 r"graph|automat|grammar|complexity|big\s*o|recursion|sort|search)\b", t):
+    if re.search(
+        r"\b(data\s*structure|algorithm|binary\s*tree|linked\s*list|hash\s*table|"
+        r"graph|automat|grammar|complexity|big\s*o|recursion|sort|search)\b",
+        t,
+    ):
         return "cs_theory"
-    if re.search(r"\bmath|calculus|algebra|derivative|integral|matrix|vector|"
-                 r"probability|statistic|distribution|variance|geometry|"
-                 r"trigonometry|linear\s*algebra\b", t):
+    if re.search(
+        r"\bmath|calculus|algebra|derivative|integral|matrix|vector|"
+        r"probability|statistic|distribution|variance|geometry|"
+        r"trigonometry|linear\s*algebra\b",
+        t,
+    ):
         return "math"
-    if re.search(r"\b(neural|gradient|backprop|regression|ml|machine\s*learning|"
-                 r"deep\s*learning|perceptron|transformer)\b", t):
+    if re.search(
+        r"\b(neural|gradient|backprop|regression|ml|machine\s*learning|"
+        r"deep\s*learning|perceptron|transformer)\b",
+        t,
+    ):
         return "ml"
     if re.search(r"\b(code|program|function|class|api)\b", t) or _LANG_NAMES.search(t):
         return "programming"
@@ -279,18 +323,24 @@ def stack_prompt_block(stack: stacks.Stack | None) -> str:
     ]
     if stack.ready:
         lines += [
-            "- Web lessons may use a dev server: {\"action\": \"serve\", \"cmd\": \"...\"}, then",
-            "  {\"action\": \"request\", \"method\": \"GET\", \"url\": \"/path\", \"body\": {...}}",
+            '- Web lessons may use a dev server: {"action": "serve", "cmd": "..."}, then',
+            '  {"action": "request", "method": "GET", "url": "/path", "body": {...}}',
             "  steps (shown as curl, output filled from the real response), then",
-            "  {\"action\": \"stop\"}. Editing code between requests restarts the server.",
+            '  {"action": "stop"}. Editing code between requests restarts the server.',
         ]
     if stack.notes:
         lines.append("- " + " ".join(stack.notes.split()))
     return "\n".join(lines)
 
 
-def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False,
-                 stack: stacks.Stack | None = None) -> str:
+def build_prompt(
+    topic: str,
+    intent: str,
+    domain: str,
+    *,
+    explain: bool = False,
+    stack: stacks.Stack | None = None,
+) -> str:
     views = allows_views(intent, explain=explain)
     domain_guide = DOMAIN_GUIDES.get(domain, DOMAIN_GUIDES["general"])
     # The shape catalog, layout table and provider guide only describe how to
@@ -304,7 +354,7 @@ def build_prompt(topic: str, intent: str, domain: str, *, explain: bool = False,
         provider_reference = catalog.provider_prompt_block()
         view_action_rules = VIEW_ACTION_RULES
     else:
-        domain_guide = f"""DOMAIN = {domain.upper().replace('_', ' ')}, taught IDE-only:
+        domain_guide = f"""DOMAIN = {domain.upper().replace("_", " ")}, taught IDE-only:
 - create/type/run are the only actions. Real code, real output.
 - Narration carries the explanation; there is no slide to lean on."""
         shape_reference = layout_reference = provider_reference = ""
@@ -481,8 +531,10 @@ _MODEL = "llama-3.3-70b-versatile"
 def _complete(client, messages: list[dict], usage: dict) -> dict:
     """One chat completion as JSON, adding its token counts to `usage`."""
     resp = client.chat.completions.create(
-        model=_MODEL, temperature=0.35,
-        response_format={"type": "json_object"}, messages=messages,
+        model=_MODEL,
+        temperature=0.35,
+        response_format={"type": "json_object"},
+        messages=messages,
     )
     u = getattr(resp, "usage", None)
     if u is not None:
@@ -513,8 +565,9 @@ def call_groq_patch(client, data: dict, report: vs.Report, usage: dict) -> dict[
         'Return ONLY {"steps": {"<index>": <corrected step>, ...}} with one corrected step '
         'for every failing index. Same step schema. Keep "output" as "".'
     )
-    raw = _complete(client, [{"role": "system", "content": _SYSTEM},
-                             {"role": "user", "content": prompt}], usage)
+    raw = _complete(
+        client, [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": prompt}], usage
+    )
     out = {}
     for key, step in (raw.get("steps") or {}).items():
         try:
@@ -526,20 +579,23 @@ def call_groq_patch(client, data: dict, report: vs.Report, usage: dict) -> dict[
     return out
 
 
-def call_groq(client, prompt: str, *, repair_context: str | None = None,
-              usage: dict | None = None) -> dict:
+def call_groq(
+    client, prompt: str, *, repair_context: str | None = None, usage: dict | None = None
+) -> dict:
     system = _SYSTEM
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     if repair_context:
-        messages.append({
-            "role": "user",
-            "content": (
-                "Your previous JSON failed validation with these errors:\n\n"
-                f"{repair_context}\n\n"
-                "Return a corrected JSON object fixing every error above. "
-                "Same format as before, ONLY the JSON object."
-            ),
-        })
+        messages.append(
+            {
+                "role": "user",
+                "content": (
+                    "Your previous JSON failed validation with these errors:\n\n"
+                    f"{repair_context}\n\n"
+                    "Return a corrected JSON object fixing every error above. "
+                    "Same format as before, ONLY the JSON object."
+                ),
+            }
+        )
     return _complete(client, messages, usage if usage is not None else {})
 
 
@@ -558,12 +614,16 @@ def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
         if kept:
             if len(kept) < len(steps):
                 dropped = [s.get("action") for s in steps if s.get("action") in VIEW_ACTIONS]
-                print(f"[gen] dropped {len(dropped)} view step(s) {dropped} — "
-                      "views are opt-in; pass --explain to keep them.")
+                print(
+                    f"[gen] dropped {len(dropped)} view step(s) {dropped} — "
+                    "views are opt-in; pass --explain to keep them."
+                )
             data["steps"] = kept
         elif steps:
-            print("[gen] every step was a view step and none were asked for; "
-                  "leaving them for validation to reject.")
+            print(
+                "[gen] every step was a view step and none were asked for; "
+                "leaving them for validation to reject."
+            )
 
     if "files" not in data or data["files"] is None:
         data["files"] = {}
@@ -596,7 +656,9 @@ def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
             s["output"] = ""
 
         add = s.get("add") or ""
-        if s["action"] in ("type", "create") and re.search(r"\\[a-zA-Z]+|\\frac|\\sum|\\sigma", add):
+        if s["action"] in ("type", "create") and re.search(
+            r"\\[a-zA-Z]+|\\frac|\\sum|\\sigma", add
+        ):
             s["action"] = "math"
             s["math"] = {"formula": add.strip().strip("`").strip("$"), "parts": [], "caption": ""}
             s["add"] = ""
@@ -629,8 +691,14 @@ def _fill(data: dict) -> None:
     print(f"[gen] filled {filled} run output(s) from real execution")
 
 
-def generate(topic: str, *, voice: str = "kokoro:am_puck", explain: bool = False,
-             stack_name: str = "", usage: dict | None = None) -> tuple[dict, vs.Report]:
+def generate(
+    topic: str,
+    *,
+    voice: str = "kokoro:am_puck",
+    explain: bool = False,
+    stack_name: str = "",
+    usage: dict | None = None,
+) -> tuple[dict, vs.Report]:
     """Generate, fill outputs by running the code, validate, repair once.
 
     Token budget, in order of what it saves: outputs are never written by the
@@ -655,7 +723,9 @@ def generate(topic: str, *, voice: str = "kokoro:am_puck", explain: bool = False
         return data, report
 
     if all(e.step is not None for e in report.errors):
-        print(f"[gen] {len(report.errors)} error(s) in specific steps; asking for just those steps...")
+        print(
+            f"[gen] {len(report.errors)} error(s) in specific steps; asking for just those steps..."
+        )
         patched = copy.deepcopy(data)
         for i, step in call_groq_patch(client, data, report, usage).items():
             patched["steps"][i] = step
@@ -676,9 +746,11 @@ def log_usage(usage: dict, topic: str, log_path: Path) -> None:
     """Print the run's token use and append it to the project's tokens.log."""
     if not usage:
         return
-    line = (f"calls={usage.get('calls', 0)} prompt={usage.get('prompt', 0)} "
-            f"completion={usage.get('completion', 0)} "
-            f"total={usage.get('prompt', 0) + usage.get('completion', 0)}")
+    line = (
+        f"calls={usage.get('calls', 0)} prompt={usage.get('prompt', 0)} "
+        f"completion={usage.get('completion', 0)} "
+        f"total={usage.get('prompt', 0) + usage.get('completion', 0)}"
+    )
     print(f"[gen] tokens: {line}")
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "a", encoding="utf-8") as f:
@@ -687,22 +759,35 @@ def log_usage(usage: dict, topic: str, log_path: Path) -> None:
 
 def main(argv=None) -> int:
     from dotenv import load_dotenv
+
     load_dotenv()
 
     parser = argparse.ArgumentParser(description="Generate a tutorial script from a topic.")
     parser.add_argument("topic", nargs="*", help="Tutorial topic, e.g. 'python lambda functions'")
-    parser.add_argument("--project", "-p", default=paths.DEFAULT_PROJECT,
-                        help="project slug to write into (default: %(default)s)")
-    parser.add_argument("--out", default=None,
-                        help="explicit output path; normally omit and let --project decide")
-    parser.add_argument("--force", action="store_true", help="write even if validation still has errors")
-    parser.add_argument("--stack", default="",
-                        help=f"framework/language stack for a shared workspace "
-                             f"({', '.join(stacks.available())})")
-    parser.add_argument("--explain", action="store_true",
-                        help="allow Manim views (slide/diagram/whiteboard/math/listing). "
-                             "Off by default: a video is IDE-only unless the topic asks to "
-                             "explain the subject, or this flag does.")
+    parser.add_argument(
+        "--project",
+        "-p",
+        default=paths.DEFAULT_PROJECT,
+        help="project slug to write into (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--out", default=None, help="explicit output path; normally omit and let --project decide"
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="write even if validation still has errors"
+    )
+    parser.add_argument(
+        "--stack",
+        default="",
+        help=f"framework/language stack for a shared workspace ({', '.join(stacks.available())})",
+    )
+    parser.add_argument(
+        "--explain",
+        action="store_true",
+        help="allow Manim views (slide/diagram/whiteboard/math/listing). "
+        "Off by default: a video is IDE-only unless the topic asks to "
+        "explain the subject, or this flag does.",
+    )
     args = parser.parse_args(argv)
 
     topic = " ".join(args.topic) or "URL shortener system design: architecture and request flow"

@@ -44,9 +44,16 @@ class Server:
         self._ready.clear()
         self.base_url = ""
         self.proc = subprocess.Popen(
-            self.argv, cwd=self.cwd, env=self.env, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, encoding="utf-8", errors="replace", bufsize=1,
+            self.argv,
+            cwd=self.cwd,
+            env=self.env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             start_new_session=os.name != "nt",
         )
@@ -99,7 +106,7 @@ class Server:
             last = n
             time.sleep(settle)
         with self._lock:
-            out = self._lines[self._taken:]
+            out = self._lines[self._taken :]
             self._taken = len(self._lines)
         return "\n".join(out) + ("\n" if out else "")
 
@@ -135,8 +142,9 @@ def _kill_quietly(proc: subprocess.Popen) -> None:
 def _kill(proc: subprocess.Popen) -> None:
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                           capture_output=True, check=False)
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+            )
         else:
             os.killpg(proc.pid, 9)
     except (OSError, ProcessLookupError):

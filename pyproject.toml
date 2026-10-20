@@ -88,6 +88,11 @@ extend-exclude = ["projects", ".cache", ".venv"]
 # The engine is written at ~100 columns, not 88.
 line-length = 100
 
+[tool.ruff.format]
+# Python only. The skills' Markdown embeds tutorial code whose blank lines and
+# spacing are what the narration is paced against, so it is not ours to reflow.
+exclude = ["*.md"]
+
 [tool.ruff.lint]
 # A bug-finding gate, not a style gate. Anything here should mean "this is
 # probably wrong", so that a red CI is always worth reading. Refactoring

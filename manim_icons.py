@@ -22,10 +22,17 @@ def _default_font() -> str | None:
     return mono_font_family()
 
 
-def sketch_text(content: str, font_size: int = 28, color: str = TEAL, weight: str = "NORMAL",
-                 font: str | None = None, **kwargs):
+def sketch_text(
+    content: str,
+    font_size: int = 28,
+    color: str = TEAL,
+    weight: str = "NORMAL",
+    font: str | None = None,
+    **kwargs,
+):
     """Render text in the IDE mono font by default (Consolas when available)."""
     from manim import Text
+
     content = (content or "").replace("\\n", "\n")
     chosen_font = font if font is not None else _default_font()
     kw = {"font_size": font_size, "color": color, "weight": weight, **kwargs}
@@ -46,12 +53,20 @@ def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
 
     w = height * 0.52
     body = RoundedRectangle(
-        width=w, height=height, corner_radius=0.12,
-        stroke_color=color, stroke_width=5, fill_opacity=0,
+        width=w,
+        height=height,
+        corner_radius=0.12,
+        stroke_color=color,
+        stroke_width=5,
+        fill_opacity=0,
     )
     # notch / speaker
-    notch = Line([-w * 0.12, height * 0.42, 0], [w * 0.12, height * 0.42, 0],
-                 stroke_color=color, stroke_width=3)
+    notch = Line(
+        [-w * 0.12, height * 0.42, 0],
+        [w * 0.12, height * 0.42, 0],
+        stroke_color=color,
+        stroke_width=3,
+    )
     group = VGroup(body, notch)
 
     if with_feed:
@@ -63,8 +78,12 @@ def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
             card_w = w * 0.72
             # landscape rectangle
             img = RoundedRectangle(
-                width=card_w, height=card_h * 0.55, corner_radius=0.04,
-                stroke_color=mcol, stroke_width=2, fill_opacity=0,
+                width=card_w,
+                height=card_h * 0.55,
+                corner_radius=0.04,
+                stroke_color=mcol,
+                stroke_width=2,
+                fill_opacity=0,
             )
             # tiny mountain + sun
             mountains = Polygon(
@@ -73,7 +92,9 @@ def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
                 [card_w * 0.05, -card_h * 0.05, 0],
                 [card_w * 0.25, card_h * 0.08, 0],
                 [card_w * 0.4, -card_h * 0.05, 0],
-                stroke_color=mcol, stroke_width=1.5, fill_opacity=0,
+                stroke_color=mcol,
+                stroke_width=1.5,
+                fill_opacity=0,
             )
             sun = Circle(radius=0.06, stroke_color=ORANGE, stroke_width=2, fill_opacity=0)
             sun.shift([card_w * 0.22, card_h * 0.12, 0])
@@ -88,7 +109,9 @@ def icon_phone(color: str = PINK, height: float = 2.4, with_feed: bool = True):
             name.next_to(img_group, direction=np.array([0, 1, 0]), buff=0.04)
             # heart + comment dots
             heart = Text("♡", font_size=12, color=color)
-            heart.next_to(img_group, direction=np.array([0, -1, 0]), buff=0.03).shift([-card_w * 0.25, 0, 0])
+            heart.next_to(img_group, direction=np.array([0, -1, 0]), buff=0.03).shift(
+                [-card_w * 0.25, 0, 0]
+            )
             group.add(name, img_group, heart)
 
     return group
@@ -99,8 +122,13 @@ def icon_load_balancer(color: str = TEAL, scale: float = 1.0):
     from manim import Line, Polygon, Square, VGroup
 
     diamond = Polygon(
-        [-0.55, 0, 0], [0, 0.45, 0], [0.35, 0, 0], [0, -0.45, 0],
-        stroke_color=color, stroke_width=5, fill_opacity=0,
+        [-0.55, 0, 0],
+        [0, 0.45, 0],
+        [0.35, 0, 0],
+        [0, -0.45, 0],
+        stroke_color=color,
+        stroke_width=5,
+        fill_opacity=0,
     )
     # trunk from diamond to branches
     trunk = Line([0.35, 0, 0], [0.7, 0, 0], stroke_color=color, stroke_width=4)
@@ -129,12 +157,20 @@ def icon_server(color: str = TEAL, scale: float = 1.0, units: int = 2):
     for i in range(units):
         y = y0 - i * (h + gap)
         rack = RoundedRectangle(
-            width=1.35, height=h, corner_radius=0.06,
-            stroke_color=color, stroke_width=4, fill_opacity=0,
+            width=1.35,
+            height=h,
+            corner_radius=0.06,
+            stroke_color=color,
+            stroke_width=4,
+            fill_opacity=0,
         )
         rack.move_to([0, y, 0])
-        led1 = Circle(radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8)
-        led2 = Circle(radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8)
+        led1 = Circle(
+            radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8
+        )
+        led2 = Circle(
+            radius=0.05, stroke_color=color, stroke_width=2, fill_color=color, fill_opacity=0.8
+        )
         led1.move_to([-0.45, y, 0])
         led2.move_to([-0.28, y, 0])
         slot1 = Line([0.0, y + 0.08, 0], [0.5, y + 0.08, 0], stroke_color=color, stroke_width=2)
@@ -147,6 +183,7 @@ def icon_server(color: str = TEAL, scale: float = 1.0, units: int = 2):
 def icon_server_farm(color: str = TEAL, scale: float = 1.0, count: int = 2):
     """Two server stacks side by side."""
     from manim import VGroup
+
     g = VGroup()
     for i in range(count):
         s = icon_server(color=color, scale=scale * 0.85, units=2)
@@ -181,23 +218,48 @@ def icon_redis(color: str = RED, scale: float = 1.0):
 
     # front face
     front = Polygon(
-        [-0.7, -0.5, 0], [0.5, -0.5, 0], [0.5, 0.5, 0], [-0.7, 0.5, 0],
-        stroke_color=color, stroke_width=5, fill_opacity=0,
+        [-0.7, -0.5, 0],
+        [0.5, -0.5, 0],
+        [0.5, 0.5, 0],
+        [-0.7, 0.5, 0],
+        stroke_color=color,
+        stroke_width=5,
+        fill_opacity=0,
     )
     # top face
     top = Polygon(
-        [-0.7, 0.5, 0], [-0.35, 0.85, 0], [0.85, 0.85, 0], [0.5, 0.5, 0],
-        stroke_color=color, stroke_width=5, fill_opacity=0,
+        [-0.7, 0.5, 0],
+        [-0.35, 0.85, 0],
+        [0.85, 0.85, 0],
+        [0.5, 0.5, 0],
+        stroke_color=color,
+        stroke_width=5,
+        fill_opacity=0,
     )
     # side face
     side = Polygon(
-        [0.5, -0.5, 0], [0.85, -0.15, 0], [0.85, 0.85, 0], [0.5, 0.5, 0],
-        stroke_color=color, stroke_width=5, fill_opacity=0,
+        [0.5, -0.5, 0],
+        [0.85, -0.15, 0],
+        [0.85, 0.85, 0],
+        [0.5, 0.5, 0],
+        stroke_color=color,
+        stroke_width=5,
+        fill_opacity=0,
     )
     # shapes on top
-    circ = Circle(radius=0.1, stroke_color=WHITE, stroke_width=2, fill_opacity=0).move_to([-0.2, 0.7, 0])
-    tri = Triangle(stroke_color=WHITE, stroke_width=2, fill_opacity=0).scale(0.12).move_to([0.15, 0.7, 0])
-    star = RegularPolygon(5, stroke_color=WHITE, stroke_width=2, fill_opacity=0).scale(0.1).move_to([0.45, 0.72, 0])
+    circ = Circle(radius=0.1, stroke_color=WHITE, stroke_width=2, fill_opacity=0).move_to(
+        [-0.2, 0.7, 0]
+    )
+    tri = (
+        Triangle(stroke_color=WHITE, stroke_width=2, fill_opacity=0)
+        .scale(0.12)
+        .move_to([0.15, 0.7, 0])
+    )
+    star = (
+        RegularPolygon(5, stroke_color=WHITE, stroke_width=2, fill_opacity=0)
+        .scale(0.1)
+        .move_to([0.45, 0.72, 0])
+    )
     g = VGroup(front, top, side, circ, tri, star)
     g.scale(scale)
     return g
@@ -208,12 +270,22 @@ def icon_dns(color: str = ORANGE, scale: float = 1.0):
     from manim import Line, Polygon, VGroup
 
     left = Polygon(
-        [0, 0.5, 0], [-0.7, 0.35, 0], [-0.7, -0.45, 0], [0, -0.3, 0],
-        stroke_color=color, stroke_width=4, fill_opacity=0,
+        [0, 0.5, 0],
+        [-0.7, 0.35, 0],
+        [-0.7, -0.45, 0],
+        [0, -0.3, 0],
+        stroke_color=color,
+        stroke_width=4,
+        fill_opacity=0,
     )
     right = Polygon(
-        [0, 0.5, 0], [0.7, 0.35, 0], [0.7, -0.45, 0], [0, -0.3, 0],
-        stroke_color=color, stroke_width=4, fill_opacity=0,
+        [0, 0.5, 0],
+        [0.7, 0.35, 0],
+        [0.7, -0.45, 0],
+        [0, -0.3, 0],
+        stroke_color=color,
+        stroke_width=4,
+        fill_opacity=0,
     )
     spine = Line([0, 0.5, 0], [0, -0.3, 0], stroke_color=color, stroke_width=3)
     # page lines
@@ -254,13 +326,18 @@ def icon_table_card(
         width = max(width, min(3.6, 1.4 + longest * 0.11))
 
     box = RoundedRectangle(
-        width=width, height=h, corner_radius=0.1,
-        stroke_color=color, stroke_width=4, fill_opacity=0,
+        width=width,
+        height=h,
+        corner_radius=0.1,
+        stroke_color=color,
+        stroke_width=4,
+        fill_opacity=0,
     )
     divider = Line(
         [-width / 2 + 0.1, h / 2 - header_h, 0],
         [width / 2 - 0.1, h / 2 - header_h, 0],
-        stroke_color=color, stroke_width=3,
+        stroke_color=color,
+        stroke_width=3,
     )
     header = (title or "TABLE").strip() or "TABLE"
     title_m = sketch_text(header.upper()[:28], font_size=20, color=color)
@@ -301,7 +378,9 @@ def build_icon(shape: str, color: str | None = None, scale: float = 1.0, **kwarg
     """Dispatch by shape name used in diagram JSON."""
     shape = (shape or "box").lower().replace("-", "_")
     if shape in ("phone", "mobile", "client_phone"):
-        return icon_phone(color=color or PINK, height=2.2 * scale, with_feed=kwargs.get("with_feed", True))
+        return icon_phone(
+            color=color or PINK, height=2.2 * scale, with_feed=kwargs.get("with_feed", True)
+        )
     if shape in ("load_balancer", "lb", "balancer"):
         return icon_load_balancer(color=color or TEAL, scale=scale)
     if shape in ("server", "app", "app_server"):

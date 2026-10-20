@@ -34,7 +34,7 @@ def test_only_the_active_files_folders_are_open():
         (0, "dir", "docs", False),
         (0, "dir", "src", True),
         (1, "dir", "app", True),
-        (2, "dir", "data", False),   # a sibling folder of the file: closed
+        (2, "dir", "data", False),  # a sibling folder of the file: closed
         (2, "file", "core.py", False),
         (2, "file", "util.py", False),
         (0, "dir", "tests", False),
@@ -45,7 +45,10 @@ def test_only_the_active_files_folders_are_open():
 def test_a_root_file_leaves_every_folder_closed():
     rows = _shape(s._build_file_tree(FILES, "main.py"))
     assert [(label, exp) for _, kind, label, exp in rows if kind == "dir"] == [
-        ("docs", False), ("src", False), ("tests", False)]
+        ("docs", False),
+        ("src", False),
+        ("tests", False),
+    ]
     assert len(rows) == 4  # three folder rows and main.py, nothing inside them
 
 
@@ -55,8 +58,9 @@ def test_no_active_file_collapses_everything():
 
 
 def test_git_never_appears():
-    files = dict(FILES, **{".git/config": "x", ".git/hooks/pre-commit.sample": "x",
-                           "src/.git/HEAD": "x"})
+    files = dict(
+        FILES, **{".git/config": "x", ".git/hooks/pre-commit.sample": "x", "src/.git/HEAD": "x"}
+    )
     paths = [row[3] for row in s._build_file_tree(files, "src/app/core.py")]
     assert not any(".git" in p.split("/") for p in paths)
     assert ".git" not in [label for _, _, label, *_ in s._build_file_tree(files, "main.py")]
@@ -98,8 +102,12 @@ def test_a_venvs_config_file_never_gets_a_tab():
 
 
 def test_explorer_renders_with_closed_folders():
-    img = s.render_ide_image_vscode("proj", dict(FILES, **{"src/app/core.py": "x = 1\n"}),
-                                    "src/app/core.py", show_terminal=False)
+    img = s.render_ide_image_vscode(
+        "proj",
+        dict(FILES, **{"src/app/core.py": "x = 1\n"}),
+        "src/app/core.py",
+        show_terminal=False,
+    )
     assert img.size == (s.WIDTH, s.HEIGHT)
 
 

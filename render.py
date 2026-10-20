@@ -66,15 +66,18 @@ def render_one(script_path: Path) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("target", nargs="?",
-                    help="<slug> for the whole project, or <slug>/<stem> for one script")
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "target", nargs="?", help="<slug> for the whole project, or <slug>/<stem> for one script"
+    )
     ap.add_argument("--list", "-l", action="store_true", help="list projects and scripts")
     ap.add_argument("--new", metavar="SLUG", help="scaffold a new project")
     ap.add_argument("--only", help="within a project, render stems containing this")
-    ap.add_argument("--skip-rendered", action="store_true",
-                    help="skip scripts whose video already exists")
+    ap.add_argument(
+        "--skip-rendered", action="store_true", help="skip scripts whose video already exists"
+    )
     args = ap.parse_args()
 
     if args.new:
@@ -94,8 +97,10 @@ def main() -> int:
         script_path, _, _ = paths.resolve(args.target)
         if not script_path.exists():
             print(f"Not found: {script_path}", file=sys.stderr)
-            print(f"Projects: {', '.join(p.slug for p in paths.list_projects()) or '(none)'}",
-                  file=sys.stderr)
+            print(
+                f"Projects: {', '.join(p.slug for p in paths.list_projects()) or '(none)'}",
+                file=sys.stderr,
+            )
             return 1
         scripts = [script_path]
 

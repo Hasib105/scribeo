@@ -53,9 +53,9 @@ def test_path_is_stable_for_a_planned_voice(voice, language):
 def test_purge_removes_only_clips_this_render_did_not_write(tmp_path):
     keep = [str(tmp_path / "step_000.wav"), str(tmp_path / "step_001.wav")]
     stale = [
-        tmp_path / "step_000.mp3",   # same step, previous provider
+        tmp_path / "step_000.mp3",  # same step, previous provider
         tmp_path / "step_001.mp3",
-        tmp_path / "step_002.wav",   # a longer previous script
+        tmp_path / "step_002.wav",  # a longer previous script
     ]
     for p in [*(tmp_path / os.path.basename(k) for k in keep), *stale]:
         p.write_bytes(b"x")

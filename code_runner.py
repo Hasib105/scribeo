@@ -62,13 +62,30 @@ RUNNER_VERSION = 4
 CACHE_DIR = str(RUNS_CACHE_DIR)
 
 _DENIED_IMPORTS = {
-    "subprocess", "socket", "ctypes", "shutil", "multiprocessing", "urllib",
-    "http", "requests", "webbrowser", "importlib", "winreg", "pty", "signal",
+    "subprocess",
+    "socket",
+    "ctypes",
+    "shutil",
+    "multiprocessing",
+    "urllib",
+    "http",
+    "requests",
+    "webbrowser",
+    "importlib",
+    "winreg",
+    "pty",
+    "signal",
     "pickle",
 }
 _DENIED_CALLS = {
-    ("os", "system"), ("os", "popen"), ("os", "remove"), ("os", "unlink"),
-    ("os", "rmdir"), ("os", "kill"), ("os", "execv"), ("os", "execve"),
+    ("os", "system"),
+    ("os", "popen"),
+    ("os", "remove"),
+    ("os", "unlink"),
+    ("os", "rmdir"),
+    ("os", "kill"),
+    ("os", "execv"),
+    ("os", "execve"),
 }
 _DENIED_BARE_CALLS = {"eval", "exec", "compile", "__import__", "input"}
 
@@ -114,8 +131,10 @@ DEFAULT_CONFIG = RunnerConfig()
 # replaying output the new toolchain might not produce.
 # ---------------------------------------------------------------------------
 
-def _resolve_program(toolchain: languages.Toolchain, python: str | None = None,
-                     path: str | None = None) -> str | None:
+
+def _resolve_program(
+    toolchain: languages.Toolchain, python: str | None = None, path: str | None = None
+) -> str | None:
     """Absolute path to the program this toolchain launches, or None if it isn't
     installed. `prefer` wins over PATH — see `Toolchain.prefer` for why PATH is
     sometimes the wrong answer. `python` and `path` come from a stack's
@@ -129,8 +148,9 @@ def _resolve_program(toolchain: languages.Toolchain, python: str | None = None,
 
 
 @lru_cache(maxsize=128)
-def _probe(toolchain: languages.Toolchain, python: str | None = None,
-           path: str | None = None) -> tuple[bool, str]:
+def _probe(
+    toolchain: languages.Toolchain, python: str | None = None, path: str | None = None
+) -> tuple[bool, str]:
     """(available, version_string). An installed toolchain that refuses to
     report a version is still considered available — its identity just falls
     back to the resolved path."""
@@ -142,8 +162,13 @@ def _probe(toolchain: languages.Toolchain, python: str | None = None,
     argv = [resolved if a in ("{python}", toolchain.program) else a for a in toolchain.probe]
     try:
         proc = subprocess.run(
-            argv, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=20, stdin=subprocess.DEVNULL,
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=20,
+            stdin=subprocess.DEVNULL,
         )
         # `java -version` and friends report on stderr.
         version = (proc.stdout or "") + (proc.stderr or "")
@@ -155,8 +180,9 @@ def _probe(toolchain: languages.Toolchain, python: str | None = None,
     return True, " ".join(version.split())[:200] or resolved
 
 
-def toolchain_for(plan: languages.CommandPlan, python: str | None = None,
-                  path: str | None = None) -> tuple[languages.Toolchain | None, str]:
+def toolchain_for(
+    plan: languages.CommandPlan, python: str | None = None, path: str | None = None
+) -> tuple[languages.Toolchain | None, str]:
     """The first toolchain of `plan`'s language that is actually installed.
 
     A plan names the toolchain its authored command implies (`tsx a.ts` means
@@ -181,6 +207,7 @@ def toolchain_for(plan: languages.CommandPlan, python: str | None = None,
 # ---------------------------------------------------------------------------
 # Gates
 # ---------------------------------------------------------------------------
+
 
 def plan_for(cmd: str, files) -> tuple[languages.CommandPlan | None, str]:
     """Public wrapper over `languages.resolve_command`, so callers that only
@@ -217,24 +244,40 @@ def _check_python_source(source: str, allow: frozenset[str] = frozenset()) -> st
                 return f"import of {top!r} is not allowed in executed code"
         elif isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Name) and func.id in _DENIED_BARE_CALLS and func.id not in allow:
+            if (
+                isinstance(func, ast.Name)
+                and func.id in _DENIED_BARE_CALLS
+                and func.id not in allow
+            ):
                 return f"call to {func.id}() is not allowed in executed code"
             if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-                if (func.value.id, func.attr) in _DENIED_CALLS and f"{func.value.id}.{func.attr}" not in allow:
+                if (
+                    func.value.id,
+                    func.attr,
+                ) in _DENIED_CALLS and f"{func.value.id}.{func.attr}" not in allow:
                     return f"call to {func.value.id}.{func.attr}() is not allowed in executed code"
             if isinstance(func, ast.Name) and func.id == "open":
                 for kw in node.keywords:
-                    if kw.arg == "mode" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                    if (
+                        kw.arg == "mode"
+                        and isinstance(kw.value, ast.Constant)
+                        and isinstance(kw.value.value, str)
+                    ):
                         if any(c in kw.value.value for c in "wax+"):
                             return "open() in a write mode is not allowed in executed code"
-                if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+                if (
+                    len(node.args) >= 2
+                    and isinstance(node.args[1], ast.Constant)
+                    and isinstance(node.args[1].value, str)
+                ):
                     if any(c in node.args[1].value for c in "wax+"):
                         return "open() in a write mode is not allowed in executed code"
     return None
 
 
-def gate_source(files: dict, *, allow_unsafe: bool = False,
-                allow: frozenset[str] = frozenset()) -> tuple[bool, str]:
+def gate_source(
+    files: dict, *, allow_unsafe: bool = False, allow: frozenset[str] = frozenset()
+) -> tuple[bool, str]:
     """Gate every file that has a gate: Python on its AST, everything else on
     the patterns in `languages.py`. Files in a language with no runner (`.sql`,
     `.md`) are data as far as execution is concerned and pass untouched."""
@@ -257,11 +300,19 @@ def gate_source(files: dict, *, allow_unsafe: bool = False,
 # Cache
 # ---------------------------------------------------------------------------
 
+
 def _hash_key(files: dict, cmd: str, lang: str, phase: str, version: str) -> str:
     payload = json.dumps(
-        {"files": sorted(files.items()), "cmd": cmd, "lang": lang,
-         "phase": phase, "toolchain": version, "v": RUNNER_VERSION},
-        sort_keys=True, ensure_ascii=False,
+        {
+            "files": sorted(files.items()),
+            "cmd": cmd,
+            "lang": lang,
+            "phase": phase,
+            "toolchain": version,
+            "v": RUNNER_VERSION,
+        },
+        sort_keys=True,
+        ensure_ascii=False,
     )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:20]
 
@@ -282,17 +333,26 @@ def _save_cache(cfg: RunnerConfig, key: str, result: RunResult) -> None:
     os.makedirs(cfg.cache_dir, exist_ok=True)
     path = os.path.join(cfg.cache_dir, f"{key}.json")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({
-            "stdout": result.stdout, "stderr": result.stderr, "exit_code": result.exit_code,
-            "timed_out": result.timed_out, "executed": result.executed,
-            "reason": result.reason, "duration_s": result.duration_s,
-            "language": result.language, "files": result.files,
-        }, f)
+        json.dump(
+            {
+                "stdout": result.stdout,
+                "stderr": result.stderr,
+                "exit_code": result.exit_code,
+                "timed_out": result.timed_out,
+                "executed": result.executed,
+                "reason": result.reason,
+                "duration_s": result.duration_s,
+                "language": result.language,
+                "files": result.files,
+            },
+            f,
+        )
 
 
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
+
 
 def _exe_name(artifact: str) -> str:
     stem = artifact or "program"
@@ -301,8 +361,9 @@ def _exe_name(artifact: str) -> str:
     return stem
 
 
-def _substitute(argv, mapping: dict, program: str, resolved: str,
-                args: tuple[str, ...] = ()) -> list[str]:
+def _substitute(
+    argv, mapping: dict, program: str, resolved: str, args: tuple[str, ...] = ()
+) -> list[str]:
     """Fill the templates, and pin argv[0] to the program we actually resolved —
     otherwise a `prefer`red path is found during probing and then thrown away in
     favour of whatever PATH hands the subprocess. A lone `{args}` token expands
@@ -321,8 +382,7 @@ def _substitute(argv, mapping: dict, program: str, resolved: str,
     return out
 
 
-def _build_env(work: Path, toolchain: languages.Toolchain,
-               ws: Workspace | None = None) -> dict:
+def _build_env(work: Path, toolchain: languages.Toolchain, ws: Workspace | None = None) -> dict:
     """A deliberately small environment. Everything a toolchain wants to cache
     or write is pointed inside `work`, so a render can't leave anything behind
     in the real home directory. A stack workspace adds its PATH and env."""
@@ -330,9 +390,13 @@ def _build_env(work: Path, toolchain: languages.Toolchain,
         "PATH": ws.path if ws is not None else os.environ.get("PATH", ""),
         "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
         "PATHEXT": os.environ.get("PATHEXT", ""),
-        "TEMP": str(work), "TMP": str(work), "TMPDIR": str(work),
-        "HOME": str(work), "USERPROFILE": str(work),
-        "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8",
+        "TEMP": str(work),
+        "TMP": str(work),
+        "TMPDIR": str(work),
+        "HOME": str(work),
+        "USERPROFILE": str(work),
+        "LC_ALL": "C.UTF-8",
+        "LANG": "C.UTF-8",
     }
     # Windows toolchains (MinGW gcc, the JDK launcher) need a few more of these
     # to find their own runtime at all.
@@ -345,7 +409,9 @@ def _build_env(work: Path, toolchain: languages.Toolchain,
         if not value:  # a stack's way of unsetting a variable it inherits
             env.pop(key, None)
             continue
-        env[key] = value.replace("{work}", str(work)).replace("{toolcache}", str(TOOLCHAIN_CACHE_DIR))
+        env[key] = value.replace("{work}", str(work)).replace(
+            "{toolcache}", str(TOOLCHAIN_CACHE_DIR)
+        )
     return env
 
 
@@ -354,8 +420,9 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     real work in a grandchild; killing only npm would leave it running."""
     try:
         if os.name == "nt":
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                           capture_output=True, check=False)
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
+            )
         else:
             os.killpg(proc.pid, 9)
     except (OSError, ProcessLookupError):
@@ -369,9 +436,15 @@ def _spawn(argv: list[str], work: Path, env: dict, timeout: float, *, merge: boo
     on stderr, its system checks on stdout)."""
     try:
         proc = subprocess.Popen(
-            argv, cwd=work, env=env, stdout=subprocess.PIPE,
+            argv,
+            cwd=work,
+            env=env,
+            stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT if merge else subprocess.PIPE,
-            text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0,
             start_new_session=os.name != "nt",
         )
@@ -386,8 +459,9 @@ def _spawn(argv: list[str], work: Path, env: dict, timeout: float, *, merge: boo
         return stdout or "", (stderr or "") + f"\n[timed out after {timeout}s]", -1, True
 
 
-def execute(files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *,
-            workspace: Workspace | None = None) -> RunResult:
+def execute(
+    files: dict, cmd: str, cfg: RunnerConfig = DEFAULT_CONFIG, *, workspace: Workspace | None = None
+) -> RunResult:
     """Run `cmd` against `files`.
 
     Without a `workspace` the files are materialized into a throwaway temp
@@ -455,7 +529,10 @@ def _prepare_plan(files: dict, cmd: str, cfg: RunnerConfig, workspace: Workspace
     version), or the RunResult explaining why it can't run."""
     if workspace is not None:
         plan, reason = languages.resolve_command(
-            cmd, files, extra_bins=workspace.bins, bins_language=workspace.language,
+            cmd,
+            files,
+            extra_bins=workspace.bins,
+            bins_language=workspace.language,
         )
     else:
         plan, reason = languages.resolve_command(cmd, files)
@@ -472,18 +549,28 @@ def _prepare_plan(files: dict, cmd: str, cfg: RunnerConfig, workspace: Workspace
     else:
         toolchain, version = toolchain_for(plan)
     if toolchain is None:
-        wanted = " ".join(plan.toolchain.launchers[0]) if plan.toolchain.passthrough \
+        wanted = (
+            " ".join(plan.toolchain.launchers[0])
+            if plan.toolchain.passthrough
             else plan.toolchain.program
+        )
         return RunResult(
-            source="unavailable", language=plan.language.name,
+            source="unavailable",
+            language=plan.language.name,
             reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r})",
         )
     return plan, toolchain, version
 
 
-def _execute_in_workspace(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace,
-                          plan: languages.CommandPlan, toolchain: languages.Toolchain,
-                          version: str) -> RunResult:
+def _execute_in_workspace(
+    files: dict,
+    cmd: str,
+    cfg: RunnerConfig,
+    ws: Workspace,
+    plan: languages.CommandPlan,
+    toolchain: languages.Toolchain,
+    version: str,
+) -> RunResult:
     """One step of a stateful run. A hit needs both the cached output and the
     snapshot of the state it produced; anything less re-runs the step."""
     key = ws.step_key(files, cmd, f"{plan.language.name}|{version}|r{RUNNER_VERSION}")
@@ -506,8 +593,9 @@ def _execute_in_workspace(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspac
     return result
 
 
-def _launch_spec(plan: languages.CommandPlan, toolchain: languages.Toolchain,
-                 work: Path, ws: Workspace | None):
+def _launch_spec(
+    plan: languages.CommandPlan, toolchain: languages.Toolchain, work: Path, ws: Workspace | None
+):
     """(template mapping, env, resolved program) for launching `plan`."""
     exe = work / _exe_name(plan.artifact)
     python = (ws.python if ws is not None else None) or sys.executable
@@ -520,15 +608,25 @@ def _launch_spec(plan: languages.CommandPlan, toolchain: languages.Toolchain,
         "{toolcache}": str(TOOLCHAIN_CACHE_DIR),
     }
     env = _build_env(work, toolchain, ws)
-    resolved = _resolve_program(
-        toolchain, python, ws.path if ws is not None else None,
-    ) or toolchain.program
+    resolved = (
+        _resolve_program(
+            toolchain,
+            python,
+            ws.path if ws is not None else None,
+        )
+        or toolchain.program
+    )
     TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
     return mapping, env, resolved
 
 
-def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
-              work: Path, cfg: RunnerConfig, ws: Workspace | None = None) -> RunResult:
+def _run_plan(
+    plan: languages.CommandPlan,
+    toolchain: languages.Toolchain,
+    work: Path,
+    cfg: RunnerConfig,
+    ws: Workspace | None = None,
+) -> RunResult:
     """Compile (when the language has a compile pass) and run, in `work`."""
     mapping, env, resolved = _launch_spec(plan, toolchain, work, ws)
 
@@ -542,8 +640,13 @@ def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
             # A compile step shows the compiler's own diagnostics; a failed
             # compile in any phase shows them too — that's the real output.
             return _finish(
-                c_out, c_err, c_code, c_timed, work,
-                plan.language.name, time.monotonic() - t0,
+                c_out,
+                c_err,
+                c_code,
+                c_timed,
+                work,
+                plan.language.name,
+                time.monotonic() - t0,
             )
 
     # ---- run pass ----
@@ -551,14 +654,21 @@ def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
     # mode) needs a build budget, not the budget for interpreted code.
     budget = toolchain.build_timeout_s or cfg.timeout_s
     argv = _substitute(toolchain.run, mapping, toolchain.program, resolved, plan.args)
-    stdout, stderr, exit_code, timed_out = _spawn(argv, work, env, budget, merge=toolchain.passthrough)
+    stdout, stderr, exit_code, timed_out = _spawn(
+        argv, work, env, budget, merge=toolchain.passthrough
+    )
     if toolchain.passthrough:
         # NO_COLOR is set, but not every tool honours it; colour codes would
         # print as garbage in the terminal panel.
         stdout, stderr = normalize.strip_ansi(stdout), normalize.strip_ansi(stderr)
     return _finish(
-        stdout, stderr, exit_code, timed_out, work,
-        plan.language.name, time.monotonic() - t0,
+        stdout,
+        stderr,
+        exit_code,
+        timed_out,
+        work,
+        plan.language.name,
+        time.monotonic() - t0,
     )
 
 
@@ -566,14 +676,22 @@ def _run_plan(plan: languages.CommandPlan, toolchain: languages.Toolchain,
 # Server steps: serve / request / stop
 # ---------------------------------------------------------------------------
 
-def run_step(step: dict, files: dict, cfg: RunnerConfig = DEFAULT_CONFIG, *,
-             workspace: Workspace | None = None) -> RunResult:
+
+def run_step(
+    step: dict,
+    files: dict,
+    cfg: RunnerConfig = DEFAULT_CONFIG,
+    *,
+    workspace: Workspace | None = None,
+) -> RunResult:
     """Execute any terminal step (`run`, `serve`, `request`, `stop`)."""
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
     action = step.get("action", "run")
     if action == "serve":
-        return serve(files, (step.get("cmd") or "").strip(), cfg, workspace, ready=step.get("ready") or "")
+        return serve(
+            files, (step.get("cmd") or "").strip(), cfg, workspace, ready=step.get("ready") or ""
+        )
     if action == "request":
         return request(files, step, cfg, workspace)
     if action == "stop":
@@ -583,20 +701,25 @@ def run_step(step: dict, files: dict, cfg: RunnerConfig = DEFAULT_CONFIG, *,
     return execute(files, (step.get("cmd") or "").strip(), cfg, workspace=workspace)
 
 
-def serve(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace | None, *,
-          ready: str = "") -> RunResult:
+def serve(
+    files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace | None, *, ready: str = ""
+) -> RunResult:
     """Start a dev server in the workspace and wait until it says it's up.
     The output is what it printed on the way up."""
     if ws is None:
         return RunResult(source="refused", reason='a serve step needs "workspace" (or a stack)')
     if ws.serving:
-        return RunResult(source="refused", reason="a server is already running — add a stop step first")
+        return RunResult(
+            source="refused", reason="a server is already running — add a stop step first"
+        )
     prepared = _prepare_plan(files, cmd, cfg, ws)
     if isinstance(prepared, RunResult):
         return prepared
     plan, toolchain, _version = prepared
     if toolchain.compile:
-        return RunResult(source="refused", reason=f"{plan.language.name} must be built before serve")
+        return RunResult(
+            source="refused", reason=f"{plan.language.name} must be built before serve"
+        )
 
     ws.prepare(files)
     mapping, env, resolved = _launch_spec(plan, toolchain, ws.root, ws)
@@ -615,10 +738,17 @@ def serve(files: dict, cmd: str, cfg: RunnerConfig, ws: Workspace | None, *,
         out += srv.stop(grace=1.0)
         if lingering:
             out += f"[server did not report ready within {cfg.serve_timeout_s:g}s]\n"
-        exit_code = (srv.proc.returncode if srv.proc and srv.proc.returncode else 1)
+        exit_code = srv.proc.returncode if srv.proc and srv.proc.returncode else 1
     ws.advance({"serve": cmd})
-    result = _finish(normalize.strip_ansi(out), "", exit_code, False, ws.root,
-                     plan.language.name, time.monotonic() - t0)
+    result = _finish(
+        normalize.strip_ansi(out),
+        "",
+        exit_code,
+        False,
+        ws.root,
+        plan.language.name,
+        time.monotonic() - t0,
+    )
     return replace(result, files=ws.collect(files))
 
 
@@ -633,7 +763,9 @@ def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) ->
         return failed
 
     path = urllib.parse.urlsplit(sm.request_url(step))
-    target = srv.base_url.rstrip("/") + (path.path or "/") + (f"?{path.query}" if path.query else "")
+    target = (
+        srv.base_url.rstrip("/") + (path.path or "/") + (f"?{path.query}" if path.query else "")
+    )
     method = (step.get("method") or "GET").upper()
     headers = dict(step.get("headers") or {})
     body = step.get("body")
@@ -644,7 +776,9 @@ def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) ->
     elif isinstance(body, str):
         data = body.encode()
     req = urllib.request.Request(target, data=data, method=method, headers=headers)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # localhost only, no proxy
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({})
+    )  # localhost only, no proxy
     t0 = time.monotonic()
     try:
         with opener.open(req, timeout=cfg.timeout_s) as resp:
@@ -653,16 +787,27 @@ def request(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) ->
         code, reason, raw = exc.code, exc.reason, exc.read()
     except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
-        return RunResult(stdout="", stderr=f"curl: (7) Failed to connect: {reason}\n", exit_code=7,
-                         executed=True, source="executed")
+        return RunResult(
+            stdout="",
+            stderr=f"curl: (7) Failed to connect: {reason}\n",
+            exit_code=7,
+            executed=True,
+            source="executed",
+        )
     text = raw.decode("utf-8", "replace")
     if text and not text.endswith("\n"):
         text += "\n"  # curl leaves none; the next prompt would share the line
     out = (f"HTTP/1.1 {code} {reason}\n" if step.get("status") else "") + text
     srv.take_output(settle=0.15)  # its access-log line belongs to the server
     ws.advance({"request": [method, target, data.decode() if data else None]})
-    return RunResult(stdout=out, exit_code=0, executed=True, source="executed",
-                     duration_s=time.monotonic() - t0, files=ws.collect(files))
+    return RunResult(
+        stdout=out,
+        exit_code=0,
+        executed=True,
+        source="executed",
+        duration_s=time.monotonic() - t0,
+        files=ws.collect(files),
+    )
 
 
 def _refresh_server(files: dict, cfg: RunnerConfig, ws: Workspace) -> RunResult | None:
@@ -674,8 +819,14 @@ def _refresh_server(files: dict, cfg: RunnerConfig, ws: Workspace) -> RunResult 
         srv.stop(grace=1.0)
         srv.start()
         if not srv.wait_ready(cfg.serve_timeout_s):
-            return RunResult(stdout="", stderr=srv.take_output(), exit_code=7, executed=True,
-                             source="executed", reason="server failed to restart")
+            return RunResult(
+                stdout="",
+                stderr=srv.take_output(),
+                exit_code=7,
+                executed=True,
+                source="executed",
+                reason="server failed to restart",
+            )
     srv.take_output(settle=0.0)  # the restart's own log is not this step's output
     return None
 
@@ -702,35 +853,68 @@ def browse(files: dict, step: dict, cfg: RunnerConfig, ws: Workspace | None) -> 
     # Everything that could change the picture: the run so far (ws.chain),
     # the code, the page, the actions, the capture settings.
     authored = {k: v for k, v in files.items() if v and ws.generated.get(k) != v}
-    key = "br-" + hashlib.sha1(json.dumps(
-        {"chain": ws.chain, "files": sorted(authored.items()), "page": page, "do": actions,
-         "animate": bool(step.get("animate")), "viewport": browser_mod.VIEWPORT,
-         "scale": browser_mod.SCALE, "v": RUNNER_VERSION},
-        sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:20]
+    key = (
+        "br-"
+        + hashlib.sha1(
+            json.dumps(
+                {
+                    "chain": ws.chain,
+                    "files": sorted(authored.items()),
+                    "page": page,
+                    "do": actions,
+                    "animate": bool(step.get("animate")),
+                    "viewport": browser_mod.VIEWPORT,
+                    "scale": browser_mod.SCALE,
+                    "v": RUNNER_VERSION,
+                },
+                sort_keys=True,
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest()[:20]
+    )
     out_dir = BROWSER_CACHE_DIR / key
     meta = out_dir / "meta.json"
     ws.advance({"browser": key})
     if cfg.use_cache and meta.exists():
         raw = json.loads(meta.read_text(encoding="utf-8"))
-        return RunResult(stdout=raw["text"], executed=False, source="cached",
-                         shots=tuple(raw["shots"]))
+        return RunResult(
+            stdout=raw["text"], executed=False, source="cached", shots=tuple(raw["shots"])
+        )
 
     if ws.browser is None:
         ws.browser = browser_mod.Browser()
     t0 = time.monotonic()
     try:
-        shots, text = ws.browser.shoot(ws.server.base_url.rstrip("/") + page, actions, out_dir,
-                                       animate=bool(step.get("animate")))
+        shots, text = ws.browser.shoot(
+            ws.server.base_url.rstrip("/") + page,
+            actions,
+            out_dir,
+            animate=bool(step.get("animate")),
+        )
     except browser_mod.BrowserError as exc:
-        return RunResult(stdout="", stderr=f"browser: {exc}\n", exit_code=1, executed=True,
-                         source="executed", reason=str(exc))
+        return RunResult(
+            stdout="",
+            stderr=f"browser: {exc}\n",
+            exit_code=1,
+            executed=True,
+            source="executed",
+            reason=str(exc),
+        )
     text = "\n".join(line.rstrip() for line in text.splitlines()).strip() + "\n"
-    shot_dicts = tuple({"path": sh.path, "action": sh.action,
-                        "cursor": list(sh.cursor) if sh.cursor else None} for sh in shots)
+    shot_dicts = tuple(
+        {"path": sh.path, "action": sh.action, "cursor": list(sh.cursor) if sh.cursor else None}
+        for sh in shots
+    )
     if cfg.use_cache:
         meta.write_text(json.dumps({"text": text, "shots": shot_dicts}), encoding="utf-8")
-    return RunResult(stdout=text, exit_code=0, executed=True, source="executed",
-                     duration_s=time.monotonic() - t0, shots=shot_dicts)
+    return RunResult(
+        stdout=text,
+        exit_code=0,
+        executed=True,
+        source="executed",
+        duration_s=time.monotonic() - t0,
+        shots=shot_dicts,
+    )
 
 
 def stop(files: dict, ws: Workspace | None) -> RunResult:
@@ -740,8 +924,13 @@ def stop(files: dict, ws: Workspace | None) -> RunResult:
     out = ws.server.stop()
     ws.server = None
     ws.advance({"stop": True})
-    return RunResult(stdout=normalize.strip_ansi(_scrub_paths(out, ws.root)), exit_code=0,
-                     executed=True, source="executed", files=ws.collect(files))
+    return RunResult(
+        stdout=normalize.strip_ansi(_scrub_paths(out, ws.root)),
+        exit_code=0,
+        executed=True,
+        source="executed",
+        files=ws.collect(files),
+    )
 
 
 def display_output(result: RunResult) -> str:
@@ -758,8 +947,11 @@ def _finish(stdout, stderr, exit_code, timed_out, work, language, duration) -> R
     return RunResult(
         stdout=_scrub_paths(str(stdout), work),
         stderr=_scrub_paths(str(stderr), work),
-        exit_code=exit_code, timed_out=timed_out,
-        executed=True, source="executed", duration_s=duration,
+        exit_code=exit_code,
+        timed_out=timed_out,
+        executed=True,
+        source="executed",
+        duration_s=duration,
         language=language,
     )
 
@@ -767,13 +959,19 @@ def _finish(stdout, stderr, exit_code, timed_out, work, language, duration) -> R
 # Any source extension we might launch, for scrubbing absolute paths out of
 # compiler and runtime diagnostics.
 _SOURCE_EXTS = "|".join(
-    sorted({ext.lstrip(".") for lang in languages.LANGUAGES for ext in lang.exts}, key=len, reverse=True)
+    sorted(
+        {ext.lstrip(".") for lang in languages.LANGUAGES for ext in lang.exts},
+        key=len,
+        reverse=True,
+    )
 )
 _PY_FRAME = re.compile(r'File "[^"]*[\\/]([^\\/"]+\.py)"')
 # Anchored so it only takes a path that *starts* there: inside a relative
 # `shop/migrations/0001_initial.py` the `/migrations/...` tail is not absolute,
 # and in `https://vite.dev/x.html` the `//vite.dev/...` part is a URL.
-_ANY_PATH = re.compile(rf'(?<![\w.~:/-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))')
+_ANY_PATH = re.compile(
+    rf'(?<![\w.~:/-])(?:[A-Za-z]:)?(?:[\\/][^\s:"\'()]+)+[\\/]([^\s:"\'()\\/]+\.(?:{_SOURCE_EXTS}))'
+)
 
 
 def _scrub_paths(text: str, work: Path) -> str:
@@ -813,8 +1011,12 @@ def wrap_lines(text: str, width: int, *, max_lines: int | None = None) -> list[s
     out: list[str] = []
     for raw in (text or "").splitlines() or [""]:
         wrapped = textwrap.wrap(
-            raw, width=width, subsequent_indent="  ",
-            drop_whitespace=False, break_long_words=True, break_on_hyphens=False,
+            raw,
+            width=width,
+            subsequent_indent="  ",
+            drop_whitespace=False,
+            break_long_words=True,
+            break_on_hyphens=False,
         ) or [""]
         out.extend(wrapped)
     if max_lines is not None and len(out) > max_lines:

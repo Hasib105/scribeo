@@ -66,11 +66,50 @@ _LATEX_RE = re.compile(
 )
 
 _STOPWORDS = {
-    "the", "a", "an", "is", "are", "was", "were", "be", "been", "to", "of", "in",
-    "on", "for", "and", "or", "so", "we", "it", "this", "that", "then", "now",
-    "our", "here", "output", "result", "prints", "print", "value", "values",
-    "true", "false", "none", "error", "exception", "line", "file", "module",
-    "traceback", "call", "last", "most", "recent",
+    "the",
+    "a",
+    "an",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "to",
+    "of",
+    "in",
+    "on",
+    "for",
+    "and",
+    "or",
+    "so",
+    "we",
+    "it",
+    "this",
+    "that",
+    "then",
+    "now",
+    "our",
+    "here",
+    "output",
+    "result",
+    "prints",
+    "print",
+    "value",
+    "values",
+    "true",
+    "false",
+    "none",
+    "error",
+    "exception",
+    "line",
+    "file",
+    "module",
+    "traceback",
+    "call",
+    "last",
+    "most",
+    "recent",
 }
 
 
@@ -110,8 +149,11 @@ class Report:
         return "\n\n".join(lines)
 
     def as_json(self) -> dict:
-        return {"issues": [asdict(i) for i in self.issues],
-                "error_count": len(self.errors), "warning_count": len(self.warnings)}
+        return {
+            "issues": [asdict(i) for i in self.issues],
+            "error_count": len(self.errors),
+            "warning_count": len(self.warnings),
+        }
 
     def raise_if_errors(self) -> None:
         if self.errors:
@@ -127,6 +169,7 @@ class ScriptInvalid(Exception):
 # ---------------------------------------------------------------------------
 # Identifier / literal extraction — the grounding vocabulary for a file
 # ---------------------------------------------------------------------------
+
 
 def _is_python(filename: str) -> bool:
     lang = languages.for_filename(filename or "")
@@ -203,9 +246,20 @@ def _has_computation(source: str) -> bool:
     except SyntaxError:
         return True  # can't prove otherwise; don't false-positive
     for node in ast.walk(tree):
-        if isinstance(node, (ast.BinOp, ast.Compare, ast.For, ast.While,
-                              ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp,
-                              ast.Call)):
+        if isinstance(
+            node,
+            (
+                ast.BinOp,
+                ast.Compare,
+                ast.For,
+                ast.While,
+                ast.ListComp,
+                ast.SetComp,
+                ast.DictComp,
+                ast.GeneratorExp,
+                ast.Call,
+            ),
+        ):
             return True
     return False
 
@@ -216,19 +270,24 @@ def _print_call_count(source: str) -> int:
     except SyntaxError:
         return source.count("print(")
     return sum(
-        1 for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
+        1
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "print"
     )
 
 
 # Names a non-Python line introduces. Ordered most-specific first; every
 # pattern captures the new identifier in group 1.
 _NAME_PATTERNS = (
-    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*:="),                                   # Go short decl
-    re.compile(r"\b(?:let|const|var|val|mut|my|our|local)\s+([A-Za-z_$][\w$]*)"),  # JS/TS/Rust/Perl/Lua
-    re.compile(r"\$([A-Za-z_]\w*)\s*=(?!=)"),                                     # PHP/Perl scalars
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*:="),  # Go short decl
+    re.compile(
+        r"\b(?:let|const|var|val|mut|my|our|local)\s+([A-Za-z_$][\w$]*)"
+    ),  # JS/TS/Rust/Perl/Lua
+    re.compile(r"\$([A-Za-z_]\w*)\s*=(?!=)"),  # PHP/Perl scalars
     re.compile(r"^\s*(?:[A-Za-z_$][\w$:<>\[\]*&]*\s+)+([A-Za-z_$][\w$]*)\s*=(?!=)"),  # typed decl
-    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*(?:=(?!=)|<-)"),                        # plain assignment / R
+    re.compile(r"^\s*([A-Za-z_$][\w$]*)\s*(?:=(?!=)|<-)"),  # plain assignment / R
 )
 
 
@@ -304,6 +363,7 @@ def _narration_forms(identifier: str) -> set[str]:
 # Main validation
 # ---------------------------------------------------------------------------
 
+
 def _check_provider_node(i, node, shape, err, warn) -> None:
     """Validate a provider-backed shape (`icon:…` / `plot`).
 
@@ -323,16 +383,25 @@ def _check_provider_node(i, node, shape, err, warn) -> None:
     if raw == "plot":
         spec = node.get("plot")
         if not isinstance(spec, dict) or not spec:
-            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
+            err(
+                "E-PLOT-SPEC",
+                i,
+                "diagram.nodes[].plot",
                 "a 'plot' node has no 'plot' spec.",
-                'add plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}')
+                'add plot: {"kind": "function", "expr": "...", "domain": [lo, hi]}',
+            )
             return
         kind = str(spec.get("kind") or "function").lower()
         import plots
+
         if kind not in plots.KINDS:
-            err("E-PLOT-SPEC", i, "diagram.nodes[].plot.kind",
+            err(
+                "E-PLOT-SPEC",
+                i,
+                "diagram.nodes[].plot.kind",
                 f"unknown plot kind {kind!r}.",
-                f"use one of: {', '.join(plots.KINDS)}")
+                f"use one of: {', '.join(plots.KINDS)}",
+            )
         raw_series = spec.get("series")
         series: list = raw_series if isinstance(raw_series, list) else [spec]
         saw_data = False
@@ -344,46 +413,70 @@ def _check_provider_node(i, node, shape, err, warn) -> None:
                 try:
                     plots.eval_expr(s["expr"], [1.0, 2.0])
                 except plots.ExprError as exc:
-                    err("E-PLOT-EXPR", i, "diagram.nodes[].plot.expr",
+                    err(
+                        "E-PLOT-EXPR",
+                        i,
+                        "diagram.nodes[].plot.expr",
                         f"{exc}",
                         "expressions may use x, + - * / ** %, and "
-                        "sin/cos/exp/log/sqrt/tanh/erf/abs/min/max")
+                        "sin/cos/exp/log/sqrt/tanh/erf/abs/min/max",
+                    )
             elif s.get("x") is not None or s.get("y") is not None:
                 saw_data = True
                 if len(s.get("x") or []) != len(s.get("y") or []):
-                    err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
-                        "x and y have different lengths.")
+                    err("E-PLOT-SPEC", i, "diagram.nodes[].plot", "x and y have different lengths.")
         if not saw_data:
-            err("E-PLOT-SPEC", i, "diagram.nodes[].plot",
-                "the plot spec has neither an 'expr' nor 'x'/'y' data.")
+            err(
+                "E-PLOT-SPEC",
+                i,
+                "diagram.nodes[].plot",
+                "the plot spec has neither an 'expr' nor 'x'/'y' data.",
+            )
         if spec.get("expr") and not spec.get("domain"):
-            warn("W-PLOT-DOMAIN", i, "diagram.nodes[].plot.domain",
-                 "a function plot with no 'domain' is drawn over [0, 1].",
-                 "set domain: [lo, hi] to the range that shows the behaviour")
+            warn(
+                "W-PLOT-DOMAIN",
+                i,
+                "diagram.nodes[].plot.domain",
+                "a function plot with no 'domain' is drawn over [0, 1].",
+                "set domain: [lo, hi] to the range that shows the behaviour",
+            )
         return
 
     if raw == "circuit":
         spec = node.get("circuit")
         if not isinstance(spec, dict) or not spec.get("parts"):
-            err("E-CIRCUIT-SPEC", i, "diagram.nodes[].circuit",
+            err(
+                "E-CIRCUIT-SPEC",
+                i,
+                "diagram.nodes[].circuit",
                 "a 'circuit' node has no 'circuit' spec with parts.",
-                'add circuit: {"parts": [{"type": "battery", "label": "9V"}]}')
+                'add circuit: {"parts": [{"type": "battery", "label": "9V"}]}',
+            )
             return
         try:
             import domain_visuals
         except ImportError:
-            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
-                 "'circuit' needs the optional 'stem' extra; this node will "
-                 "render as its plain shape.", "uv sync --extra stem")
+            warn(
+                "W-STEM-EXTRA",
+                i,
+                "diagram.nodes[].shape",
+                "'circuit' needs the optional 'stem' extra; this node will "
+                "render as its plain shape.",
+                "uv sync --extra stem",
+            )
             return
         for part in spec["parts"]:
             if not isinstance(part, dict):
                 continue
             kind = str(part.get("type") or "").lower()
             if kind not in domain_visuals.CIRCUIT_PARTS:
-                err("E-CIRCUIT-PART", i, "diagram.nodes[].circuit.parts[].type",
+                err(
+                    "E-CIRCUIT-PART",
+                    i,
+                    "diagram.nodes[].circuit.parts[].type",
                     f"unknown circuit part {kind!r}.",
-                    f"use one of: {', '.join(sorted(domain_visuals.CIRCUIT_PARTS))}")
+                    f"use one of: {', '.join(sorted(domain_visuals.CIRCUIT_PARTS))}",
+                )
         return
 
     if raw.startswith("mol:"):
@@ -394,42 +487,66 @@ def _check_provider_node(i, node, shape, err, warn) -> None:
         try:
             import domain_visuals
         except ImportError:
-            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
-                 "'mol:' needs the optional 'stem' extra; this node will render "
-                 "as its plain shape.", "uv sync --extra stem")
+            warn(
+                "W-STEM-EXTRA",
+                i,
+                "diagram.nodes[].shape",
+                "'mol:' needs the optional 'stem' extra; this node will render as its plain shape.",
+                "uv sync --extra stem",
+            )
             return
         if not domain_visuals.available("mol"):
-            warn("W-STEM-EXTRA", i, "diagram.nodes[].shape",
-                 "rdkit is not installed, so this molecule will render as its "
-                 "plain shape.", "uv sync --extra stem")
+            warn(
+                "W-STEM-EXTRA",
+                i,
+                "diagram.nodes[].shape",
+                "rdkit is not installed, so this molecule will render as its plain shape.",
+                "uv sync --extra stem",
+            )
         elif domain_visuals.parse_smiles(smiles) is None:
-            err("E-SMILES", i, "diagram.nodes[].shape",
+            err(
+                "E-SMILES",
+                i,
+                "diagram.nodes[].shape",
                 f"{smiles!r} is not a valid SMILES string.",
-                "e.g. c1ccccc1 (benzene), CCO (ethanol), "
-                "CC(=O)Oc1ccccc1C(=O)O (aspirin)")
+                "e.g. c1ccccc1 (benzene), CCO (ethanol), CC(=O)Oc1ccccc1C(=O)O (aspirin)",
+            )
         return
 
     # icon:<something>
     import icon_pack
+
     query = raw.split(":", 1)[1].strip()
     icon_set, name = icon_pack.split_name(query)
     if not name:
-        err("E-SHAPE", i, "diagram.nodes[].shape",
-            f"{raw!r} names no icon.", "write icon:<concept>, e.g. icon:beaker")
+        err(
+            "E-SHAPE",
+            i,
+            "diagram.nodes[].shape",
+            f"{raw!r} names no icon.",
+            "write icon:<concept>, e.g. icon:beaker",
+        )
         return
     if icon_set:
         return  # an explicitly pinned set:name is taken at face value
     known = icon_pack.cached_lookup(name)
     if known is False:
-        warn("W-ICON-UNKNOWN", i, "diagram.nodes[].shape",
-             f"no glyph anywhere for {name!r} — this node will render as its "
-             f"plain shape instead.",
-             "name a more common object, or use 'plot' if it is really a chart")
+        warn(
+            "W-ICON-UNKNOWN",
+            i,
+            "diagram.nodes[].shape",
+            f"no glyph anywhere for {name!r} — this node will render as its plain shape instead.",
+            "name a more common object, or use 'plot' if it is really a chart",
+        )
 
 
-def validate_script(data: dict, *, warnings_as_errors: bool = False,
-                     execute: bool = False,
-                     runner_cfg: code_runner.RunnerConfig | None = None) -> Report:
+def validate_script(
+    data: dict,
+    *,
+    warnings_as_errors: bool = False,
+    execute: bool = False,
+    runner_cfg: code_runner.RunnerConfig | None = None,
+) -> Report:
     issues: list[Issue] = []
 
     def err(code, step, field_, message, hint=""):
@@ -448,24 +565,36 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         return Report(issues)  # can't safely simulate a malformed script
 
     if data.get("ide") == "jupyter":
-        non_py = [n for n in (data.get("files") or {})
-                  if languages.language_id(n) != "python"]
+        non_py = [n for n in (data.get("files") or {}) if languages.language_id(n) != "python"]
         if non_py:
-            warn("W-IDE-JUPYTER", None, "ide",
-                 f"ide is 'jupyter' but {non_py[0]!r} isn't Python — the renderer "
-                 f"will fall back to the vscode layout.",
-                 "drop the \"ide\" field to get the vscode default.")
+            warn(
+                "W-IDE-JUPYTER",
+                None,
+                "ide",
+                f"ide is 'jupyter' but {non_py[0]!r} isn't Python — the renderer "
+                f"will fall back to the vscode layout.",
+                'drop the "ide" field to get the vscode default.',
+            )
 
     steps = data.get("steps") or []
     for i, step in enumerate(steps):
         action = step.get("action", "type")
         if action not in sm.KNOWN_ACTIONS:
-            err("E-ACTION", i, "action", f"unknown action {action!r}.",
-                f"known actions: {sorted(sm.KNOWN_ACTIONS)}")
+            err(
+                "E-ACTION",
+                i,
+                "action",
+                f"unknown action {action!r}.",
+                f"known actions: {sorted(sm.KNOWN_ACTIONS)}",
+            )
         elif action not in sm.RENDERED_ACTIONS:
-            warn("W-ACTION-UNHANDLED", i, "action",
-                 f"action {action!r} is schema-valid but the renderer doesn't build a "
-                 f"clip for it yet — this step will render incorrectly until that lands.")
+            warn(
+                "W-ACTION-UNHANDLED",
+                i,
+                "action",
+                f"action {action!r} is schema-valid but the renderer doesn't build a "
+                f"clip for it yet — this step will render incorrectly until that lands.",
+            )
 
         if action == "diagram":
             diagram = step.get("diagram") or {}
@@ -475,24 +604,36 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 
             layout = str(diagram.get("layout") or "auto").lower()
             if layout not in catalog.LAYOUT_NAMES:
-                err("E-LAYOUT", i, "diagram.layout",
+                err(
+                    "E-LAYOUT",
+                    i,
+                    "diagram.layout",
                     f"unknown layout {layout!r}.",
-                    f"use one of: {', '.join(catalog.LAYOUT_NAMES)}")
+                    f"use one of: {', '.join(catalog.LAYOUT_NAMES)}",
+                )
             # Pinning is legal but almost never what an author wants now: the
             # renderer sizes nodes to their labels and routes arrows around
             # them, and it can do neither for coordinates it was handed.
             pinned = [n for n in nodes if n.get("x") is not None and n.get("y") is not None]
             if pinned and len(pinned) == len(nodes) and len(nodes) > 1:
-                warn("W-DIAGRAM-PINNED", i, "diagram.nodes[].x",
-                     f"all {len(nodes)} nodes carry explicit x/y, so the layout "
-                     f"engine is bypassed entirely.",
-                     "drop x/y and set diagram.layout instead unless this "
-                     "diagram genuinely needs hand placement")
+                warn(
+                    "W-DIAGRAM-PINNED",
+                    i,
+                    "diagram.nodes[].x",
+                    f"all {len(nodes)} nodes carry explicit x/y, so the layout "
+                    f"engine is bypassed entirely.",
+                    "drop x/y and set diagram.layout instead unless this "
+                    "diagram genuinely needs hand placement",
+                )
             elif pinned:
-                warn("W-DIAGRAM-PARTIAL-XY", i, "diagram.nodes[].x",
-                     f"{len(pinned)} of {len(nodes)} nodes carry x/y — the rest "
-                     f"are auto-placed and may land on top of them.",
-                     "pin all of them or none")
+                warn(
+                    "W-DIAGRAM-PARTIAL-XY",
+                    i,
+                    "diagram.nodes[].x",
+                    f"{len(pinned)} of {len(nodes)} nodes carry x/y — the rest "
+                    f"are auto-placed and may land on top of them.",
+                    "pin all of them or none",
+                )
 
             seen_ids = set()
             for node in nodes:
@@ -501,13 +642,21 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     _check_provider_node(i, node, shape, err, warn)
                 elif catalog.resolve_shape(shape) is None:
                     if shape in catalog.DEAD_SHAPES:
-                        err("E-SHAPE-DEAD", i, "diagram.nodes[].shape",
+                        err(
+                            "E-SHAPE-DEAD",
+                            i,
+                            "diagram.nodes[].shape",
                             f"shape {shape!r} has no implementation — it silently renders a plain box.",
-                            f"use {catalog.DEAD_SHAPES[shape]!r} instead")
+                            f"use {catalog.DEAD_SHAPES[shape]!r} instead",
+                        )
                     else:
-                        err("E-SHAPE", i, "diagram.nodes[].shape",
+                        err(
+                            "E-SHAPE",
+                            i,
+                            "diagram.nodes[].shape",
                             f"unknown shape {shape!r}.",
-                            f"did you mean: {catalog.suggest(shape)}")
+                            f"did you mean: {catalog.suggest(shape)}",
+                        )
                 nid = node.get("id")
                 if not nid:
                     err("E-NODE-ID", i, "diagram.nodes[].id", "node missing 'id'.")
@@ -519,28 +668,50 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     continue
                 near = str(ann.get("near") or "")
                 if near and near not in seen_ids:
-                    err("E-NODE-ID", i, "diagram.annotations[].near",
+                    err(
+                        "E-NODE-ID",
+                        i,
+                        "diagram.annotations[].near",
                         f"annotation anchors to unknown node id {near!r}.",
-                        f"use one of: {', '.join(sorted(seen_ids)) or '(no nodes)'}")
+                        f"use one of: {', '.join(sorted(seen_ids)) or '(no nodes)'}",
+                    )
                 elif not near and ann.get("x") is None and ann.get("y") is None:
-                    warn("W-ANNOTATION-FLOATING", i, "diagram.annotations[]",
-                         "annotation has neither 'near' nor x/y, so it lands at a "
-                         "default spot that has nothing to do with the diagram.",
-                         'set near: "<node id>" (and optionally side: '
-                         "above|below|left|right)")
+                    warn(
+                        "W-ANNOTATION-FLOATING",
+                        i,
+                        "diagram.annotations[]",
+                        "annotation has neither 'near' nor x/y, so it lands at a "
+                        "default spot that has nothing to do with the diagram.",
+                        'set near: "<node id>" (and optionally side: above|below|left|right)',
+                    )
                 side = str(ann.get("side") or "above").lower()
-                if near and side not in ("above", "below", "under", "bottom",
-                                         "left", "right", "top"):
-                    warn("W-ANNOTATION-SIDE", i, "diagram.annotations[].side",
-                         f"unknown side {side!r} — treated as 'above'.",
-                         "use above, below, left or right")
+                if near and side not in (
+                    "above",
+                    "below",
+                    "under",
+                    "bottom",
+                    "left",
+                    "right",
+                    "top",
+                ):
+                    warn(
+                        "W-ANNOTATION-SIDE",
+                        i,
+                        "diagram.annotations[].side",
+                        f"unknown side {side!r} — treated as 'above'.",
+                        "use above, below, left or right",
+                    )
 
             for edge in diagram.get("edges") or []:
                 frm, to = edge.get("from") or edge.get("from_"), edge.get("to")
                 if frm not in seen_ids or to not in seen_ids:
-                    err("E-NODE-ID", i, "diagram.edges[]",
+                    err(
+                        "E-NODE-ID",
+                        i,
+                        "diagram.edges[]",
                         f"edge references unknown node id(s): from={frm!r} to={to!r} — "
-                        f"it will silently vanish instead of drawing.")
+                        f"it will silently vanish instead of drawing.",
+                    )
 
         if action == "math":
             math = step.get("math") or {}
@@ -556,26 +727,50 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 err("E-PAYLOAD-MISSING", i, "slide", "slide step has no title or bullets.")
             for b in sl.get("bullets") or []:
                 if len(b) > 70:
-                    warn("W-SAY-LENGTH", i, "slide.bullets[]", f"bullet is {len(b)} chars — keep under ~70 to fit on screen.")
+                    warn(
+                        "W-SAY-LENGTH",
+                        i,
+                        "slide.bullets[]",
+                        f"bullet is {len(b)} chars — keep under ~70 to fit on screen.",
+                    )
 
         if action in ("type", "create"):
             add = step.get("add") or ""
             if not add.strip():
                 err("E-NO-PAYLOAD", i, "add", f"{action!r} step has empty add.")
             if _LATEX_RE.search(add):
-                err("E-LATEX-IN-CODE", i, "add",
-                    "typed code looks like it contains LaTeX — put math in a 'math' step instead.")
+                err(
+                    "E-LATEX-IN-CODE",
+                    i,
+                    "add",
+                    "typed code looks like it contains LaTeX — put math in a 'math' step instead.",
+                )
             for line in add.splitlines():
                 if len(line) > 72:
-                    warn("W-CODE-WIDTH", i, "add", f"source line is {len(line)} chars (>72) — it will wrap and the gutter numbering will desync.")
+                    warn(
+                        "W-CODE-WIDTH",
+                        i,
+                        "add",
+                        f"source line is {len(line)} chars (>72) — it will wrap and the gutter numbering will desync.",
+                    )
 
         say = step.get("say") or ""
         if action in sm.CODE_ACTIONS and say:
             wc = len(say.split())
             if wc < 4:
-                warn("W-SAY-LENGTH", i, "say", f"narration is only {wc} words — clip may feel too short.")
+                warn(
+                    "W-SAY-LENGTH",
+                    i,
+                    "say",
+                    f"narration is only {wc} words — clip may feel too short.",
+                )
             elif wc > 70:
-                warn("W-SAY-LENGTH", i, "say", f"narration is {wc} words — clip may run long with dead air after typing finishes.")
+                warn(
+                    "W-SAY-LENGTH",
+                    i,
+                    "say",
+                    f"narration is {wc} words — clip may run long with dead air after typing finishes.",
+                )
 
     # Simulation-dependent checks
     try:
@@ -611,19 +806,40 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
         i = st.index
         action = st.action
 
-        if action in ("open", "type") and st.target and st.target not in st.files_before and st.target not in (data.get("files") or {}):
+        if (
+            action in ("open", "type")
+            and st.target
+            and st.target not in st.files_before
+            and st.target not in (data.get("files") or {})
+        ):
             # 'type'/'open' on 'create's target is fine (create makes it); this
             # only flags a genuinely unknown file. A file a command generated
             # is known, and typing into it appends, as in the renderer.
             if st.target in gen.produced:
                 pass
             elif action == "open":
-                err("E-FILE-UNKNOWN", i, "file", f"'open' references file {st.target!r} which doesn't exist yet.")
+                err(
+                    "E-FILE-UNKNOWN",
+                    i,
+                    "file",
+                    f"'open' references file {st.target!r} which doesn't exist yet.",
+                )
 
         if action in sm.SERVER_ACTIONS:
             serving = _check_server_step(
-                data, step, i, action, serving, err, warn,
-                ws=ws, execute=execute, cfg=runner_cfg, gen=gen, st=st, rules=rules,
+                data,
+                step,
+                i,
+                action,
+                serving,
+                err,
+                warn,
+                ws=ws,
+                execute=execute,
+                cfg=runner_cfg,
+                gen=gen,
+                st=st,
+                rules=rules,
             )
 
         if action == "run":
@@ -642,7 +858,10 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 # the validator can never disagree with what will actually run.
                 if ws is not None:
                     plan, why = languages.resolve_command(
-                        cmd, gen.merge(st.files_after), extra_bins=ws.bins, bins_language=ws.language,
+                        cmd,
+                        gen.merge(st.files_after),
+                        extra_bins=ws.bins,
+                        bins_language=ws.language,
                     )
                 else:
                     plan, why = code_runner.plan_for(cmd, st.files_after)
@@ -653,12 +872,21 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     tool_output = True
                 elif plan is None:
                     if _names_missing_file(cmd, st.files_after):
-                        err("E-CMD-FILE", i, "cmd", f"run command {cmd!r} references a file that isn't known at this point.",
-                            why)
+                        err(
+                            "E-CMD-FILE",
+                            i,
+                            "cmd",
+                            f"run command {cmd!r} references a file that isn't known at this point.",
+                            why,
+                        )
                     else:
-                        warn("W-CMD-UNRUNNABLE", i, "cmd",
-                             f"run command {cmd!r} can't be executed, so its output can't be verified.",
-                             f"{why}. Runnable launchers: {', '.join(languages.launcher_prefixes())}.")
+                        warn(
+                            "W-CMD-UNRUNNABLE",
+                            i,
+                            "cmd",
+                            f"run command {cmd!r} can't be executed, so its output can't be verified.",
+                            f"{why}. Runnable launchers: {', '.join(languages.launcher_prefixes())}.",
+                        )
 
             # Real execution is authoritative — if it confirms the scripted
             # output verbatim, skip the static heuristics below entirely.
@@ -673,23 +901,42 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 result = code_runner.execute(gen.merge(st.files_after), cmd, cfg, workspace=ws)
                 gen.note_run(result.files)
                 if result.source == "refused":
-                    warn("W-EXEC-REFUSED", i, "cmd", f"execution refused: {result.reason} — using scripted output.")
+                    warn(
+                        "W-EXEC-REFUSED",
+                        i,
+                        "cmd",
+                        f"execution refused: {result.reason} — using scripted output.",
+                    )
                 elif result.source == "unavailable":
-                    warn("W-EXEC-UNAVAILABLE", i, "cmd",
-                         f"{result.reason} — the written output can't be verified on this machine.",
-                         "Install the toolchain to check it, or confirm the output by hand.")
+                    warn(
+                        "W-EXEC-UNAVAILABLE",
+                        i,
+                        "cmd",
+                        f"{result.reason} — the written output can't be verified on this machine.",
+                        "Install the toolchain to check it, or confirm the output by hand.",
+                    )
                 elif result.executed or result.source == "cached":
-                    real = result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
+                    real = (
+                        result.stdout if result.exit_code == 0 else (result.stdout + result.stderr)
+                    )
                     # Either the raw text or what the terminal panel shows
                     # (a condensed traceback) is a faithful transcript.
                     wanted = normalize.for_compare(output, rules)
                     shown = code_runner.display_output(result)
-                    if wanted not in (normalize.for_compare(real, rules), normalize.for_compare(shown, rules)):
+                    if wanted not in (
+                        normalize.for_compare(real, rules),
+                        normalize.for_compare(shown, rules),
+                    ):
                         hint = f"real output was:\n{shown.strip()[:500]}"
                         if not output.strip():
                             hint += "\nrun with --fill-outputs to write it into the script."
-                        err("E-OUTPUT-MISMATCH", i, "output",
-                            "scripted output does not match the code's real output.", hint)
+                        err(
+                            "E-OUTPUT-MISMATCH",
+                            i,
+                            "output",
+                            "scripted output does not match the code's real output.",
+                            hint,
+                        )
                     else:
                         confirmed_by_execution = True
 
@@ -698,18 +945,27 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                 word_tokens = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{2,}", output))
                 num_tokens = set(re.findall(r"-?\d+(?:\.\d+)?", output))
                 ungrounded_words = {
-                    t for t in word_tokens
+                    t
+                    for t in word_tokens
                     if t.lower() not in _STOPWORDS and t not in vocab and t.lower() not in vocab
                 }
                 for tok in ungrounded_words:
                     later = origin.get(tok)
                     if later is not None and later > i:
-                        err("E-OUTPUT-UNGROUNDED", i, "output",
+                        err(
+                            "E-OUTPUT-UNGROUNDED",
+                            i,
+                            "output",
                             f"output mentions {tok!r} but that isn't typed until step {later}.",
-                            f"move this run after step {later}, or fix the output.")
+                            f"move this run after step {later}, or fix the output.",
+                        )
                     else:
-                        err("E-OUTPUT-UNGROUNDED", i, "output",
-                            f"output mentions {tok!r} which doesn't appear anywhere in the code typed so far.")
+                        err(
+                            "E-OUTPUT-UNGROUNDED",
+                            i,
+                            "output",
+                            f"output mentions {tok!r} which doesn't appear anywhere in the code typed so far.",
+                        )
 
                 # The two checks below read Python's AST to prove a negative
                 # ("this code cannot produce that"). There is no equivalent for
@@ -720,17 +976,30 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
                     if not _has_computation(source):
                         ungrounded_nums = {t for t in num_tokens if t not in vocab}
                         for tok in ungrounded_nums:
-                            warn("W-OUTPUT-NUMBER-UNGROUNDED", i, "output",
-                                 f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.")
+                            warn(
+                                "W-OUTPUT-NUMBER-UNGROUNDED",
+                                i,
+                                "output",
+                                f"output has number {tok!r} not present in the code, which has no arithmetic to derive it.",
+                            )
 
                     n_prints = _print_call_count(source)
                     n_out_lines = len([ln for ln in output.splitlines() if ln.strip()])
                     if not _has_computation(source) and n_prints and n_out_lines > n_prints:
-                        err("E-OUTPUT-EXCEEDS-PRINTS", i, "output",
+                        err(
+                            "E-OUTPUT-EXCEEDS-PRINTS",
+                            i,
+                            "output",
                             f"output has {n_out_lines} line(s) but the code only has {n_prints} print call(s) "
-                            f"and no loop/comprehension to produce more.")
+                            f"and no loop/comprehension to produce more.",
+                        )
             elif cmd and not output and not confirmed_by_execution:
-                warn("W-OUTPUT-NO-PRINT", i, "output", "run step has a command but no output — is that intentional?")
+                warn(
+                    "W-OUTPUT-NO-PRINT",
+                    i,
+                    "output",
+                    "run step has a command but no output — is that intentional?",
+                )
 
         # Narration/code grounding
         if action in ("type", "create") and st.added_range:
@@ -740,21 +1009,28 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 
             if new_names:
                 mentioned = any(
-                    any(form in say_lower for form in _narration_forms(name))
-                    for name in new_names
+                    any(form in say_lower for form in _narration_forms(name)) for name in new_names
                 )
                 if not mentioned:
-                    warn("W-SAY-CODE-MISMATCH", i, "say",
-                         f"this step introduces {sorted(new_names)} but narration doesn't mention any of them.")
+                    warn(
+                        "W-SAY-CODE-MISMATCH",
+                        i,
+                        "say",
+                        f"this step introduces {sorted(new_names)} but narration doesn't mention any of them.",
+                    )
 
             for tok in set(re.findall(r"[A-Za-z_][A-Za-z0-9_]{3,}", step.get("say") or "")):
                 if tok.lower() in _STOPWORDS:
                     continue
                 first = origin.get(tok)
                 if first is not None and first > i and tok not in st.files_after.get(st.target, ""):
-                    err("E-SAY-WRONG-STEP", i, "say",
+                    err(
+                        "E-SAY-WRONG-STEP",
+                        i,
+                        "say",
                         f"narration mentions {tok!r}, but that identifier isn't typed until step {first}.",
-                        "narrate what's on screen in THIS step, not a later one.")
+                        "narrate what's on screen in THIS step, not a later one.",
+                    )
 
     if ws is not None:
         ws.close()  # also stops a server the script never stopped
@@ -764,23 +1040,38 @@ def validate_script(data: dict, *, warnings_as_errors: bool = False,
 _METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
 
 
-def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute, cfg, gen, st,
-                       rules) -> bool:
+def _check_server_step(
+    data, step, i, action, serving, err, warn, *, ws, execute, cfg, gen, st, rules
+) -> bool:
     """Static and (with --execute) live checks for serve/request/stop/browser.
     Returns whether a server is running after this step."""
     if not sm.uses_workspace(data):
-        err("E-SERVE-WORKSPACE", i, "action",
+        err(
+            "E-SERVE-WORKSPACE",
+            i,
+            "action",
             f"'{action}' needs a persistent workspace.",
-            'add "workspace": true, or a stack: "workspace": {"stack": "fastapi"}.')
+            'add "workspace": true, or a stack: "workspace": {"stack": "fastapi"}.',
+        )
     if action == "serve":
         if serving:
-            err("E-SERVER-RUNNING", i, "action", "a server is already running here.",
-                "add a stop step before starting another.")
+            err(
+                "E-SERVER-RUNNING",
+                i,
+                "action",
+                "a server is already running here.",
+                "add a stop step before starting another.",
+            )
         if not (step.get("cmd") or "").strip():
             err("E-SERVE-CMD", i, "cmd", "a serve step needs a cmd (e.g. 'uvicorn main:app').")
     elif not serving:
-        err("E-NO-SERVER", i, "action", f"'{action}' needs a running server.",
-            "add a serve step before it.")
+        err(
+            "E-NO-SERVER",
+            i,
+            "action",
+            f"'{action}' needs a running server.",
+            "add a serve step before it.",
+        )
     if action == "request":
         method = (step.get("method") or "GET").upper()
         if method not in _METHODS:
@@ -788,8 +1079,13 @@ def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute
         url = (step.get("url") or "/").strip()
         host = urllib.parse.urlsplit(url).hostname if "://" in url else "localhost"
         if host not in ("localhost", "127.0.0.1"):
-            err("E-REQUEST-URL", i, "url", f"requests only go to the lesson's own server, not {url!r}.",
-                'use a path like "/items/1".')
+            err(
+                "E-REQUEST-URL",
+                i,
+                "url",
+                f"requests only go to the lesson's own server, not {url!r}.",
+                'use a path like "/items/1".',
+            )
 
     if action == "browser":
         bad = browser_mod.validate_actions(step.get("do"))
@@ -800,13 +1096,18 @@ def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute
     if not (execute and ws is not None):
         return now_serving
 
-    result = code_runner.run_step(step, gen.merge(st.files_after), cfg or code_runner.RunnerConfig(),
-                                  workspace=ws)
+    result = code_runner.run_step(
+        step, gen.merge(st.files_after), cfg or code_runner.RunnerConfig(), workspace=ws
+    )
     gen.note_run(result.files)
     if action == "browser" and result.source == "unavailable":
-        warn("W-BROWSER-UNAVAILABLE", i, "action",
-             f"no screenshots on this machine: {result.reason}.",
-             "the video will hold the editor here instead of showing the page.")
+        warn(
+            "W-BROWSER-UNAVAILABLE",
+            i,
+            "action",
+            f"no screenshots on this machine: {result.reason}.",
+            "the video will hold the editor here instead of showing the page.",
+        )
         return now_serving
     if action == "browser" and result.exit_code != 0:
         err("E-BROWSER-FAILED", i, "do", f"the page action failed: {result.reason}")
@@ -816,13 +1117,27 @@ def _check_server_step(data, step, i, action, serving, err, warn, *, ws, execute
         return now_serving and ws.serving
     shown = code_runner.display_output(result)
     if action == "serve" and result.exit_code != 0:
-        err("E-SERVE-FAILED", i, "cmd", "the server did not come up.", f"it printed:\n{shown.strip()[:500]}")
+        err(
+            "E-SERVE-FAILED",
+            i,
+            "cmd",
+            "the server did not come up.",
+            f"it printed:\n{shown.strip()[:500]}",
+        )
         return False
-    if normalize.for_compare(step.get("output") or "", rules) != normalize.for_compare(shown, rules):
+    if normalize.for_compare(step.get("output") or "", rules) != normalize.for_compare(
+        shown, rules
+    ):
         hint = f"real output was:\n{shown.strip()[:500]}"
         if not (step.get("output") or "").strip():
             hint += "\nrun with --fill-outputs to write it into the script."
-        err("E-OUTPUT-MISMATCH", i, "output", "scripted output does not match the real output.", hint)
+        err(
+            "E-OUTPUT-MISMATCH",
+            i,
+            "output",
+            "scripted output does not match the real output.",
+            hint,
+        )
     return ws.serving
 
 
@@ -846,8 +1161,9 @@ class _Generated:
         return out
 
 
-def fill_outputs(data: dict, runner_cfg: code_runner.RunnerConfig | None = None, *,
-                 refill: bool = False) -> tuple[int, list[str]]:
+def fill_outputs(
+    data: dict, runner_cfg: code_runner.RunnerConfig | None = None, *, refill: bool = False
+) -> tuple[int, list[str]]:
     """Run every `run` step and write its real output into `data` in place.
 
     This is what lets an author — or an LLM — leave `output` empty: the
@@ -896,23 +1212,36 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("path")
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--warnings-as-errors", action="store_true")
-    parser.add_argument("--execute", action="store_true",
-                         help="actually run each 'run' step's code and check scripted output for real")
+    parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="actually run each 'run' step's code and check scripted output for real",
+    )
     parser.add_argument("--no-run-cache", action="store_true")
-    parser.add_argument("--allow-unsafe-exec", action="store_true",
-                         help="skip the source safety gate (only for scripts you trust completely)")
-    parser.add_argument("--fill-outputs", action="store_true",
-                        help="run every 'run' step and write its real output into empty "
-                             "'output' fields, saving the script (implies --execute)")
-    parser.add_argument("--refill", action="store_true",
-                        help="with --fill-outputs, overwrite outputs that are already written")
+    parser.add_argument(
+        "--allow-unsafe-exec",
+        action="store_true",
+        help="skip the source safety gate (only for scripts you trust completely)",
+    )
+    parser.add_argument(
+        "--fill-outputs",
+        action="store_true",
+        help="run every 'run' step and write its real output into empty "
+        "'output' fields, saving the script (implies --execute)",
+    )
+    parser.add_argument(
+        "--refill",
+        action="store_true",
+        help="with --fill-outputs, overwrite outputs that are already written",
+    )
     args = parser.parse_args(argv)
 
     with open(args.path, encoding="utf-8") as f:
         data = json.load(f)
 
     runner_cfg = code_runner.RunnerConfig(
-        use_cache=not args.no_run_cache, allow_unsafe=args.allow_unsafe_exec,
+        use_cache=not args.no_run_cache,
+        allow_unsafe=args.allow_unsafe_exec,
     )
     if args.fill_outputs:
         filled, notes = fill_outputs(data, runner_cfg, refill=args.refill)
@@ -925,8 +1254,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[fill] wrote {filled} output(s) into {args.path}")
         args.execute = True
     report = validate_script(
-        data, warnings_as_errors=args.warnings_as_errors,
-        execute=args.execute, runner_cfg=runner_cfg,
+        data,
+        warnings_as_errors=args.warnings_as_errors,
+        execute=args.execute,
+        runner_cfg=runner_cfg,
     )
 
     if args.json:

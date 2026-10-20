@@ -50,8 +50,16 @@ DEFAULT_SET = os.environ.get("SYNC_VIDEO_ICON_SET") or "mdi"
 #: Consulted, in order, when a concept search has to pick among sets. Every one
 #: of these is a coherent outline family; the search falls back to whatever
 #: Iconify ranks first only if none of them match.
-PREFERRED_SETS = ("mdi", "tabler", "ph", "material-symbols", "carbon",
-                  "healthicons", "game-icons", "lucide")
+PREFERRED_SETS = (
+    "mdi",
+    "tabler",
+    "ph",
+    "material-symbols",
+    "carbon",
+    "healthicons",
+    "game-icons",
+    "lucide",
+)
 
 API = "https://api.iconify.design"
 #: A bare urlopen gets HTTP 403 from the API — it requires a User-Agent.
@@ -207,15 +215,13 @@ def resolve(query: str) -> Path | None:
         return None
 
     if icon_set:
-        return _local(icon_set, name) or (
-            _fetch_svg(icon_set, name) if fetch_enabled() else None)
+        return _local(icon_set, name) or (_fetch_svg(icon_set, name) if fetch_enabled() else None)
 
     # Unpinned. Try the OUTLINE variant first: these diagrams are neon strokes
     # on a dark ground, and mdi ships both `beaker` (solid) and
     # `beaker-outline`. Asking for the solid one by default dropped filled
     # blobs into a line-art frame.
-    candidates = [name] if name.endswith(("-outline", "-outlined")) else [
-        f"{name}-outline", name]
+    candidates = [name] if name.endswith(("-outline", "-outlined")) else [f"{name}-outline", name]
     for cand in candidates:
         hit = _local(DEFAULT_SET, cand)
         if hit:

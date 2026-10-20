@@ -52,6 +52,7 @@ uv run gen_script.py "<topic>" --project <slug> --explain   # allow slides/diagr
 uv run gen_script.py "<topic>" --project <slug> --stack django  # framework lesson
 
 uv run ruff check .                  # lint (--fix to apply)
+uv run ruff format .                 # format (CI runs --check)
 uv run pyright                       # types
 uv run pytest -q -m "not network"    # tests, minus the provider ones
 ```
@@ -68,7 +69,7 @@ it's fine.
 
 ## Engine changes must stay green
 
-`ruff check .`, `pyright` and `pytest -m "not network"` all pass on `main`, and
+`ruff check .`, `ruff format --check .`, `pyright` and `pytest -m "not network"` all pass on `main`, and
 CI runs them on every pull request. Keep it that way — this repo has no
 known-red baseline to hide behind. Both tools are configured in
 `pyproject.toml`, with a written reason beside every carve-out; extend the

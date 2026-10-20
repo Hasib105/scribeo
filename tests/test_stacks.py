@@ -37,7 +37,17 @@ from workspace import Workspace
 
 def test_every_shipped_stack_loads():
     names = stacks.available()
-    assert {"python", "django", "fastapi", "flask", "node", "express", "react-vite", "go", "rust"} <= set(names)
+    assert {
+        "python",
+        "django",
+        "fastapi",
+        "flask",
+        "node",
+        "express",
+        "react-vite",
+        "go",
+        "rust",
+    } <= set(names)
     for name in names:
         stack = stacks.load(name)
         assert languages.by_name(stack.language) is not None, name
@@ -45,11 +55,11 @@ def test_every_shipped_stack_loads():
 
 def test_extends_appends_lists_and_overrides_scalars():
     django = stacks.load("django")
-    assert django.language == "python"                 # inherited
+    assert django.language == "python"  # inherited
     assert django.resolved_packages() == ("pytest", "django~=5.1.0")
     assert django.resolved_packages("4.2") == ("pytest", "django~=4.2.0")
     assert "__pycache__" in django.ignore and "db.sqlite3" in django.ignore
-    assert django.ready                                 # its own
+    assert django.ready  # its own
 
 
 def test_bad_stack_names_and_loops_are_errors():
@@ -64,12 +74,14 @@ def test_bad_stack_names_and_loops_are_errors():
 
 def test_stack_cli_resolves_as_a_tool_and_launchers_still_win():
     bins = frozenset({"uvicorn", "python"})
-    plan, reason = languages.resolve_command("uvicorn main:app --port 8000", {"main.py": ""},
-                                             extra_bins=bins, bins_language="python")
+    plan, reason = languages.resolve_command(
+        "uvicorn main:app --port 8000", {"main.py": ""}, extra_bins=bins, bins_language="python"
+    )
     assert plan is not None, reason
     assert plan.toolchain.passthrough and plan.args == ("main:app", "--port", "8000")
-    plan, _ = languages.resolve_command("python main.py", {"main.py": ""},
-                                        extra_bins=bins, bins_language="python")
+    plan, _ = languages.resolve_command(
+        "python main.py", {"main.py": ""}, extra_bins=bins, bins_language="python"
+    )
     assert plan is not None and not plan.toolchain.passthrough
     plan, reason = languages.resolve_command("uvicorn main:app", {"main.py": ""})
     assert plan is None  # outside a stack workspace it is not a command at all
@@ -155,17 +167,21 @@ class _FakeClient:
 
 
 def test_patch_repair_sends_and_takes_only_failing_steps():
-    data = {"title": "t", "files": {"a.py": ""}, "steps": [
-        {"action": "create", "file": "a.py", "add": "x = 1\n", "say": "one"},
-        {"action": "type", "file": "a.py", "add": "y = 2\n", "say": "two"},
-        {"action": "type", "file": "a.py", "add": "z = 3\n", "say": "three"},
-    ]}
+    data = {
+        "title": "t",
+        "files": {"a.py": ""},
+        "steps": [
+            {"action": "create", "file": "a.py", "add": "x = 1\n", "say": "one"},
+            {"action": "type", "file": "a.py", "add": "y = 2\n", "say": "two"},
+            {"action": "type", "file": "a.py", "add": "z = 3\n", "say": "three"},
+        ],
+    }
     report = vs.Report([vs.Issue("error", "E-X", 2, "say", "bad narration")])
     fixed = {"action": "type", "file": "a.py", "add": "z = 3\n", "say": "z is three"}
     client = _FakeClient({"steps": {"2": fixed, "0": {"action": "bogus"}}})
     usage: dict = {}
     out = gen_script.call_groq_patch(client, data, report, usage)
-    assert out == {2: fixed}                       # only the failing index is taken
+    assert out == {2: fixed}  # only the failing index is taken
     prompt = client.prompts[0]
     assert '"z = 3\\n"' in prompt and "x = 1" not in prompt  # step 0 never sent
     assert usage == {"calls": 1, "prompt": 120, "completion": 40}
@@ -178,8 +194,7 @@ def test_stack_env_can_unset_virtual_env():
     assert dict(uv.env)["VIRTUAL_ENV"] == ""
     ws = Workspace()
     try:
-        ws.stack_env = stacks.StackEnv(
-            uv, "", Path("."), env=(("VIRTUAL_ENV", "/x/venv"), *uv.env))
+        ws.stack_env = stacks.StackEnv(uv, "", Path("."), env=(("VIRTUAL_ENV", "/x/venv"), *uv.env))
         python = languages.by_name("python")
         assert python is not None
         env = cr._build_env(ws.root, python.tools[0], ws)
