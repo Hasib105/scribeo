@@ -261,9 +261,11 @@ def terminal_plan(data: dict) -> list[tuple[bool, str]] | None:
     predates this keeps.
 
     In "auto" the terminal appears when its output is the point (`run`,
-    `request`), stays while the narration is still on that output (`open`,
-    view steps), and collapses when code is typed again. A dev server's
-    startup log is noise: `serve` shows a badge instead, `stop` removes it.
+    `request`, and a dev server's `serve`/`stop` — `runserver` printing its
+    address and `^C` handing the prompt back are what a viewer needs to see),
+    stays while the narration is still on that output (`open`, view steps),
+    and collapses when code is typed again. While a server runs, a badge says
+    so even with the terminal collapsed; `stop` removes it.
     """
     # The notebook layout has no collapsible terminal, so it keeps the classic
     # panel; every VS Code layout shows the terminal only when a step needs it.
@@ -280,9 +282,9 @@ def terminal_plan(data: dict) -> list[tuple[bool, str]] | None:
             badge = ""
         if step.get("terminal") is not None:
             shown = bool(step["terminal"])
-        elif action in ("run", "request"):
+        elif action in TERMINAL_ACTIONS:
             shown = True
-        elif action in ("create", "type", "serve", "stop"):
+        elif action in ("create", "type"):
             shown = False
         plan.append((shown, badge))
     return plan

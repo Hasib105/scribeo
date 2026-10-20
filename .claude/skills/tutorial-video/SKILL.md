@@ -237,9 +237,14 @@ them the validator warns and the video holds the editor instead.
 Every VS Code script defaults to `"terminal": "auto"` (the Jupyter layout keeps
 its classic panel): the terminal panel is
 hidden while code is typed (the editor gets the full height), slides in for
-`run` and `request` output, stays while the narration is still on that
-output, and collapses at the next code change. `serve` shows a small
-"● running · localhost:PORT" badge instead of startup logs. Force it per step
+`run`, `request`, `serve` and `stop` output, stays while the narration is
+still on that output, and collapses at the next code change. Commands are
+typed at the prompt like a person would (Enter, then the output streams in
+line by line and a fresh prompt returns), so a `serve` step shows
+`python manage.py runserver` being typed and its real startup log; while the
+server runs a small "● running · localhost:PORT" badge stays even with the
+terminal collapsed, and `stop` shows `^C` and the prompt coming back. A plain
+file can run as `uv run main.py` as well as `python main.py`. Force it per step
 with `"terminal": true/false`, or keep the classic always-on panel with
 top-level `"terminal": "show"`.
 
