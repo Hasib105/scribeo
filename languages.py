@@ -151,7 +151,10 @@ LANGUAGES: tuple[Language, ...] = (
         name="python", exts=(".py", ".pyw", ".pyi"), lexer="python",
         scope_keywords=_PY_SCOPE, gate="ast",
         toolchains=(Toolchain(
-            launchers=(("python",), ("python3",), ("py",)),
+            # `uv run main.py` is how a modern project runs a script; for a
+            # lone file it prints exactly what `python main.py` does. In a
+            # `uv` stack the real uv binary wins (see resolve_command).
+            launchers=(("python",), ("python3",), ("py",), ("uv", "run")),
             probe=("{python}", "-VV"),
             run=("{python}", "-E", "-s", "-B", "{file}"),
             env=_PY_ENV,
@@ -562,6 +565,10 @@ _SHELL_META = re.compile(r"[|&;<>$`\n\r]")
 _SAFE_FLAG = re.compile(r"^-(?:o|O[0-3sgz]?|W[\w-]+|std=[\w+:.-]+|g|pedantic|f[\w-]+|I|l[\w-]+)$")
 _ARTIFACT = re.compile(r"^(?:\./|\.\\)?([A-Za-z_][\w.-]*?)(?:\.exe)?$")
 
+#: Launchers registered as a shorthand for a real tool (`uv run x.py` → python).
+#: When a stack installs that tool, the tool itself runs instead.
+_STACK_FIRST = frozenset({"uv"})
+
 PHASE_BOTH = "both"          # compile if needed, then run: `python x.py`, `go run x.go`
 PHASE_COMPILE = "compile"    # compiler only, show its diagnostics: `gcc x.c -o x`
 PHASE_ARTIFACT = "artifact"  # run what a previous compile step produced: `./x`
@@ -663,6 +670,8 @@ def resolve_command(cmd: str, files, *, extra_bins: frozenset[str] = frozenset()
 
     match = _launcher_match(parts)
     stack_lang = by_name(bins_language)
+    if match is not None and parts[0] in _STACK_FIRST and parts[0] in extra_bins:
+        match = None  # a lesson about uv runs the real `uv run`, venv and all
     if match is None and parts[0] in extra_bins and stack_lang is not None:
         return _resolve_tool(stack_lang, _stack_tool(parts[0]), parts[:1], parts[1:], files)
     if match is None:

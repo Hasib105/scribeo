@@ -15,6 +15,7 @@ ignore = ["uv-*.lock"]
 normalize = ['Started server process \[\d+\]', 'Finished server process \[\d+\]', 'file:///\S+', 'Using CPython \S+ interpreter at: \S+', 'Using CPython \S+',
              'Python 3\.\d+\.\d+', 'cpython-3\.\d+\.\d+\S*', 'dist[\\/]\S+']
 notes = """`uv` and `uvx` are runnable commands, run in the workspace root: use
-`uv init --name <n> --author-from none` (no folder argument). Open what uv
+`uv init --no-package --name <n> --author-from none` (no folder argument;
+uv 0.13+ makes a packaged src/ layout without `--no-package`, so there is no main.py). Open what uv
 generates (pyproject.toml, uv.lock) instead of retyping it. Never use
 `uv tool install`, `uv publish` or `uv self update` — they change the machine."""
