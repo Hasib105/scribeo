@@ -1040,7 +1040,7 @@ EXPLORER_SECTIONS = ("OUTLINE", "TIMELINE")
 
 
 def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
-                   font, bold_font, tiny_font):
+                   font, bold_font, tiny_font, fresh=frozenset()):
     """The left pane: EXPLORER title bar, workspace root, indented file tree
     (only the active file's folders open, no `.git`).
 
@@ -1096,9 +1096,16 @@ def _draw_explorer(img, draw, files, active_file, workspace, x1, y0, y1,
         else:
             _paste_file_icon(img, icon_x, cy - ICON_W // 2, path)
         label_x = icon_x + ICON_W + 7
-        draw.text((label_x, ty + 4),
-                  _truncate_right(label, font, x1 - label_x - 10),
-                  fill=(TEXT if is_active else TREE_FG), font=font)
+        is_fresh = path in fresh if kind == "file" else any(f.startswith(path + "/") for f in fresh)
+        if is_fresh:
+            draw.text((label_x, ty + 4), _truncate_right(label, font, x1 - label_x - 34),
+                      fill=GREEN, font=font)
+            if kind == "file":
+                draw.text((x1 - 22, ty + 4), "U", fill=GREEN, font=font)
+        else:
+            draw.text((label_x, ty + 4),
+                      _truncate_right(label, font, x1 - label_x - 10),
+                      fill=(TEXT if is_active else TREE_FG), font=font)
         ty += TREE_ROW_H
 
 
@@ -1973,7 +1980,7 @@ def _vs_sidebar_width():
 
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
                             focus=None, run_pressed=False, show_terminal=True, badge="",
-                            term_cursor=False):
+                            term_cursor=False, tabs=None, fresh=None):
     """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout.
 
     `show_terminal=False` collapses the terminal and gives the editor the full
@@ -1989,6 +1996,11 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     small_font = load_font(UI_FONT_SMALL)
     tiny_font = load_font(UI_FONT_TINY)
 
+    # A file a command created is in the explorer but not open until a step
+    # opens it; with nothing open the editor is empty, as in a fresh window.
+    open_tabs = [f for f in tabs if f in files] if tabs is not None else list(files.keys())
+    if tabs is not None and active_file not in open_tabs:
+        active_file = ""
     active_source = files.get(active_file, "")
     code_font_size = _code_font_size(_line_count(active_source))
     code_font = load_mono_font(code_font_size)
@@ -2015,13 +2027,14 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     # ---- explorer sidebar (landscape only) ----
     if sidebar_w:
         _draw_explorer(img, draw, files, active_file, title, sidebar_w, VS_HEADER_H, HEIGHT,
-                       small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font)
+                       small_font, load_font(UI_FONT_SMALL, bold=True), tiny_font,
+                       fresh=frozenset(fresh or ()))
 
     # ---- tab strip + run button ----
     draw.rectangle([(sidebar_w, tabs_y0), (WIDTH, tabs_y0 + VS_TAB_H)], fill=panel)
     run_w = _run_button_width(small_font)
     _draw_tab_strip(
-        img, draw, list(files.keys()), active_file, small_font,
+        img, draw, open_tabs, active_file, small_font,
         sidebar_w, tabs_y0, VS_TAB_H, WIDTH - sidebar_w - run_w - 24,
         panel, muted, accent, ACTIVE_ROW,
     )
@@ -2033,14 +2046,15 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
     # ---- breadcrumb (enclosing class/def) ----
     draw.rectangle([(sidebar_w, bc_y0), (WIDTH, bc_y0 + VS_BREADCRUMB_H)], fill=bg)
-    chain = _scope_chain(active_source, max(1, _line_count(active_source)), active_file or "")
-    crumb_x = sidebar_w + 16
-    _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
-                     active_file)
-    crumb_x += ICON_W + 8
-    crumb = " › ".join(list(active_file.split("/")) + list(chain))
-    crumb = _truncate_left(crumb, tiny_font, WIDTH - crumb_x - 16)
-    draw.text((crumb_x, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
+    if active_file:
+        chain = _scope_chain(active_source, max(1, _line_count(active_source)), active_file)
+        crumb_x = sidebar_w + 16
+        _paste_file_icon(img, crumb_x, bc_y0 + (VS_BREADCRUMB_H - ICON_W) // 2,
+                         active_file)
+        crumb_x += ICON_W + 8
+        crumb = " › ".join(list(active_file.split("/")) + list(chain))
+        crumb = _truncate_left(crumb, tiny_font, WIDTH - crumb_x - 16)
+        draw.text((crumb_x, bc_y0 + 7), crumb, fill=muted, font=tiny_font)
     draw.line([(sidebar_w, editor_y0), (WIDTH, editor_y0)], fill=CELL_BORDER, width=1)
 
     # ---- editor pane ----
@@ -2049,13 +2063,14 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     text_x0 = box_x0 + CELL_PAD_X + gutter_w + 8
     text_x1 = box_x1 - CELL_PAD_X - 8
     wrap_w = _editor_wrap_chars_for(code_font, text_x0, text_x1)
-    _draw_code_in_cell(
-        draw, active_source, cursor,
-        (box_x0, editor_y0, box_x1, editor_y1),
-        code_font, line_h, wrap_w=wrap_w,
-        active=True, text_color=text_color, muted=muted, accent=accent,
-        min_y=editor_y0, max_y=editor_y1, filename=active_file or "",
-    )
+    if active_file or tabs is None:  # nothing open: an empty editor, no gutter
+        _draw_code_in_cell(
+            draw, active_source, cursor,
+            (box_x0, editor_y0, box_x1, editor_y1),
+            code_font, line_h, wrap_w=wrap_w,
+            active=True, text_color=text_color, muted=muted, accent=accent,
+            min_y=editor_y0, max_y=editor_y1, filename=active_file or "",
+        )
 
     # ---- terminal panel ----
     if not show_terminal:
@@ -2087,7 +2102,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
 
 def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
                      focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE, chrome=None,
-                     term_cursor=False):
+                     term_cursor=False, tabs=None, fresh=None):
     """Single JSON cache key covering every parameter. `chrome` is
     (show_terminal, badge) from script_model.terminal_plan, or None for the
     classic always-on terminal."""
@@ -2100,8 +2115,13 @@ def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
              "run_pressed": bool(run_pressed), "cells": cells, "ide": ide}
     if chrome is not None:
         state["chrome"] = [bool(chrome[0]), str(chrome[1])]
-    if term_cursor:  # only when set, so every older frame keeps its cache key
+    # Only when set, so every older frame keeps its cache key.
+    if term_cursor:
         state["term_cursor"] = True
+    if tabs is not None:  # files open as tabs; None means every file
+        state["tabs"] = list(tabs)
+    if fresh:  # files a command just created, marked in the explorer
+        state["fresh"] = sorted(fresh)
     key = json.dumps(state, sort_keys=True, ensure_ascii=False)
     return _render_ide_cached(key)
 
@@ -2119,6 +2139,7 @@ def _render_ide_cached(state_key):
             run_pressed=state.get("run_pressed", False),
             show_terminal=show_terminal, badge=badge,
             term_cursor=bool(state.get("term_cursor")),
+            tabs=state.get("tabs"), fresh=state.get("fresh"),
         )
     else:
         img = render_ide_image(
@@ -2886,7 +2907,8 @@ def _notebook_view(completed_cells, active_code, cursor="", running=False, exec_
 
 
 def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None,
+                   tabs=None):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
 
     `completed_cells` are prior problems already run (each with its own Out[]).
@@ -2949,19 +2971,20 @@ def make_type_clip(title, files, active_file, terminal_lines, add_code, audio_cl
         return frame_from_state(
             title, snap, active_file,
             terminal_lines if ide == "vscode" else [],
-            cursor=cursor, focus=focus, cells=cells, ide=ide, chrome=chrome,
+            cursor=cursor, focus=focus, cells=cells, ide=ide, chrome=chrome, tabs=tabs,
         )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
 
 
 def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
-                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None):
+                   focus=None, completed_cells=None, active_code="", ide=DEFAULT_IDE, chrome=None,
+                   tabs=None):
     duration = snap_duration(audio_clip.duration or 0.5)
     cells = _notebook_view(completed_cells or [], active_code if active_code is not None else "")
     frame = frame_from_state(
         title, dict(files), active_file, list(terminal_lines or []),
-        focus=focus, cells=cells, ide=ide, chrome=chrome,
+        focus=focus, cells=cells, ide=ide, chrome=chrome, tabs=tabs,
     )
 
     def make_frame(_t):
@@ -2972,26 +2995,31 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
                   focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE,
-                  chrome=None, label_after="", prompt_after=True):
+                  chrome=None, label_after="", prompt_after=True, tabs=None, files_after=None):
     """Run a command. In a notebook, Out[n] appears at once. In VS Code the
     command is typed at the prompt like a person would, Enter, its output
     streams in, and a fresh prompt comes back (`prompt_after=False` while a
-    dev server keeps the terminal)."""
+    dev server keeps the terminal). Files the command wrote (`files_after`)
+    reach the explorer when it finishes, marked as new, not before."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
     cell_out = output if output is not None else ""
 
     if ide == "vscode" and cmd:
-        frame_at = _terminal_timeline(
+        frame_at, done = _terminal_timeline(
             list(terminal_before or []), cmd, cell_out, duration,
             label_after=label_after, prompt_after=prompt_after,
         )
+        after = dict(files_after) if files_after is not None else files_snapshot
+        fresh = sorted(set(after) - set(files_snapshot))
 
         def make_terminal_frame(t):
             lines, show_cursor = frame_at(float(t))
+            finished = float(t) >= done
             return frame_from_state(
-                title, files_snapshot, active_file, lines,
+                title, after if finished else files_snapshot, active_file, lines,
                 focus=focus, ide=ide, chrome=chrome, term_cursor=show_cursor,
+                tabs=tabs, fresh=fresh if finished else None,
             )
 
         return VideoClip(make_terminal_frame, duration=duration).with_fps(FPS)
@@ -3030,7 +3058,8 @@ TERM_LINE_GAP = 0.06      # between output lines
 
 
 def _terminal_timeline(before, cmd, output, duration, *, label_after="", prompt_after=True):
-    """Frame state for a typed command: t -> (terminal lines, cursor shown)."""
+    """Frame state for a typed command: (t -> (terminal lines, cursor shown),
+    the time its output is complete)."""
     history = list(before)
     if history and _is_idle_prompt(history[-1]):
         history.pop()
@@ -3073,7 +3102,7 @@ def _terminal_timeline(before, cmd, output, duration, *, label_after="", prompt_
             return ([*lines, after])[-rows:], blink(t - done)
         return lines[-rows:], False
 
-    return frame_at
+    return frame_at, done
 
 # ============================================================================
 # Main pipeline
@@ -3206,6 +3235,9 @@ def main():
     
     # Prepare clip generation tasks
     clip_tasks = []
+    # Files open as editor tabs: what the lesson created or opened. A file a
+    # command wrote (`uv init`, `startproject`) is only in the explorer.
+    opened: list[str] = list(files)
     # A script that opts into a persistent workspace gets one per pass; the
     # second pass replays the first from the run cache (see workspace.py).
     plan_ws = stacks.open_workspace(data)
@@ -3224,12 +3256,16 @@ def main():
 
         # An IDE action is what brings its file into existence on screen; a
         # view step (slide/diagram/…) must not, or a `slide` before the first
-        # `create` would open that file's tab early.
-        if action in sm.CODE_ACTIONS and target:
+        # `create` would open that file's tab early. Neither may a terminal
+        # command: `uv init` makes main.py, the editor doesn't (as simulate()).
+        terminal = action in sm.TERMINAL_ACTIONS
+        if action in sm.CODE_ACTIONS and target and not (terminal and target not in files):
             files.setdefault(target, "")
+            if not terminal and target not in opened:
+                opened.append(target)
 
         # If switching to a new file/module, start a fresh notebook session
-        if (action == "create" or (target and target != active_file)):
+        if target and target in files and (action == "create" or target != active_file):
             files.setdefault(target, "")
             active_file = target
             completed_cells = []
@@ -3240,7 +3276,7 @@ def main():
         clip_tasks.append((
             step, dict(files), active_file, list(terminal_lines),
             list(completed_cells), active_cell_code, audio_paths[i], states, i,
-            prev_full_output, next_exec,
+            prev_full_output, next_exec, list(opened),
         ))
         
         # Update state for next step
@@ -3300,7 +3336,9 @@ def main():
     for i, task in enumerate(clip_tasks):
         (step, files_state, active_file, terminal_lines, completed_cells,
          active_cell_code, audio_path, states, step_index,
-         prev_full_output, exec_n) = task
+         prev_full_output, exec_n, tabs) = task
+        if ide != "vscode":
+            tabs = None  # the notebook layout has no tab strip to keep apart
         step_chrome = chrome_plan[step_index] if chrome_plan is not None else None
         action = step.get("action", "type")
 
@@ -3329,7 +3367,7 @@ def main():
             elif action == "browser":
                 clip = make_hold_clip(
                     title, files_state, active_file, terminal_lines, audio,
-                    completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                    completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome, tabs=tabs,
                 )
             elif action in VIEW_ACTIONS:
                 reveal = step.get("reveal", "progressive")
@@ -3371,7 +3409,7 @@ def main():
                         files_state[target] = ""
                     clip = make_hold_clip(
                         title, files_state, target, terminal_lines, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome, tabs=tabs,
                     )
                 elif action == "create":
                     if target not in files_state:
@@ -3380,15 +3418,16 @@ def main():
                         cell_add = _notebook_cell_add(add_code, active_cell_code)
                         clip = make_type_clip(
                             title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome, tabs=tabs,
                         )
                     else:
                         clip = make_hold_clip(
                             title, files_state, target, terminal_lines, audio, focus=focus,
-                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                            completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome, tabs=tabs,
                         )
                 elif action in sm.TERMINAL_ACTIONS:
                     real_output = output
+                    files_before = dict(files_state)
                     if EXECUTE_RUN_STEPS and cmd:
                         _show_execute_banner()
                         result = code_runner.run_step(
@@ -3411,7 +3450,8 @@ def main():
                     if not active_cell_code.strip():
                         active_cell_code = files_state.get(target, "")
                     clip = make_run_clip(
-                        title, files_state, target, terminal_lines, cmd, cell_output, audio,
+                        title, files_before if ide == "vscode" else files_state, target,
+                        terminal_lines, cmd, cell_output, audio,
                         focus=focus,
                         completed_cells=completed_cells,
                         active_code=active_cell_code,
@@ -3419,6 +3459,7 @@ def main():
                         ide=ide, chrome=step_chrome,
                         label_after=after_labels.get(step_index, ""),
                         prompt_after=action != "serve",
+                        tabs=tabs, files_after=dict(files_state),
                     )
                 else:  # type
                     if target not in files_state:
@@ -3426,7 +3467,7 @@ def main():
                     cell_add = _notebook_cell_add(add_code, active_cell_code)
                     clip = make_type_clip(
                         title, files_state, target, terminal_lines, cell_add, audio, focus=focus,
-                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome,
+                        completed_cells=completed_cells, active_code=active_cell_code, ide=ide, chrome=step_chrome, tabs=tabs,
                     )
             
             video_clips.append(sync_clip_to_audio(clip, audio))
