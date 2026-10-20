@@ -58,3 +58,19 @@ def test_a_file_a_command_made_is_in_the_explorer_not_a_tab():
     assert (with_tabs != all_tabs).any()  # README.md has no tab of its own
     nothing_open = svg.frame_from_state("t", files, "main.py", ["$ "], ide="vscode", tabs=[])
     assert (nothing_open != with_tabs).any()
+
+
+def test_rerunning_a_command_clears_the_previous_run():
+    import sync_video_gen as s
+
+    term = ["$ python a.py", "old output", "$ "]
+    s._append_command(term, "python a.py", "new output")
+    assert term == ["$ python a.py", "new output", "$ "]
+
+
+def test_a_different_command_keeps_the_scrollback():
+    import sync_video_gen as s
+
+    term = ["$ pip install x", "ok", "$ "]
+    s._append_command(term, "python a.py", "new output")
+    assert term[:2] == ["$ pip install x", "ok"]

@@ -684,6 +684,17 @@ def _is_idle_prompt(line) -> bool:
     return bool(_IDLE_PROMPT_RE.match(str(line)))
 
 
+def _is_rerun(history, cmd) -> bool:
+    """True when `cmd` is already typed on a prompt line in `history`. A person
+    re-running the same file clears the screen first, so the new output isn't
+    read against the previous run's."""
+    text = str(cmd).strip()
+    if not text or text == "^C":
+        return False
+    return any(_is_prompt_line(ln) and str(ln).split("$ ", 1)[-1].strip() == text
+               for ln in history)
+
+
 def _append_command(terminal_lines, cmd, output, *, label="", label_after="", prompt_after=True,
                     rows=8):
     """Record a finished command the way a shell shows it: typed on the idle
@@ -691,6 +702,8 @@ def _append_command(terminal_lines, cmd, output, *, label="", label_after="", pr
     the terminal (a dev server)."""
     if terminal_lines and _is_idle_prompt(terminal_lines[-1]):
         terminal_lines.pop()
+    if _is_rerun(terminal_lines, cmd):
+        terminal_lines.clear()
     if cmd:
         # Ctrl+C is echoed as `^C` on the line the server was writing, no prompt.
         terminal_lines.append(cmd if str(cmd) == "^C" else _prompt_line(cmd, label))
@@ -3078,6 +3091,8 @@ def _terminal_timeline(before, cmd, output, duration, *, label_after="", prompt_
     history = list(before)
     if history and _is_idle_prompt(history[-1]):
         history.pop()
+    if _is_rerun(history, cmd):
+        history = []
     label = getattr(cmd, "label", "")
     prefix = _prompt_line("", label)
     text = str(cmd)
