@@ -1965,13 +1965,20 @@ VS_PAD = 20
 VS_EDITOR_FRACTION = 0.60
 
 
+def _vs_bottom_pad() -> int:
+    """Empty strip kept under the last editor/terminal row. Without it the
+    final line sits on the frame edge, where a player's progress bar covers it
+    and nothing reads as having room to breathe."""
+    return max(16, round(HEIGHT * 0.05))
+
+
 def _vs_terminal_rows() -> int:
     """How many lines the VS Code terminal panel shows — the same arithmetic
     as render_ide_image_vscode, so scrolling uses the whole panel."""
     editor_y0 = VS_HEADER_H + VS_TAB_H + VS_BREADCRUMB_H
     editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
     term_top = editor_y1 + VS_TERMINAL_HEADER_H
-    return max(1, (HEIGHT - term_top - 16) // int(TERM_FONT_SIZE * 1.35))
+    return max(1, (HEIGHT - term_top - _vs_bottom_pad()) // int(TERM_FONT_SIZE * 1.35))
 
 
 def _vs_sidebar_width():
@@ -2024,7 +2031,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     # editor takes VS_EDITOR_FRACTION of it and the terminal the remainder.
     editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
     if not show_terminal:
-        editor_y1 = HEIGHT
+        editor_y1 = HEIGHT - _vs_bottom_pad()
 
     # ---- window title bar ----
     draw.rectangle([(0, 0), (WIDTH, VS_HEADER_H)], fill=panel)
@@ -2091,7 +2098,7 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
     wrapped = wrap_terminal_lines(
         list(terminal_lines or []),
         width=max(20, int((WIDTH - sidebar_w - VS_PAD * 2) / term_col)),
-        max_rows=max(1, (HEIGHT - term_top - 16) // term_line_h),
+        max_rows=max(1, (HEIGHT - term_top - _vs_bottom_pad()) // term_line_h),
     )
     ty = term_top
     for text, is_cmd in wrapped:
