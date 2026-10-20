@@ -203,7 +203,8 @@ def test_terminal_shows_only_when_needed():
              {"action": "type", "file": "main.py", "terminal": True}, {"action": "stop"}]
     plan = sm.terminal_plan({"workspace": True, "steps": steps})
     assert plan is not None
-    assert [shown for shown, _ in plan] == [False, False, True, True, False, True, True, False]
+    # serve and stop show the terminal: the server's log and ^C are the point.
+    assert [shown for shown, _ in plan] == [False, True, True, True, False, True, True, True]
     assert plan[1][1] == "running · localhost:8001" and plan[-1][1] == ""
     # The VS Code layout is "auto" with or without a workspace; the notebook
     # layout and an explicit "show" keep the classic always-on panel.

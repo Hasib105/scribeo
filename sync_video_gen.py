@@ -1,5 +1,7 @@
 import asyncio
+import bisect
 import json
+import math
 import os
 import re
 import struct
@@ -670,10 +672,51 @@ def _prompt_line(cmd, label=None) -> str:
 
 
 _PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$")
+_IDLE_PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$ ?$")
 
 
 def _is_prompt_line(line) -> bool:
     return bool(_PROMPT_RE.match(str(line)))
+
+
+def _is_idle_prompt(line) -> bool:
+    """A prompt with nothing typed on it yet — where the next command goes."""
+    return bool(_IDLE_PROMPT_RE.match(str(line)))
+
+
+def _append_command(terminal_lines, cmd, output, *, label="", label_after="", prompt_after=True,
+                    rows=8):
+    """Record a finished command the way a shell shows it: typed on the idle
+    prompt, its output, then a fresh prompt — unless the process still holds
+    the terminal (a dev server)."""
+    if terminal_lines and _is_idle_prompt(terminal_lines[-1]):
+        terminal_lines.pop()
+    if cmd:
+        # Ctrl+C is echoed as `^C` on the line the server was writing, no prompt.
+        terminal_lines.append(cmd if str(cmd) == "^C" else _prompt_line(cmd, label))
+    terminal_lines.extend((output or "").splitlines())
+    if prompt_after:
+        terminal_lines.append(_prompt_line("", label_after))
+    terminal_lines[:] = terminal_lines[-rows:]
+
+
+def _key_times(text: str, window: float) -> list[float]:
+    """When each key of `text` lands, spread over `window` seconds: uneven like a
+    person typing (a beat longer after a space or `-`), but deterministic so a
+    re-render draws the same frames."""
+    gaps = []
+    for i, _ch in enumerate(text):
+        jitter = (math.sin(i * 12.9898 + len(text) * 78.233) * 43758.5453) % 1.0
+        gap = 0.7 + 0.6 * jitter
+        if i and text[i - 1] in " -/.":
+            gap += 0.6
+        gaps.append(gap)
+    total = sum(gaps) or 1.0
+    out, acc = [], 0.0
+    for g in gaps:
+        acc += g
+        out.append(acc / total * window)
+    return out
 
 
 def _exec_count(terminal_lines) -> int | None:
@@ -1907,6 +1950,15 @@ VS_PAD = 20
 VS_EDITOR_FRACTION = 0.60
 
 
+def _vs_terminal_rows() -> int:
+    """How many lines the VS Code terminal panel shows — the same arithmetic
+    as render_ide_image_vscode, so scrolling uses the whole panel."""
+    editor_y0 = VS_HEADER_H + VS_TAB_H + VS_BREADCRUMB_H
+    editor_y1 = editor_y0 + int((HEIGHT - editor_y0) * VS_EDITOR_FRACTION)
+    term_top = editor_y1 + VS_TERMINAL_HEADER_H
+    return max(1, (HEIGHT - term_top - 16) // int(TERM_FONT_SIZE * 1.35))
+
+
 def _vs_sidebar_width():
     """Explorer width for this canvas — zero when the canvas is vertical.
 
@@ -1920,7 +1972,8 @@ def _vs_sidebar_width():
 
 
 def render_ide_image_vscode(title, files, active_file, terminal_lines=None, cursor="",
-                            focus=None, run_pressed=False, show_terminal=True, badge=""):
+                            focus=None, run_pressed=False, show_terminal=True, badge="",
+                            term_cursor=False):
     """Sidebar + tabs + breadcrumb + editor + terminal — the classic layout.
 
     `show_terminal=False` collapses the terminal and gives the editor the full
@@ -2022,12 +2075,19 @@ def render_ide_image_vscode(title, files, active_file, terminal_lines=None, curs
         fill = green if is_cmd else ((STATUS_COLORS and _status_color(text)) or text_color)
         draw.text((sidebar_w + VS_PAD, ty), _drawable(text, term_font), fill=fill, font=term_font)
         ty += term_line_h
+    if term_cursor:
+        # A block cursor after the last line, where the next key lands.
+        last = _drawable(wrapped[-1][0], term_font) if wrapped else ""
+        cx = sidebar_w + VS_PAD + int(term_font.getlength(last))
+        cy = (ty - term_line_h) if wrapped else term_top
+        draw.rectangle([(cx + 2, cy + 3), (cx + 2 + int(term_col), cy + term_line_h - 5)], fill=text_color)
 
     return img
 
 
 def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
-                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE, chrome=None):
+                     focus=None, run_pressed=False, cells=None, ide=DEFAULT_IDE, chrome=None,
+                     term_cursor=False):
     """Single JSON cache key covering every parameter. `chrome` is
     (show_terminal, badge) from script_model.terminal_plan, or None for the
     classic always-on terminal."""
@@ -2040,6 +2100,8 @@ def frame_from_state(title, files, active_file, terminal_lines=None, cursor="",
              "run_pressed": bool(run_pressed), "cells": cells, "ide": ide}
     if chrome is not None:
         state["chrome"] = [bool(chrome[0]), str(chrome[1])]
+    if term_cursor:  # only when set, so every older frame keeps its cache key
+        state["term_cursor"] = True
     key = json.dumps(state, sort_keys=True, ensure_ascii=False)
     return _render_ide_cached(key)
 
@@ -2056,6 +2118,7 @@ def _render_ide_cached(state_key):
             focus=tuple(focus) if focus else None,
             run_pressed=state.get("run_pressed", False),
             show_terminal=show_terminal, badge=badge,
+            term_cursor=bool(state.get("term_cursor")),
         )
     else:
         img = render_ide_image(
@@ -2909,24 +2972,37 @@ def make_hold_clip(title, files, active_file, terminal_lines, audio_clip,
 
 def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio_clip,
                   focus=None, completed_cells=None, active_code="", exec_n=1, ide=DEFAULT_IDE,
-                  chrome=None):
-    """Run the active cell: Out[n] appears immediately (no running… delay)."""
+                  chrome=None, label_after="", prompt_after=True):
+    """Run a command. In a notebook, Out[n] appears at once. In VS Code the
+    command is typed at the prompt like a person would, Enter, its output
+    streams in, and a fresh prompt comes back (`prompt_after=False` while a
+    dev server keeps the terminal)."""
     duration = snap_duration(audio_clip.duration or 0.5)
     files_snapshot = dict(files)
-    completed_snap = [dict(c) for c in (completed_cells or [])]
-    active = active_code or ""
     cell_out = output if output is not None else ""
+
+    if ide == "vscode" and cmd:
+        frame_at = _terminal_timeline(
+            list(terminal_before or []), cmd, cell_out, duration,
+            label_after=label_after, prompt_after=prompt_after,
+        )
+
+        def make_terminal_frame(t):
+            lines, show_cursor = frame_at(float(t))
+            return frame_from_state(
+                title, files_snapshot, active_file, lines,
+                focus=focus, ide=ide, chrome=chrome, term_cursor=show_cursor,
+            )
+
+        return VideoClip(make_terminal_frame, duration=duration).with_fps(FPS)
+
+    completed_snap = [dict(c) for c in (completed_cells or [])]
     # Instant result — cell already has its Out[] for the whole clip.
     cells = _notebook_view(
-        completed_snap, active, exec_n=exec_n, output=cell_out,
+        completed_snap, active_code or "", exec_n=exec_n, output=cell_out,
     )
-
-    # vscode mode has no cells — the terminal panel shows this run's own
-    # `$ cmd` + output appended to what was already on screen.
     term_after = list(terminal_before or [])
     if ide == "vscode":
-        if cmd:
-            term_after.append(_prompt_line(cmd))
         term_after.extend((cell_out or "").splitlines())
         term_after = term_after[-TERM_ROWS_DEFAULT:]
 
@@ -2942,6 +3018,62 @@ def make_run_clip(title, files, active_file, terminal_before, cmd, output, audio
         )
 
     return VideoClip(make_frame, duration=duration).with_fps(FPS)
+
+
+#: Terminal pacing. A person types a command at ~20 keys/s, pauses, hits
+#: Enter; output then arrives line by line, quickly — but never so slowly that
+#: the narration ends before the result is on screen.
+TERM_TYPE_CPS = 20.0
+TERM_PROMPT_WAIT = 0.35   # cursor blinks at the empty prompt before typing
+TERM_ENTER_PAUSE = 0.25   # finished line, then Enter
+TERM_LINE_GAP = 0.06      # between output lines
+
+
+def _terminal_timeline(before, cmd, output, duration, *, label_after="", prompt_after=True):
+    """Frame state for a typed command: t -> (terminal lines, cursor shown)."""
+    history = list(before)
+    if history and _is_idle_prompt(history[-1]):
+        history.pop()
+    label = getattr(cmd, "label", "")
+    prefix = _prompt_line("", label)
+    text = str(cmd)
+    out_lines = (output or "").splitlines()
+    rows = _vs_terminal_rows()
+
+    # `^C` is one keystroke, not something typed; it lands on the server's log.
+    typed = text != "^C"
+    wait = TERM_PROMPT_WAIT if typed else 0.15
+    type_window = min(len(text) / TERM_TYPE_CPS, max(0.4, duration * 0.35)) if typed else 0.0
+    keys = _key_times(text, type_window) if typed else []
+    enter = wait + type_window + (TERM_ENTER_PAUSE if typed else 0.0)
+    first = enter + 0.15
+    gap = TERM_LINE_GAP
+    if out_lines:
+        gap = min(gap, max(0.01, duration * 0.3 - 0.15) / len(out_lines))
+    done = first + gap * max(0, len(out_lines) - 1)
+    after = _prompt_line("", label_after if label_after else label)
+
+    def blink(t):
+        return int(t * 2.2) % 2 == 0
+
+    def frame_at(t):
+        if t < enter:
+            if t < wait:
+                shown = 0
+                cursor = blink(t)
+            else:
+                shown = bisect.bisect_right(keys, t - wait) if typed else len(text)
+                cursor = True
+            line = prefix + text[:shown] if typed else text
+            return ([*history, line])[-rows:], cursor
+        lines = [*history, _prompt_line(cmd, label) if typed else text]
+        if t >= first and out_lines:
+            lines += out_lines[: min(len(out_lines), int((t - first) / gap) + 1)]
+        if t >= done + 0.1 and prompt_after:
+            return ([*lines, after])[-rows:], blink(t - done)
+        return lines[-rows:], False
+
+    return frame_at
 
 # ============================================================================
 # Main pipeline
@@ -3079,6 +3211,7 @@ def main():
     plan_ws = stacks.open_workspace(data)
     chrome_plan = sm.terminal_plan(data)  # None: classic always-on terminal
     prompt_labels: dict[int, str] = {}  # step index -> venv shown in the prompt
+    after_labels: dict[int, str] = {}   # step index -> venv on the prompt that follows
     serve_cmd = ""  # the running server's command, for the port a request shows
     for i, step in enumerate(steps):
         action = step.get("action", "type")
@@ -3146,14 +3279,16 @@ def main():
             next_exec += 1
             prev_full_output = full_output
 
-            # With an auto terminal a server's startup/shutdown log is shown as
-            # a badge, so it never becomes history the next request scrolls past.
-            if not (chrome_plan is not None and action in ("serve", "stop")):
-                if cmd:
-                    terminal_lines.append(_prompt_line(cmd, label))
-                for line in (full_output or "").splitlines():
-                    terminal_lines.append(line)
-                terminal_lines[:] = terminal_lines[-8:]
+            after_labels[i] = plan_ws.venv_label if plan_ws is not None else ""
+            if ide == "vscode":
+                # The same text the step's own clip shows (see the second pass),
+                # so a server's timestamp doesn't change between two steps. A dev
+                # server keeps the terminal: no prompt until it is stopped.
+                _append_command(terminal_lines, cmd, output or real_output, label=label,
+                                label_after=after_labels[i], prompt_after=action != "serve",
+                                rows=_vs_terminal_rows())
+            else:
+                _append_command(terminal_lines, cmd, full_output, label=label, prompt_after=False)
 
     if plan_ws is not None:
         plan_ws.close()  # frees a server's port before the second pass starts its own
@@ -3268,6 +3403,11 @@ def main():
                     cell_output, _ = _resolve_run_output(
                         prev_full_output, real_output or "", output or "",
                     )
+                    if ide == "vscode":
+                        # A terminal re-run prints everything again; only a
+                        # notebook cell shows just what is new since the last run.
+                        # The authored (validated) output wins, as in the history.
+                        cell_output = output or real_output or ""
                     if not active_cell_code.strip():
                         active_cell_code = files_state.get(target, "")
                     clip = make_run_clip(
@@ -3277,6 +3417,8 @@ def main():
                         active_code=active_cell_code,
                         exec_n=exec_n,
                         ide=ide, chrome=step_chrome,
+                        label_after=after_labels.get(step_index, ""),
+                        prompt_after=action != "serve",
                     )
                 else:  # type
                     if target not in files_state:
