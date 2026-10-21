@@ -130,8 +130,8 @@ def _draw_circuit(parts, loop: bool, out: Path, width_px: int) -> Path | None:
     import matplotlib
 
     matplotlib.use("Agg")
-    import schemdraw
-    import schemdraw.elements as elm
+    import schemdraw  # pyright: ignore[reportMissingImports]
+    import schemdraw.elements as elm  # pyright: ignore[reportMissingImports]
 
     unknown = [
         str(p.get("type")) for p in parts if str(p.get("type") or "").lower() not in CIRCUIT_PARTS

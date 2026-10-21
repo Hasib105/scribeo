@@ -102,7 +102,7 @@ def find_executable() -> str | None:
 def available() -> tuple[bool, str]:
     """(usable, reason when not)."""
     try:
-        import playwright  # noqa: F401
+        import playwright  # noqa: F401  # pyright: ignore[reportMissingImports]
     except ImportError:
         return False, "the browser extra is not installed (uv sync --extra browser)"
     if find_executable() is None:
@@ -143,7 +143,7 @@ class Browser:
     def _ensure(self):
         if self._page is not None:
             return self._page
-        from playwright.sync_api import sync_playwright
+        from playwright.sync_api import sync_playwright  # pyright: ignore[reportMissingImports]
 
         exe = find_executable()
         if exe is None:

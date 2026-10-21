@@ -287,7 +287,7 @@ def test_every_advertised_circuit_part_is_a_real_schemdraw_element():
     import domain_visuals
 
     pytest.importorskip("schemdraw")
-    import schemdraw.elements as elm
+    import schemdraw.elements as elm  # pyright: ignore[reportMissingImports]
 
     missing = [name for name, cls in domain_visuals.CIRCUIT_PARTS.items() if not hasattr(elm, cls)]
     assert not missing, f"advertised parts with no schemdraw element: {missing}"
