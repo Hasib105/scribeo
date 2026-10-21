@@ -138,6 +138,7 @@ def load_mono_font(size):
 # Math rendering helper
 # ---------------------------------------------------------------------------
 
+
 def _normalize_latex_key(s: str) -> str:
     """Normalize LaTeX for equality checks (parts vs formula)."""
     s = _sanitize_mathtext(s or "")
@@ -295,6 +296,7 @@ def render_latex_to_image(latex_str, fontsize=56, color=(217, 224, 238), dpi=160
 
     try:
         import matplotlib
+
         matplotlib.use("Agg")
         from io import BytesIO
 
@@ -312,14 +314,22 @@ def render_latex_to_image(latex_str, fontsize=56, color=(217, 224, 238), dpi=160
             fig.patch.set_alpha(0.0)
             hex_color = "#{:02x}{:02x}{:02x}".format(*color)
             fig.text(
-                0.5, 0.5, f"${formula}$",
-                fontsize=fontsize, color=hex_color,
-                ha="center", va="center",
+                0.5,
+                0.5,
+                f"${formula}$",
+                fontsize=fontsize,
+                color=hex_color,
+                ha="center",
+                va="center",
             )
             buf = BytesIO()
             fig.savefig(
-                buf, format="png", dpi=dpi, transparent=True,
-                bbox_inches="tight", pad_inches=0.35,
+                buf,
+                format="png",
+                dpi=dpi,
+                transparent=True,
+                bbox_inches="tight",
+                pad_inches=0.35,
             )
             plt.close(fig)
             buf.seek(0)

@@ -57,7 +57,8 @@ WORKSPACE_VERSION = 3
 
 _ACTIVATE = re.compile(
     r"^(?:source\s+|\.\s+)?(?:\./)?(?P<dir>\.?[A-Za-z0-9_][A-Za-z0-9_.\-]*)[/\\]"
-    r"(?:bin|Scripts)[/\\][Aa]ctivate(?:\.ps1|\.bat)?$")
+    r"(?:bin|Scripts)[/\\][Aa]ctivate(?:\.ps1|\.bat)?$"
+)
 
 
 def activation_request(cmd: str) -> tuple[str, str] | None:
@@ -69,6 +70,7 @@ def activation_request(cmd: str) -> tuple[str, str] | None:
         return ("deactivate", "")
     match = _ACTIVATE.match(text)
     return ("activate", match.group("dir")) if match else None
+
 
 #: Directory names never snapshotted or shown: interpreter caches that are
 #: rebuilt for free and would only bloat every archive.
@@ -83,9 +85,14 @@ class Workspace:
     """One script's live work directory. Use as a context manager, or call
     `close()`; the directory is removed, the snapshots are kept."""
 
-    def __init__(self, snapshot_dir: Path | str | None = None, *,
-                 stack_env: StackEnv | None = None, allow: frozenset[str] = frozenset(),
-                 root_name: str = ""):
+    def __init__(
+        self,
+        snapshot_dir: Path | str | None = None,
+        *,
+        stack_env: StackEnv | None = None,
+        allow: frozenset[str] = frozenset(),
+        root_name: str = "",
+    ):
         if root_name:
             # A stable path per script: a virtual environment embeds absolute
             # paths (script launchers, shebangs), so a snapshot restored into a
@@ -172,7 +179,9 @@ class Workspace:
         if self._venv_bin.is_dir():
             for entry in self._venv_bin.iterdir():
                 stem = entry.stem if os.name == "nt" else entry.name
-                if entry.is_file() and not stem.lower().startswith(("activate", "deactivate", "python", "pip")):
+                if entry.is_file() and not stem.lower().startswith(
+                    ("activate", "deactivate", "python", "pip")
+                ):
                     names.add(stem)
         return frozenset(names)
 
@@ -195,7 +204,9 @@ class Workspace:
             return ""
         self._restore_pending()
         try:
-            for line in (self.root / self._venv / "pyvenv.cfg").read_text(encoding="utf-8").splitlines():
+            for line in (
+                (self.root / self._venv / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+            ):
                 key, _, value = line.partition("=")
                 if key.strip() == "prompt" and value.strip():
                     return value.strip().strip("'\"")
@@ -255,9 +266,16 @@ class Workspace:
         if self.stack_env:
             stack = f"{self.stack_env.stack.name}|{self.stack_env.root.name}"
         payload = json.dumps(
-            {"prev": self.chain, "files": sorted(authored.items()), "cmd": cmd,
-             "toolchain": toolchain, "stack": stack, "v": WORKSPACE_VERSION},
-            sort_keys=True, ensure_ascii=False,
+            {
+                "prev": self.chain,
+                "files": sorted(authored.items()),
+                "cmd": cmd,
+                "toolchain": toolchain,
+                "stack": stack,
+                "v": WORKSPACE_VERSION,
+            },
+            sort_keys=True,
+            ensure_ascii=False,
         )
         return "ws-" + hashlib.sha1(payload.encode("utf-8")).hexdigest()[:20]
 
@@ -378,6 +396,7 @@ class Workspace:
             if os.name == "nt":
                 # A junction needs no admin rights, unlike a directory symlink.
                 import _winapi
+
                 _winapi.CreateJunction(str(target), str(link))
             else:
                 link.symlink_to(target, target_is_directory=True)

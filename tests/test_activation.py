@@ -21,8 +21,19 @@ SHOW = {"show.py": "import sys\nprint(sys.prefix)\n"}
 
 
 def _venv(ws: Workspace, prompt: str = "demo") -> None:
-    subprocess.run([sys.executable, "-m", "venv", "--without-pip", "--prompt", prompt,
-                    str(ws.root / "proj_env")], check=True, capture_output=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "venv",
+            "--without-pip",
+            "--prompt",
+            prompt,
+            str(ws.root / "proj_env"),
+        ],
+        check=True,
+        capture_output=True,
+    )
 
 
 def test_activation_requests_are_recognised():
@@ -60,7 +71,9 @@ def test_activate_runs_later_commands_in_the_venv_until_deactivate():
 
 def test_activating_a_venv_that_does_not_exist_is_a_shell_error():
     with Workspace(root_name="test_activation_missing") as ws:
-        res = cr.execute({}, "source .venv/bin/activate", cr.RunnerConfig(use_cache=False), workspace=ws)
+        res = cr.execute(
+            {}, "source .venv/bin/activate", cr.RunnerConfig(use_cache=False), workspace=ws
+        )
         assert res.exit_code == 1 and "No such file or directory" in res.stderr
         assert not ws.venv_active
         res = cr.execute({}, "deactivate", cr.RunnerConfig(use_cache=False), workspace=ws)

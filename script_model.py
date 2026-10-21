@@ -203,8 +203,13 @@ _PORT_PATTERNS = (
     re.compile(r":(\d{4,5})\b"),
 )
 #: Where common dev servers listen when the command names no port.
-_DEFAULT_PORTS = (("runserver", "8000"), ("uvicorn", "8000"), ("flask", "5000"),
-                  ("vite", "5173"), ("npm run dev", "5173"))
+_DEFAULT_PORTS = (
+    ("runserver", "8000"),
+    ("uvicorn", "8000"),
+    ("flask", "5000"),
+    ("vite", "5173"),
+    ("npm run dev", "5173"),
+)
 
 
 def serve_port(cmd: str) -> str:
@@ -242,8 +247,12 @@ def terminal_command(step: dict, port: str = "") -> str:
         for key, value in (step.get("headers") or {}).items():
             parts += ["-H", shlex.quote(f"{key}: {value}")]
         if isinstance(body, (dict, list)):
-            parts += ["-H", shlex.quote("Content-Type: application/json"),
-                      "-d", shlex.quote(json.dumps(body, separators=(",", ":")))]
+            parts += [
+                "-H",
+                shlex.quote("Content-Type: application/json"),
+                "-d",
+                shlex.quote(json.dumps(body, separators=(",", ":"))),
+            ]
         elif isinstance(body, str):
             parts += ["-d", shlex.quote(body)]
         parts.append(request_url(step, port))
@@ -302,6 +311,7 @@ def uses_workspace(data: dict) -> bool:
 # vs gen_script._coerce_view_fields).
 # ---------------------------------------------------------------------------
 
+
 def coerce_view_fields(step: dict) -> None:
     """Fix common LLM schema drift for diagram/math/whiteboard/slide/listing."""
     wb = step.get("whiteboard")
@@ -316,7 +326,11 @@ def coerce_view_fields(step: dict) -> None:
     if isinstance(math, str):
         step["math"] = {"formula": math, "parts": [], "caption": ""}
     elif isinstance(math, list):
-        step["math"] = {"formula": " ".join(str(x) for x in math), "parts": [str(x) for x in math], "caption": ""}
+        step["math"] = {
+            "formula": " ".join(str(x) for x in math),
+            "parts": [str(x) for x in math],
+            "caption": "",
+        }
 
     diagram = step.get("diagram")
     if isinstance(diagram, str):
@@ -338,6 +352,48 @@ def coerce_view_fields(step: dict) -> None:
         step["listing"] = {"lines": listing.splitlines(), "language": "python"}
     elif isinstance(listing, list):
         step["listing"] = {"lines": [str(x) for x in listing], "language": "python"}
+
+
+def _first_code_line(text: str) -> str:
+    return next((ln for ln in text.splitlines() if ln.strip()), "")
+
+
+def _last_code_line(text: str) -> str:
+    return next((ln for ln in reversed(text.splitlines()) if ln.strip()), "")
+
+
+def _is_import(line: str) -> bool:
+    return line.startswith(("import ", "from "))
+
+
+def separate_parts(data: dict) -> dict:
+    """Start each new top-level part of a file one blank line below the last.
+
+    A step that types onto a file which already has code and begins at column 0
+    is a new part, so it gets a blank line first — otherwise `print(...)` lands
+    on the very next row of the `except:` block above it. A step that continues
+    an indented block, a run of imports, or already opens with a blank line is
+    left alone, so applying this twice changes nothing.
+    """
+    files = dict(data.get("files") or {})
+    for step in data.get("steps", []):
+        if step.get("action") not in ("type", "create") or not step.get("add"):
+            continue
+        target = step.get("file") or data.get("active_file") or ""
+        prev, add = files.get(target, ""), step["add"]
+        first, last = _first_code_line(add), _last_code_line(prev)
+        new_part = (
+            prev.strip()
+            and first
+            and not first[0].isspace()
+            and not add.startswith("\n")
+            and not prev.endswith("\n\n")
+            and not (_is_import(first) and _is_import(last))
+        )
+        if new_part:
+            step["add"] = add = "\n" + add
+        files[target] = prev + add
+    return data
 
 
 def normalize(data: dict) -> dict:
@@ -370,13 +426,14 @@ def normalize(data: dict) -> dict:
             step["add"] += "\n"
         if step["action"] in ("type", "open", "create") and not step["file"]:
             step["file"] = data.get("active_file") or ""
-    return data
+    return separate_parts(data)
 
 
 # ---------------------------------------------------------------------------
 # Step-state simulation — replaying the file/terminal accumulation exactly as
 # the renderer does, so the validator checks the SAME state the video shows.
 # ---------------------------------------------------------------------------
+
 
 @dataclass
 class StepState:
@@ -488,19 +545,21 @@ def simulate(data: dict) -> list[StepState]:
             if n:
                 pending_range = (1, n)
 
-        out.append(StepState(
-            index=i,
-            action=action,
-            target=target,
-            files_before=files_before,
-            files_after=dict(files),
-            active_file_before=active_before,
-            active_file_after=active_file,
-            added_range=added_range,
-            pending_range=pending_range,
-            terminal_before=terminal_before,
-            step=step,
-        ))
+        out.append(
+            StepState(
+                index=i,
+                action=action,
+                target=target,
+                files_before=files_before,
+                files_after=dict(files),
+                active_file_before=active_before,
+                active_file_after=active_file,
+                added_range=added_range,
+                pending_range=pending_range,
+                terminal_before=terminal_before,
+                step=step,
+            )
+        )
 
     return out
 

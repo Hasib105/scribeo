@@ -52,13 +52,19 @@ TEX_CACHE_DIR = os.path.join(ASSETS_MANIM_DIR, "tex")
 RENDERER_VERSION = 12
 
 
-
-
 def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: int) -> str:
     payload_json = json.dumps(
-        {"v": RENDERER_VERSION, "kind": kind, "p": payload, "t": round(duration, 2),
-         "title": title, "fps": fps, **({"px": _PX_KEY} if _PX_KEY else {})},
-        sort_keys=True, ensure_ascii=False,
+        {
+            "v": RENDERER_VERSION,
+            "kind": kind,
+            "p": payload,
+            "t": round(duration, 2),
+            "title": title,
+            "fps": fps,
+            **({"px": _PX_KEY} if _PX_KEY else {}),
+        },
+        sort_keys=True,
+        ensure_ascii=False,
     )
     return hashlib.sha1(payload_json.encode("utf-8")).hexdigest()[:16]
 
@@ -73,7 +79,7 @@ def _mathtex_png(latex: str, fontsize: int = 56, color_hex: str | None = None) -
     if os.path.exists(path) and os.path.getsize(path) > 0:
         return path
     hexs = color_hex.lstrip("#")
-    color_rgb = tuple(int(hexs[i:i + 2], 16) for i in (0, 2, 4))
+    color_rgb = tuple(int(hexs[i : i + 2], 16) for i in (0, 2, 4))
     result = render_latex_to_image(latex, fontsize=fontsize, color=color_rgb)
     if result is None:
         return None
@@ -145,6 +151,7 @@ def _wrap_row(*parts):
     up front means the reveal animation just checks isinstance() on the row.
     """
     from manim import Group, VGroup, VMobject
+
     if all(isinstance(p, VMobject) for p in parts):
         return VGroup(*parts)
     return Group(*parts)
@@ -152,6 +159,7 @@ def _wrap_row(*parts):
 
 def _reveal_anim(mob, cls_write, cls_fade):
     from manim import VMobject
+
     return cls_write(mob) if isinstance(mob, VMobject) else cls_fade(mob)
 
 
@@ -203,6 +211,7 @@ def _is_math_only(line: str) -> bool:
     formula when it isn't mostly English prose — i.e. it has at most one
     real word (3+ letters) outside of the math itself."""
     import re as _re
+
     if not looks_like_math(line):
         return False
     words = _re.findall(r"[A-Za-z]{3,}", line)
@@ -213,9 +222,12 @@ def _typeset_line(line: str, *, font_size: int, color_hex: str):
     """A single content line -> a Manim mobject: mathtext image if the WHOLE
     line is a formula, else plain monospace text (same font as the IDE code)."""
     if _is_math_only(line):
-        png = _mathtex_png(_sanitize_mathtext(line), fontsize=int(font_size * 1.8), color_hex=color_hex)
+        png = _mathtex_png(
+            _sanitize_mathtext(line), fontsize=int(font_size * 1.8), color_hex=color_hex
+        )
         if png:
             from manim import ImageMobject
+
             img = ImageMobject(png)
             target_h = _size(0, font_size * 1.6)[1]
             if img.height > 0:
@@ -282,16 +294,21 @@ def _fit_wrapped(text: str, sizes, max_w: float, max_lines: int, weight: str = "
     return size, _wrap_words(text, size, max_w, weight)
 
 
-def _text_block(lines: list[str], font_size: int, color: str, *, weight: str = "NORMAL",
-                center: bool = False):
+def _text_block(
+    lines: list[str], font_size: int, color: str, *, weight: str = "NORMAL", center: bool = False
+):
     """Lines stacked with a gap that scales with the font, left- or centre-aligned."""
     from manim import VGroup
+
     parts = [_text(ln, font_size=font_size, color=color, weight=weight) for ln in lines]
     if len(parts) == 1:
         return parts[0]
     block = VGroup(*parts)
-    block.arrange(__import__("numpy").array([0, -1, 0]), buff=0.16 * font_size / 30,
-                  aligned_edge=__import__("numpy").array([0, 0, 0] if center else [-1, 0, 0]))
+    block.arrange(
+        __import__("numpy").array([0, -1, 0]),
+        buff=0.16 * font_size / 30,
+        aligned_edge=__import__("numpy").array([0, 0, 0] if center else [-1, 0, 0]),
+    )
     return block
 
 
@@ -299,7 +316,10 @@ def _text_block(lines: list[str], font_size: int, color: str, *, weight: str = "
 # listing / whiteboard — numbered or bulleted progressive reveal
 # ---------------------------------------------------------------------------
 
-def build_listing_scene(payload: dict, title: str, duration: float, mode_label=None, dim_previous: bool = True):
+
+def build_listing_scene(
+    payload: dict, title: str, duration: float, mode_label=None, dim_previous: bool = True
+):
     """Numbered or bulleted progressive reveal. `payload["footer"]` (used by
     the slide builder) adds a highlighted pill after the last line.
 
@@ -360,7 +380,9 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                             content.scale_to_fit_width(text_w)
                         first = content
                     if numbered:
-                        badge = Circle(radius=0.25 * size / 30, color=_color("orange"), fill_opacity=1)
+                        badge = Circle(
+                            radius=0.25 * size / 30, color=_color("orange"), fill_opacity=1
+                        )
                         num = _text(f"{idx}", font_size=int(22 * size / 30), color=BG)
                         num.move_to(badge.get_center())
                         marker = VGroup(badge, num)
@@ -368,9 +390,17 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                         import math
 
                         from manim import RegularPolygon
-                        marker = RegularPolygon(
-                            n=3, color=_color("cyan"), fill_opacity=1, stroke_width=0,
-                        ).scale(0.12 * size / 30).rotate(-math.pi / 2)
+
+                        marker = (
+                            RegularPolygon(
+                                n=3,
+                                color=_color("cyan"),
+                                fill_opacity=1,
+                                stroke_width=0,
+                            )
+                            .scale(0.12 * size / 30)
+                            .rotate(-math.pi / 2)
+                        )
                     # Marker sits on the FIRST line; wrapped lines hang under the text.
                     content.next_to(marker, np_.array([1, 0, 0]), buff=marker_gap)
                     content.shift(np_.array([0, marker.get_center()[1] - first.get_center()[1], 0]))
@@ -436,7 +466,10 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                 pill = RoundedRectangle(
                     width=min(FRAME_W - 1.0, pill_text.width + 0.9),
                     height=pill_text.height + 0.5,
-                    corner_radius=0.25, fill_color=_color("orange"), fill_opacity=1, stroke_width=0,
+                    corner_radius=0.25,
+                    fill_color=_color("orange"),
+                    fill_opacity=1,
+                    stroke_width=0,
                 )
                 pill_text.move_to(pill.get_center())
                 pill_group = VGroup(pill, pill_text)
@@ -445,8 +478,13 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
 
             if reveal == "all":
                 from manim import AnimationGroup, FadeIn, Write
-                chrome_anims = [_reveal_anim(mob, Write, FadeIn) for _, mob, w in steps if w in (6.0, 10.0)]
-                row_anims = [_reveal_anim(item, Write, FadeIn) for item in built if item is not None]
+
+                chrome_anims = [
+                    _reveal_anim(mob, Write, FadeIn) for _, mob, w in steps if w in (6.0, 10.0)
+                ]
+                row_anims = [
+                    _reveal_anim(item, Write, FadeIn) for item in built if item is not None
+                ]
                 if pill_group is not None:
                     row_anims.append(FadeIn(pill_group))
                 enter_rt = min(0.65, max(0.25, duration * 0.2))
@@ -454,7 +492,9 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
                     self.play(AnimationGroup(*chrome_anims), run_time=min(0.35, enter_rt * 0.6))
                 if row_anims:
                     self.play(AnimationGroup(*row_anims), run_time=enter_rt)
-                elapsed = (min(0.35, enter_rt * 0.6) if chrome_anims else 0) + (enter_rt if row_anims else 0)
+                elapsed = (min(0.35, enter_rt * 0.6) if chrome_anims else 0) + (
+                    enter_rt if row_anims else 0
+                )
                 hold_time = max(0.1, duration - elapsed)
                 self.wait(hold_time)
             else:
@@ -466,6 +506,7 @@ def build_listing_scene(payload: dict, title: str, duration: float, mode_label=N
 # ---------------------------------------------------------------------------
 # math — matplotlib mathtext PNG -> ImageMobject, progressive reveal via parts
 # ---------------------------------------------------------------------------
+
 
 def build_math_scene(payload: dict, title: str, duration: float):
     from manim import Scene
@@ -504,6 +545,7 @@ def build_math_scene(payload: dict, title: str, duration: float):
                     prev_img = text_mob
                     continue
                 from manim import ImageMobject
+
                 img = ImageMobject(png)
                 max_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0]
                 if img.width > max_w:
@@ -528,6 +570,7 @@ def build_math_scene(payload: dict, title: str, duration: float):
 # clean title card rather than an annotated notes page.
 # ---------------------------------------------------------------------------
 
+
 def build_slide_scene(payload: dict, title: str, duration: float):
     slide_title = payload.get("title") or title or ""
     subtitle = payload.get("subtitle") or ""
@@ -545,9 +588,12 @@ def build_slide_scene(payload: dict, title: str, duration: float):
                 # 46pt/28pt lines cut at 64/80 chars, so a long card title ran
                 # off both edges and still lost its tail.
                 max_w = _size(PIXEL_W - 2 * MARGIN_PX, 0)[0]
-                t_size, t_lines = _fit_wrapped(slide_title.upper(), CARD_TITLE_SIZES, max_w,
-                                               max_lines=3, weight="BOLD")
-                title_mob = _text_block(t_lines, t_size, _color("orange"), weight="BOLD", center=True)
+                t_size, t_lines = _fit_wrapped(
+                    slide_title.upper(), CARD_TITLE_SIZES, max_w, max_lines=3, weight="BOLD"
+                )
+                title_mob = _text_block(
+                    t_lines, t_size, _color("orange"), weight="BOLD", center=True
+                )
                 if subtitle:
                     s_size, s_lines = _fit_wrapped(subtitle, CARD_SUB_SIZES, max_w, max_lines=2)
                     sub_mob = _text_block(s_lines, s_size, _color("cyan"), center=True)
@@ -570,11 +616,15 @@ def build_slide_scene(payload: dict, title: str, duration: float):
 
         return CenteredTitleScene
 
-    listing_payload = {"lines": bullets, "style": style,
-                       "footer": payload.get("highlight") or "",
-                       "reveal": reveal}
-    return build_listing_scene(listing_payload, slide_title, duration, mode_label="", dim_previous=False)
-
+    listing_payload = {
+        "lines": bullets,
+        "style": style,
+        "footer": payload.get("highlight") or "",
+        "reveal": reveal,
+    }
+    return build_listing_scene(
+        listing_payload, slide_title, duration, mode_label="", dim_previous=False
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -589,8 +639,9 @@ _BUILDERS = {
 }
 
 
-def render_manim_view(kind: str, payload: dict, duration: float, out_mp4: str,
-                       title: str = "", fps: int = 15) -> bool:
+def render_manim_view(
+    kind: str, payload: dict, duration: float, out_mp4: str, title: str = "", fps: int = 15
+) -> bool:
     """Render a listing/whiteboard/math/slide view to a cached mp4."""
     if not manim_available():
         return False
@@ -603,4 +654,5 @@ def render_manim_view(kind: str, payload: dict, duration: float, out_mp4: str,
     key = _view_cache_key(canonical_kind, payload, duration, title, fps)
     scene_cls = builder(payload, title, duration)
     from manim_engine import render_scene_to_mp4 as _render
+
     return _render(scene_cls, canonical_kind, key, out_mp4, fps=fps)

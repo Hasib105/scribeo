@@ -39,7 +39,7 @@ PAGE = """<!doctype html><html><body style="font-family:sans-serif">
 <p id="hello">Hi</p>
 <script>let n = 0</script></body></html>
 """
-SERVER = '''from http.server import HTTPServer, SimpleHTTPRequestHandler
+SERVER = """from http.server import HTTPServer, SimpleHTTPRequestHandler
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -50,10 +50,12 @@ class Quiet(SimpleHTTPRequestHandler):
 server = HTTPServer(("127.0.0.1", 0), Quiet)
 print(f"serving on http://127.0.0.1:{server.server_address[1]}", flush=True)
 server.serve_forever()
-'''
+"""
 FILES = {"index.html": PAGE, "serve.py": SERVER}
 
-pytestmark = pytest.mark.skipif(not browser.available()[0], reason=browser.available()[1] or "no browser")
+pytestmark = pytest.mark.skipif(
+    not browser.available()[0], reason=browser.available()[1] or "no browser"
+)
 
 
 def _ws():
@@ -63,8 +65,9 @@ def _ws():
 
 
 def _cfg(cache=None):
-    return cr.RunnerConfig(cache_dir=cache or tempfile.mkdtemp(), use_cache=cache is not None,
-                           serve_timeout_s=15)
+    return cr.RunnerConfig(
+        cache_dir=cache or tempfile.mkdtemp(), use_cache=cache is not None, serve_timeout_s=15
+    )
 
 
 def test_clicks_and_typing_change_the_page(monkeypatch):
@@ -72,8 +75,11 @@ def test_clicks_and_typing_change_the_page(monkeypatch):
     ws = _ws()
     try:
         cr.run_step({"action": "serve", "cmd": "python serve.py"}, FILES, _cfg(), workspace=ws)
-        step = {"action": "browser", "url": "/index.html",
-                "do": [{"click": "#add"}, {"click": "#add"}, {"type": ["#name", "Ana"]}]}
+        step = {
+            "action": "browser",
+            "url": "/index.html",
+            "do": [{"click": "#add"}, {"click": "#add"}, {"type": ["#name", "Ana"]}],
+        }
         r = cr.run_step(step, FILES, _cfg(), workspace=ws)
         assert r.exit_code == 0, r.stderr
         assert "Count: 2" in r.stdout and "Hi Ana" in r.stdout
@@ -81,8 +87,12 @@ def test_clicks_and_typing_change_the_page(monkeypatch):
         assert kinds[:3] == ["load", "click", "click"] and "type" in kinds
         assert all(Path(s["path"]).is_file() for s in r.shots)
         from PIL import Image
+
         with Image.open(r.shots[0]["path"]) as im:  # captured at 2x
-            assert im.size == (browser.VIEWPORT[0] * browser.SCALE, browser.VIEWPORT[1] * browser.SCALE)
+            assert im.size == (
+                browser.VIEWPORT[0] * browser.SCALE,
+                browser.VIEWPORT[1] * browser.SCALE,
+            )
     finally:
         ws.close()
 
@@ -95,7 +105,9 @@ def test_same_step_is_served_from_cache(monkeypatch):
     for _ in range(2):
         ws = _ws()
         try:
-            cr.run_step({"action": "serve", "cmd": "python serve.py"}, FILES, _cfg(cache), workspace=ws)
+            cr.run_step(
+                {"action": "serve", "cmd": "python serve.py"}, FILES, _cfg(cache), workspace=ws
+            )
             results.append(cr.run_step(step, FILES, _cfg(cache), workspace=ws))
             started = ws.browser is not None
         finally:
@@ -110,8 +122,12 @@ def test_view_moves_a_cursor_to_the_click(monkeypatch):
     ws = _ws()
     try:
         cr.run_step({"action": "serve", "cmd": "python serve.py"}, FILES, _cfg(), workspace=ws)
-        r = cr.run_step({"action": "browser", "url": "/index.html", "do": [{"click": "#add"}]},
-                        FILES, _cfg(), workspace=ws)
+        r = cr.run_step(
+            {"action": "browser", "url": "/index.html", "do": [{"click": "#add"}]},
+            FILES,
+            _cfg(),
+            workspace=ws,
+        )
     finally:
         ws.close()
     make_frame = browser_view.build(list(r.shots), "localhost/index.html", 4.0)
@@ -133,9 +149,15 @@ def test_bad_actions_are_refused():
         assert r.source == "refused"  # no server yet
     finally:
         ws.close()
-    data = {"title": "t", "files": FILES, "workspace": True, "steps": [
-        {"action": "serve", "cmd": "python serve.py", "say": "x"},
-        {"action": "browser", "url": "/", "do": [{"hover": "#a"}], "say": "x"}]}
+    data = {
+        "title": "t",
+        "files": FILES,
+        "workspace": True,
+        "steps": [
+            {"action": "serve", "cmd": "python serve.py", "say": "x"},
+            {"action": "browser", "url": "/", "do": [{"hover": "#a"}], "say": "x"},
+        ],
+    }
     assert "E-BROWSER-ACTION" in {i.code for i in vs.validate_script(data).issues}
 
 

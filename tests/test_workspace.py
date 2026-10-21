@@ -28,18 +28,25 @@ import code_runner as cr
 import validate_script as vs
 from workspace import Workspace
 
-MAKE_DB = {"init_db.py": (
-    "import sqlite3\n"
-    "c = sqlite3.connect('app.db')\n"
-    "c.execute('create table t(x)')\n"
-    "c.execute('insert into t values (42)')\n"
-    "c.commit()\n"
-    "print('created')\n"
-)}
-READ_DB = dict(MAKE_DB, **{"read_db.py": (
-    "import sqlite3\n"
-    "print(sqlite3.connect('app.db').execute('select x from t').fetchone()[0])\n"
-)})
+MAKE_DB = {
+    "init_db.py": (
+        "import sqlite3\n"
+        "c = sqlite3.connect('app.db')\n"
+        "c.execute('create table t(x)')\n"
+        "c.execute('insert into t values (42)')\n"
+        "c.commit()\n"
+        "print('created')\n"
+    )
+}
+READ_DB = dict(
+    MAKE_DB,
+    **{
+        "read_db.py": (
+            "import sqlite3\n"
+            "print(sqlite3.connect('app.db').execute('select x from t').fetchone()[0])\n"
+        )
+    },
+)
 
 CART = {
     "cart.py": "def total(items):\n    return sum(items)\n",
@@ -120,9 +127,25 @@ def test_fill_outputs_writes_real_transcripts_only():
         "files": {"cart.py": "", "test_cart.py": ""},
         "steps": [
             {"action": "create", "file": "cart.py", "add": CART["cart.py"], "say": "total"},
-            {"action": "create", "file": "test_cart.py", "add": CART["test_cart.py"], "say": "tests"},
-            {"action": "run", "file": "test_cart.py", "cmd": "pytest -q test_cart.py", "say": "run"},
-            {"action": "run", "file": "cart.py", "cmd": "python cart.py", "output": "kept", "say": "run"},
+            {
+                "action": "create",
+                "file": "test_cart.py",
+                "add": CART["test_cart.py"],
+                "say": "tests",
+            },
+            {
+                "action": "run",
+                "file": "test_cart.py",
+                "cmd": "pytest -q test_cart.py",
+                "say": "run",
+            },
+            {
+                "action": "run",
+                "file": "cart.py",
+                "cmd": "python cart.py",
+                "output": "kept",
+                "say": "run",
+            },
         ],
     }
     before = copy.deepcopy(data)

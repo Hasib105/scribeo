@@ -35,8 +35,12 @@ _RULES: tuple[tuple[re.Pattern, str], ...] = (
     # A local server's port.
     (re.compile(r"\b(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):\d{2,5}\b"), r"\1:<PORT>"),
     # ISO timestamps, with or without time zone.
-    (re.compile(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"),
-     "<DATETIME>"),
+    (
+        re.compile(
+            r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?"
+        ),
+        "<DATETIME>",
+    ),
     # pytest's header: interpreter, pytest and plugin versions differ per machine.
     (re.compile(r"^platform \S+ -- Python .*$", re.MULTILINE), "platform <PLATFORM>"),
     (re.compile(r"^(rootdir|configfile|plugins|cachedir): .*$", re.MULTILINE), r"\1: <...>"),

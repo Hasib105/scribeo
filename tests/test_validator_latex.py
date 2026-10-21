@@ -52,7 +52,9 @@ IS_LATEX = [
 def test_python_escapes_are_not_latex():
     for src, label in NOT_LATEX:
         m = _LATEX_RE.search(src)
-        assert m is None, f"{label}: correct Python flagged as LaTeX (matched {m.group(0)!r} in {src!r})"
+        assert m is None, (
+            f"{label}: correct Python flagged as LaTeX (matched {m.group(0)!r} in {src!r})"
+        )
 
 
 def test_real_latex_is_still_caught():

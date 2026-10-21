@@ -57,7 +57,7 @@ def split(shape) -> tuple[str, str]:
     raw = lowered
     for prefix in PROVIDERS:
         if raw.startswith(prefix + ":"):
-            arg = raw[len(prefix) + 1:].strip()
+            arg = raw[len(prefix) + 1 :].strip()
             # An empty argument is NOT a provider shape. `catalog` takes the
             # same view, and the two have to agree: otherwise `icon:` fails
             # validation as an unknown shape and then the renderer still tries
@@ -83,8 +83,12 @@ def version_key() -> list:
     serving every cached clip drawn the old way — the same trap
     `RENDERER_VERSION` exists for.
     """
-    return [icon_pack.PACK_VERSION, plots.PLOT_VERSION,
-            domain_visuals.DOMAIN_VERSION, icon_pack.DEFAULT_SET]
+    return [
+        icon_pack.PACK_VERSION,
+        plots.PLOT_VERSION,
+        domain_visuals.DOMAIN_VERSION,
+        icon_pack.DEFAULT_SET,
+    ]
 
 
 def build(node: dict, mw: float, mh: float, stroke: str):
@@ -101,9 +105,11 @@ def build(node: dict, mw: float, mh: float, stroke: str):
         return _plot(node.get("plot") or {}, mw, mh)
     if provider == "circuit":
         return _from_png(
-            domain_visuals.render_circuit(node.get("circuit") or {}), mw, mh,
-            "a 'circuit' node has no 'circuit' spec"
-            if not node.get("circuit") else "")
+            domain_visuals.render_circuit(node.get("circuit") or {}),
+            mw,
+            mh,
+            "a 'circuit' node has no 'circuit' spec" if not node.get("circuit") else "",
+        )
     if provider == "mol":
         return _from_png(domain_visuals.render_mol(arg), mw, mh, "")
     return None
@@ -116,6 +122,7 @@ def _from_png(path, mw: float, mh: float, complaint: str):
         return None
     try:
         from manim import ImageMobject
+
         mob = ImageMobject(str(path))
     except Exception as exc:
         print(f"[visuals] {path.name} did not load ({exc})")
@@ -130,8 +137,10 @@ def _icon(name: str, mw: float, mh: float, stroke: str):
         return None
     try:
         from manim import SVGMobject
-        mob = SVGMobject(str(path), stroke_color=stroke, stroke_width=2.5,
-                         fill_color=stroke, fill_opacity=1.0)
+
+        mob = SVGMobject(
+            str(path), stroke_color=stroke, stroke_width=2.5, fill_color=stroke, fill_opacity=1.0
+        )
     except Exception as exc:
         print(f"[visuals] icon {name!r} did not parse ({exc})")
         return None
@@ -147,6 +156,7 @@ def _plot(spec: dict, mw: float, mh: float):
         return None
     try:
         from manim import ImageMobject
+
         mob = ImageMobject(str(path))
     except Exception as exc:
         print(f"[visuals] plot did not load ({exc})")

@@ -89,6 +89,7 @@ class Stack:
 @dataclass(frozen=True)
 class StackEnv:
     """A built environment, ready to run commands in."""
+
     stack: Stack
     version: str
     root: Path
@@ -107,6 +108,7 @@ class StackError(RuntimeError):
 # ---------------------------------------------------------------------------
 # Loading
 # ---------------------------------------------------------------------------
+
 
 def available(stacks_dir: Path = STACKS_DIR) -> list[str]:
     return sorted(p.stem for p in Path(stacks_dir).glob("*.toml"))
@@ -154,19 +156,31 @@ def from_script(data: dict) -> tuple[Stack, str] | None:
 # Environments
 # ---------------------------------------------------------------------------
 
+
 def env_key(stack: Stack, version: str) -> str:
-    payload = json.dumps({
-        "language": stack.language,
-        "packages": stack.resolved_packages(version),
-        "python": sys.version.split()[0] if stack.language == "python" else "",
-        "v": ENV_VERSION,
-    }, sort_keys=True)
+    payload = json.dumps(
+        {
+            "language": stack.language,
+            "packages": stack.resolved_packages(version),
+            "python": sys.version.split()[0] if stack.language == "python" else "",
+            "v": ENV_VERSION,
+        },
+        sort_keys=True,
+    )
     return hashlib.sha1(payload.encode()).hexdigest()[:12]
 
 
 def _run(argv: list[str], cwd: Path | None = None, env: dict | None = None) -> None:
-    proc = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    proc = subprocess.run(
+        argv,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdin=subprocess.DEVNULL,
+    )
     if proc.returncode != 0:
         tail = (proc.stdout + proc.stderr).strip()[-1500:]
         raise StackError(f"`{' '.join(argv)}` failed ({proc.returncode}):\n{tail}")
@@ -204,7 +218,9 @@ def ensure_env(stack: Stack, version: str = "", *, log=print) -> StackEnv:
         bindir = venv / ("Scripts" if os.name == "nt" else "bin")
         python = bindir / ("python.exe" if os.name == "nt" else "python")
         if not ready.exists():
-            log(f"[stack] building {stack.name} {version} env ({len(packages)} package(s)) — once per machine")
+            log(
+                f"[stack] building {stack.name} {version} env ({len(packages)} package(s)) — once per machine"
+            )
             shutil.rmtree(root, ignore_errors=True)
             root.mkdir(parents=True)
             uv = shutil.which("uv")
@@ -213,15 +229,25 @@ def ensure_env(stack: Stack, version: str = "", *, log=print) -> StackEnv:
             if uv:
                 _run([uv, "venv", "--quiet", "--python", sys.executable, str(venv)], env=env)
                 if packages:
-                    _run([uv, "pip", "install", "--quiet", "--python", str(python), *packages], env=env)
+                    _run(
+                        [uv, "pip", "install", "--quiet", "--python", str(python), *packages],
+                        env=env,
+                    )
             else:
                 _run([sys.executable, "-m", "venv", str(venv)])
                 if packages:
                     _run([str(python), "-m", "pip", "install", "--quiet", *packages])
             ready.write_text(json.dumps(packages), encoding="utf-8")
         dirs = (bindir,)
-        return StackEnv(stack, version, root, python=str(python), bin_dirs=dirs,
-                        env=(("VIRTUAL_ENV", str(venv)), *stack.env), bins=_executables(dirs))
+        return StackEnv(
+            stack,
+            version,
+            root,
+            python=str(python),
+            bin_dirs=dirs,
+            env=(("VIRTUAL_ENV", str(venv)), *stack.env),
+            bins=_executables(dirs),
+        )
 
     if stack.language in ("javascript", "typescript", "tsx"):
         modules = root / "node_modules"
@@ -232,16 +258,28 @@ def ensure_env(stack: Stack, version: str = "", *, log=print) -> StackEnv:
             log(f"[stack] installing {stack.name} {version} packages — once per machine")
             shutil.rmtree(root, ignore_errors=True)
             root.mkdir(parents=True)
-            (root / "package.json").write_text('{"name": "ctvg-stack", "private": true}\n', encoding="utf-8")
+            (root / "package.json").write_text(
+                '{"name": "ctvg-stack", "private": true}\n', encoding="utf-8"
+            )
             env = dict(os.environ, npm_config_cache=str(TOOLCHAIN_CACHE_DIR / "npm"))
-            _run([npm, "install", "--no-audit", "--no-fund", "--loglevel=error", *packages],
-                 cwd=root, env=env)
+            _run(
+                [npm, "install", "--no-audit", "--no-fund", "--loglevel=error", *packages],
+                cwd=root,
+                env=env,
+            )
             ready.write_text(json.dumps(packages), encoding="utf-8")
         if not packages:
             return StackEnv(stack, version, root, env=stack.env)
         dirs = (modules / ".bin",)
-        return StackEnv(stack, version, root, bin_dirs=dirs, env=stack.env,
-                        links=(("node_modules", modules),), bins=_executables(dirs))
+        return StackEnv(
+            stack,
+            version,
+            root,
+            bin_dirs=dirs,
+            env=stack.env,
+            links=(("node_modules", modules),),
+            bins=_executables(dirs),
+        )
 
     # Go, Rust, …: toolchain caches already cover dependencies.
     return StackEnv(stack, version, root, env=stack.env)
@@ -267,4 +305,6 @@ def open_workspace(data: dict, *, log=print):
     if chosen is None:
         return Workspace(allow=allow, root_name=root_name)
     stack, version = chosen
-    return Workspace(stack_env=ensure_env(stack, version, log=log), allow=allow, root_name=root_name)
+    return Workspace(
+        stack_env=ensure_env(stack, version, log=log), allow=allow, root_name=root_name
+    )
