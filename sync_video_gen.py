@@ -1345,7 +1345,7 @@ def normalize_script(data):
                 step["add"] += "\n"
         if step["action"] in ("type", "open", "create") and not step["file"]:
             step["file"] = data.get("active_file") or ""
-    return data
+    return sm.separate_parts(data)
 
 
 # ============================================================================

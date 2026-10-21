@@ -354,6 +354,48 @@ def coerce_view_fields(step: dict) -> None:
         step["listing"] = {"lines": [str(x) for x in listing], "language": "python"}
 
 
+def _first_code_line(text: str) -> str:
+    return next((ln for ln in text.splitlines() if ln.strip()), "")
+
+
+def _last_code_line(text: str) -> str:
+    return next((ln for ln in reversed(text.splitlines()) if ln.strip()), "")
+
+
+def _is_import(line: str) -> bool:
+    return line.startswith(("import ", "from "))
+
+
+def separate_parts(data: dict) -> dict:
+    """Start each new top-level part of a file one blank line below the last.
+
+    A step that types onto a file which already has code and begins at column 0
+    is a new part, so it gets a blank line first — otherwise `print(...)` lands
+    on the very next row of the `except:` block above it. A step that continues
+    an indented block, a run of imports, or already opens with a blank line is
+    left alone, so applying this twice changes nothing.
+    """
+    files = dict(data.get("files") or {})
+    for step in data.get("steps", []):
+        if step.get("action") not in ("type", "create") or not step.get("add"):
+            continue
+        target = step.get("file") or data.get("active_file") or ""
+        prev, add = files.get(target, ""), step["add"]
+        first, last = _first_code_line(add), _last_code_line(prev)
+        new_part = (
+            prev.strip()
+            and first
+            and not first[0].isspace()
+            and not add.startswith("\n")
+            and not prev.endswith("\n\n")
+            and not (_is_import(first) and _is_import(last))
+        )
+        if new_part:
+            step["add"] = add = "\n" + add
+        files[target] = prev + add
+    return data
+
+
 def normalize(data: dict) -> dict:
     """Accept legacy, new multi-file, and view-mode scripts; fill defaults."""
     steps = data.get("steps", [])
@@ -384,7 +426,7 @@ def normalize(data: dict) -> dict:
             step["add"] += "\n"
         if step["action"] in ("type", "open", "create") and not step["file"]:
             step["file"] = data.get("active_file") or ""
-    return data
+    return separate_parts(data)
 
 
 # ---------------------------------------------------------------------------
