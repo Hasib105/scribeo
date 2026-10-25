@@ -20,8 +20,18 @@ timeout. Python's gate is a static AST walk; every other language's is a
 pattern match, which is weaker — see the note in `languages.py`. This is NOT a
 sandbox: sufficiently indirect code defeats a static filter in any language.
 Treat it as "I would have run this snippet by hand anyway", which for a
-tutorial you are personally authoring is normally true. Untrusted topics need a
-real container (not implemented here).
+tutorial you are personally authoring is normally true.
+
+Container runs: a language whose toolchain is not installed runs inside the
+official Docker image its `Toolchain.image` names, when Docker is available —
+so teaching Java or Go never means installing a JDK or a Go toolchain on the
+host. The container gets no network, a memory and process cap, the host
+user's uid and only the work dir (plus the shared toolchain cache) mounted.
+Docker is used when its daemon answers, else podman. With neither, a missing
+toolchain falls back to the script's written output, as it always has.
+`SCRIBEO_CONTAINERS` picks the policy: `auto` (default: only when the host
+lacks the toolchain), `always` (prefer the image even when installed — the same
+output on every machine) or `off`.
 """
 
 from __future__ import annotations
@@ -180,8 +190,106 @@ def _probe(
     return True, " ".join(version.split())[:200] or resolved
 
 
+def _container_mode() -> str:
+    mode = os.environ.get("SCRIBEO_CONTAINERS", "auto").strip().lower()
+    return mode if mode in ("auto", "always", "off") else "auto"
+
+
+@lru_cache(maxsize=1)
+def _docker() -> str | None:
+    """Path to a container CLI that works: docker whose daemon answers, else
+    podman (daemonless, CLI-compatible). None when neither is usable."""
+    for name in ("docker", "podman"):
+        cli = shutil.which(name)
+        if not cli:
+            continue
+        try:
+            proc = subprocess.run(
+                [cli, "version", "--format", "{{.Server.Version}}"]
+                if name == "docker"
+                else [cli, "version"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                stdin=subprocess.DEVNULL,
+                env=_docker_client_env(),
+            )
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if proc.returncode == 0:
+            return cli
+    return None
+
+
+@lru_cache(maxsize=1)
+def _rootless_docker() -> bool:
+    """Rootless docker already maps the container's root to the host user;
+    asking for the host uid there maps it to a subuid that can't read the
+    work dir."""
+    docker = _docker()
+    if not docker or os.path.basename(docker).startswith("podman"):
+        return False
+    try:
+        proc = subprocess.run(
+            [docker, "info", "--format", "{{.SecurityOptions}}"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            env=_docker_client_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "rootless" in proc.stdout
+
+
+def _docker_client_env() -> dict:
+    """What the docker CLI itself needs (its config and daemon address) — the
+    program inside the container gets its own environment, see `_container_argv`."""
+    keep = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "XDG_RUNTIME_DIR")
+    return {k: os.environ[k] for k in keep if k in os.environ}
+
+
+@lru_cache(maxsize=64)
+def _container_probe(toolchain: languages.Toolchain) -> tuple[bool, str]:
+    """(available, version) of `toolchain` inside its image. The first call
+    pulls the image, which can take minutes, so it gets a long budget."""
+    docker = _docker()
+    if not docker or not toolchain.image:
+        return False, ""
+    print(f"[runner] {toolchain.program} runs in container {toolchain.image}", file=sys.stderr)
+    try:
+        proc = subprocess.run(
+            [docker, "run", "--rm", "--network", "none", toolchain.image, *toolchain.probe],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=900,
+            stdin=subprocess.DEVNULL,
+            env=_docker_client_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False, ""
+    if proc.returncode != 0:
+        return False, ""
+    version = " ".join(((proc.stdout or "") + (proc.stderr or "")).split())[:160]
+    return True, f"container {toolchain.image}: {version}"
+
+
+def _in_container(tool: languages.Toolchain) -> tuple[languages.Toolchain | None, str]:
+    if tool.passthrough or not tool.image:
+        return None, ""
+    available, version = _container_probe(tool)
+    return (replace(tool, container=True), version) if available else (None, "")
+
+
 def toolchain_for(
-    plan: languages.CommandPlan, python: str | None = None, path: str | None = None
+    plan: languages.CommandPlan,
+    python: str | None = None,
+    path: str | None = None,
+    *,
+    containers: bool = False,
 ) -> tuple[languages.Toolchain | None, str]:
     """The first toolchain of `plan`'s language that is actually installed.
 
@@ -189,18 +297,29 @@ def toolchain_for(
     tsx), but a language with several interchangeable launchers should not fail
     just because the author wrote the one they don't have — so a missing named
     toolchain falls back to any sibling that is present.
+
+    With `containers`, a language with nothing installed runs from a
+    toolchain's Docker image instead (see the module docstring for the
+    `SCRIBEO_CONTAINERS` policy).
     """
-    available, version = _probe(plan.toolchain, python, path)
-    if available:
-        return plan.toolchain, version
-    if plan.toolchain.passthrough:
-        return None, ""  # a missing pytest is not a reason to run `python` instead
-    for tool in plan.language.toolchains:
-        if tool is plan.toolchain:
-            continue
+    candidates = [plan.toolchain]
+    if not plan.toolchain.passthrough:  # a missing pytest is no reason to run `python`
+        candidates += [t for t in plan.language.toolchains if t is not plan.toolchain]
+    mode = _container_mode() if containers else "off"
+    if mode == "always":
+        for tool in candidates:
+            found, version = _in_container(tool)
+            if found:
+                return found, version
+    for tool in candidates:
         available, version = _probe(tool, python, path)
         if available:
             return tool, version
+    if mode == "auto":
+        for tool in candidates:
+            found, version = _in_container(tool)
+            if found:
+                return found, version
     return None, ""
 
 
@@ -547,17 +666,22 @@ def _prepare_plan(files: dict, cmd: str, cfg: RunnerConfig, workspace: Workspace
     if workspace is not None:
         toolchain, version = toolchain_for(plan, workspace.python, workspace.path)
     else:
-        toolchain, version = toolchain_for(plan)
+        # Container runs are for plain file launches; a stack workspace's venv
+        # and bins live on the host.
+        toolchain, version = toolchain_for(plan, containers=True)
     if toolchain is None:
         wanted = (
             " ".join(plan.toolchain.launchers[0])
             if plan.toolchain.passthrough
             else plan.toolchain.program
         )
+        hint = ""
+        if workspace is None and any(t.image for t in plan.language.toolchains):
+            hint = " and no usable Docker image (is Docker running?)"
         return RunResult(
             source="unavailable",
             language=plan.language.name,
-            reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r})",
+            reason=f"no {plan.language.name} toolchain on PATH (looked for {wanted!r}){hint}",
         )
     return plan, toolchain, version
 
@@ -597,6 +721,8 @@ def _launch_spec(
     plan: languages.CommandPlan, toolchain: languages.Toolchain, work: Path, ws: Workspace | None
 ):
     """(template mapping, env, resolved program) for launching `plan`."""
+    if toolchain.container:
+        return _container_spec(plan, toolchain)
     exe = work / _exe_name(plan.artifact)
     python = (ws.python if ws is not None else None) or sys.executable
     mapping = {
@@ -620,6 +746,102 @@ def _launch_spec(
     return mapping, env, resolved
 
 
+#: Where a container sees the work dir and the shared toolchain cache.
+_CONTAINER_WORK = "/work"
+_CONTAINER_TOOLCACHE = "/toolcache"
+
+
+def _container_spec(plan: languages.CommandPlan, toolchain: languages.Toolchain):
+    """`_launch_spec` for a container run: paths as the container sees them,
+    the environment the program inside gets, and the program by bare name
+    (the image's own PATH finds it)."""
+    mapping = {
+        "{file}": plan.target,
+        "{stem}": os.path.splitext(os.path.basename(plan.target))[0],
+        "{exe}": f"{_CONTAINER_WORK}/{plan.artifact or 'program'}",
+        "{work}": _CONTAINER_WORK,
+        "{toolcache}": _CONTAINER_TOOLCACHE,
+    }
+    env = {
+        "HOME": _CONTAINER_WORK,
+        "TMPDIR": _CONTAINER_WORK,
+        "LC_ALL": "C.UTF-8",
+        "LANG": "C.UTF-8",
+    }
+    for key, value in toolchain.env:
+        if value:
+            env[key] = value.replace("{work}", _CONTAINER_WORK).replace(
+                "{toolcache}", _CONTAINER_TOOLCACHE
+            )
+    TOOLCHAIN_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    return mapping, env, toolchain.program
+
+
+def _container_argv(
+    toolchain: languages.Toolchain, argv: list[str], work: Path, env: dict, name: str
+) -> list[str]:
+    """`docker run` around `argv`: no network, capped memory and processes,
+    the host user's uid (so the work dir stays deletable), only the work dir
+    and the toolchain cache mounted."""
+    cmd = [
+        _docker() or "docker",
+        "run",
+        "--rm",
+        "--init",
+        "--name",
+        name,
+        "--network",
+        "none",
+        "--memory",
+        "1g",
+        "--pids-limit",
+        "256",
+        "-v",
+        f"{work}:{_CONTAINER_WORK}",
+        "-v",
+        f"{TOOLCHAIN_CACHE_DIR}:{_CONTAINER_TOOLCACHE}",
+        "-w",
+        _CONTAINER_WORK,
+    ]
+    if os.path.basename(cmd[0]).startswith("podman"):
+        # Rootless podman maps --user through subuids; keep-id makes the
+        # container user the host user, so the work dir stays writable.
+        cmd += ["--userns=keep-id"]
+    elif sys.platform != "win32" and not _rootless_docker():
+        # Docker Desktop on Windows needs no --user; it has no host uid to map.
+        cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    for key, value in env.items():
+        cmd += ["-e", f"{key}={value}"]
+    return [*cmd, toolchain.image, *argv]
+
+
+def _spawn_tool(
+    toolchain: languages.Toolchain,
+    argv: list[str],
+    work: Path,
+    env: dict,
+    timeout: float,
+    *,
+    merge: bool = False,
+):
+    """`_spawn`, through `docker run` when the toolchain lives in a container.
+    Killing the docker CLI on a timeout does not stop its container, so a
+    timed-out container is removed by name."""
+    if not toolchain.container:
+        return _spawn(argv, work, env, timeout, merge=merge)
+    name = f"scribeo-run-{os.getpid()}-{time.monotonic_ns()}"
+    wrapped = _container_argv(toolchain, argv, work, env, name)
+    result = _spawn(wrapped, work, _docker_client_env(), timeout, merge=merge)
+    if result[3]:
+        subprocess.run(
+            [_docker() or "docker", "rm", "-f", name],
+            capture_output=True,
+            check=False,
+            env=_docker_client_env(),
+        )
+    return result
+
+
 def _run_plan(
     plan: languages.CommandPlan,
     toolchain: languages.Toolchain,
@@ -635,7 +857,9 @@ def _run_plan(
     # ---- compile pass, when the language has one ----
     if toolchain.compile:
         argv = _substitute(toolchain.compile, mapping, toolchain.program, resolved)
-        c_out, c_err, c_code, c_timed = _spawn(argv, work, env, cfg.compile_timeout_s)
+        c_out, c_err, c_code, c_timed = _spawn_tool(
+            toolchain, argv, work, env, cfg.compile_timeout_s
+        )
         if plan.phase == languages.PHASE_COMPILE or c_code != 0 or c_timed:
             # A compile step shows the compiler's own diagnostics; a failed
             # compile in any phase shows them too — that's the real output.
@@ -654,8 +878,8 @@ def _run_plan(
     # mode) needs a build budget, not the budget for interpreted code.
     budget = toolchain.build_timeout_s or cfg.timeout_s
     argv = _substitute(toolchain.run, mapping, toolchain.program, resolved, plan.args)
-    stdout, stderr, exit_code, timed_out = _spawn(
-        argv, work, env, budget, merge=toolchain.passthrough
+    stdout, stderr, exit_code, timed_out = _spawn_tool(
+        toolchain, argv, work, env, budget, merge=toolchain.passthrough
     )
     if toolchain.passthrough:
         # NO_COLOR is set, but not every tool honours it; colour codes would
