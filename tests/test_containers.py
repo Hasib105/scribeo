@@ -80,11 +80,12 @@ def test_container_argv_is_contained(monkeypatch):
     monkeypatch.setattr(cr, "_docker", lambda: "/usr/bin/docker")
     monkeypatch.setattr(cr, "_rootless_docker", lambda: False)
     tool = _java_image_tool()
-    argv = cr._container_argv(tool, ["java", "Main.java"], Path("/tmp/w"), {"HOME": "/work"}, "n1")
+    work = Path("/tmp/w")
+    argv = cr._container_argv(tool, ["java", "Main.java"], work, {"HOME": "/work"}, "n1")
     joined = " ".join(argv)
     assert argv[:2] == ["/usr/bin/docker", "run"]
     assert "--network none" in joined and "--memory" in argv and "--pids-limit" in argv
-    assert "/tmp/w:/work" in argv
+    assert f"{work}:/work" in argv
     assert argv[-3:] == [tool.image, "java", "Main.java"], "image, then the real argv"
 
 
