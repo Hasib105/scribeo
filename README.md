@@ -113,10 +113,17 @@ gcc main.c -o app     ./app                 # compile step, then run the artifac
 
 Execution never runs the authored string — it runs the registry's own argv, so
 a stray flag in a script can't reach a real process. Toolchains are looked up on
-`PATH`; a missing one is reported once and the step keeps its written `output`
-(the validator flags this as `W-EXEC-UNAVAILABLE`, since that output is then
-unverified). Compiler build caches live in `.cache/toolchains/`, shared across
-runs — a per-run cache would recompile the standard library every step.
+`PATH`. One that isn't installed runs from its official Docker image instead
+(`eclipse-temurin` for Java, `golang`, `gcc`, `node`, `rust`, … — the `image`
+on each toolchain), when Docker or Podman is available: no network, capped
+memory, only the work dir mounted, image pulled on first use. So teaching a new
+language needs no install on the host. `SCRIBEO_CONTAINERS=always` prefers the
+image even when the toolchain is installed (same output on every machine);
+`=off` disables it. With neither a toolchain nor a container engine, the step
+keeps its written `output` (the validator flags this as `W-EXEC-UNAVAILABLE`,
+since that output is then unverified). Compiler build caches live in
+`.cache/toolchains/`, shared across runs — a per-run cache would recompile the
+standard library every step.
 
 Adding a language is one `Language(...)` entry in `languages.py`. Note that only
 Python's gate understands the code (an AST walk); every other language is gated

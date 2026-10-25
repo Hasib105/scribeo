@@ -24,8 +24,10 @@ Every other language is gated by regex patterns, which is strictly weaker:
 patterns catch the obvious (spawning a process, opening a socket, deleting a
 file) and can be defeated by string-building or reflection. The runner is not a
 sandbox in any language; the standing assumption is "code I authored for a
-tutorial and would have run by hand anyway". Untrusted source needs a
-container, which this module deliberately does not pretend to provide.
+tutorial and would have run by hand anyway". A toolchain that runs from its
+Docker `image` (see `Toolchain.image`) is better contained — no network, a
+memory and process cap, only the work dir mounted — but the gates still run
+first, and a container is still not a hardened sandbox.
 
 Compiled languages get no network either way: toolchain env vars are pinned to
 offline (`GOPROXY=off`, `GOFLAGS=-mod=mod`) so a stray import fails to resolve
@@ -105,6 +107,14 @@ class Toolchain:
     #: A file the script must contain for this tool to make sense
     #: (`manage.py`, `package.json`, `Cargo.toml`).
     needs: str = ""
+    #: An official Docker image that ships this toolchain. When the program is
+    #: not installed but Docker is, `code_runner` runs the step inside this
+    #: image instead, so a new language needs no install on the host. Pin a
+    #: tag: the image is part of what produced the output.
+    image: str = ""
+    #: Set by `code_runner` (never in this table) on the copy of a toolchain it
+    #: resolved to `image` rather than to a local install.
+    container: bool = False
 
     @property
     def program(self) -> str:
@@ -252,6 +262,7 @@ LANGUAGES: tuple[Language, ...] = (
                 launchers=(("node",),),
                 probe=("node", "--version"),
                 run=("node", "--no-warnings", "{file}"),
+                image="node:22-slim",
                 env=(("NODE_OPTIONS", ""), ("NODE_PATH", "")),
             ),
         ),
@@ -314,12 +325,14 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("deno", "run"),),
                 probe=("deno", "--version"),
+                image="denoland/deno:2.1.4",
                 run=("deno", "run", "--no-remote", "--quiet", "{file}"),
                 build_timeout_s=60.0,
             ),
             Toolchain(
                 launchers=(("bun", "run"),),
                 probe=("bun", "--version"),
+                image="oven/bun:1",
                 run=("bun", "run", "{file}"),
                 build_timeout_s=60.0,
             ),
@@ -344,6 +357,7 @@ LANGUAGES: tuple[Language, ...] = (
                 launchers=(("go", "run"),),
                 probe=("go", "version"),
                 run=("go", "run", "{file}"),
+                image="golang:1.23",
                 # Offline: a module fetch fails loudly instead of stalling a render.
                 # GOCACHE is the shared persistent one — a throwaway build cache
                 # means recompiling fmt and the runtime on every step, which alone
@@ -381,6 +395,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("rustc",),),
                 probe=("rustc", "--version"),
+                image="rust:1.82-slim",
                 compile=("rustc", "-O", "--edition", "2021", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
@@ -412,6 +427,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("java",),),
                 probe=("java", "-version"),
+                image="eclipse-temurin:25-jdk",
                 # JDK 11+ single-file source mode: compiles in memory, one command.
                 run=("java", "-XX:TieredStopAtLevel=1", "{file}"),
                 build_timeout_s=60.0,
@@ -428,6 +444,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("gcc",), ("cc",)),
                 probe=("gcc", "--version"),
+                image="gcc:14",
                 compile=("gcc", "-O2", "-std=c17", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
@@ -449,6 +466,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("g++",),),
                 probe=("g++", "--version"),
+                image="gcc:14",
                 compile=("g++", "-O2", "-std=c++20", "-Wall", "{file}", "-o", "{exe}"),
                 run=("{exe}",),
             ),
@@ -478,6 +496,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("ruby",),),
                 probe=("ruby", "--version"),
+                image="ruby:3.3-slim",
                 run=("ruby", "--disable-gems", "{file}"),
             ),
         ),
@@ -499,6 +518,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("php",),),
                 probe=("php", "--version"),
+                image="php:8.3-cli",
                 run=("php", "-n", "-d", "display_errors=1", "{file}"),
             ),
         ),
@@ -515,7 +535,10 @@ LANGUAGES: tuple[Language, ...] = (
         ),
         toolchains=(
             Toolchain(
-                launchers=(("perl",),), probe=("perl", "--version"), run=("perl", "-w", "{file}")
+                launchers=(("perl",),),
+                probe=("perl", "--version"),
+                run=("perl", "-w", "{file}"),
+                image="perl:5.40-slim",
             ),
         ),
     ),
@@ -548,6 +571,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("Rscript",),),
                 probe=("Rscript", "--version"),
+                image="r-base:4.4.1",
                 run=("Rscript", "--vanilla", "{file}"),
             ),
         ),
@@ -566,6 +590,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("julia",),),
                 probe=("julia", "--version"),
+                image="julia:1.11",
                 run=("julia", "--startup-file=no", "--history-file=no", "{file}"),
             ),
         ),
@@ -584,6 +609,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("swift",),),
                 probe=("swift", "--version"),
+                image="swift:6.0",
                 run=("swift", "{file}"),
                 build_timeout_s=90.0,
             ),
@@ -606,6 +632,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("runghc",),),
                 probe=("runghc", "--version"),
+                image="haskell:9.10",
                 run=("runghc", "{file}"),
                 build_timeout_s=90.0,
             ),
@@ -631,6 +658,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("elixir",),),
                 probe=("elixir", "--version"),
+                image="elixir:1.17",
                 run=("elixir", "{file}"),
                 build_timeout_s=60.0,
             ),
@@ -679,6 +707,7 @@ LANGUAGES: tuple[Language, ...] = (
             Toolchain(
                 launchers=(("bash",),),
                 probe=("bash", "--version"),
+                image="bash:5.2",
                 run=("bash", "--noprofile", "--norc", "{file}"),
                 # On Windows, PATH's `bash` is System32's WSL launcher, which
                 # runs in a different filesystem namespace and cannot see the
