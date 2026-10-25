@@ -807,7 +807,8 @@ def _container_argv(
         # Rootless podman maps --user through subuids; keep-id makes the
         # container user the host user, so the work dir stays writable.
         cmd += ["--userns=keep-id"]
-    elif hasattr(os, "getuid") and not _rootless_docker():
+    elif sys.platform != "win32" and not _rootless_docker():
+        # Docker Desktop on Windows needs no --user; it has no host uid to map.
         cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
     for key, value in env.items():
         cmd += ["-e", f"{key}={value}"]
