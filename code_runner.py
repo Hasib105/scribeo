@@ -912,6 +912,10 @@ def run_step(
     if cfg.mode == "off":
         return RunResult(source="scripted", reason="execution disabled (mode=off)")
     action = step.get("action", "run")
+    if step.get("prompt") or step.get("interactive"):
+        # A debugger/REPL session needs a person at the keyboard; its
+        # transcript is recorded by the author (see Step.prompt).
+        return RunResult(source="scripted", reason="interactive session: recorded transcript")
     if action == "serve":
         return serve(
             files, (step.get("cmd") or "").strip(), cfg, workspace, ready=step.get("ready") or ""

@@ -170,6 +170,20 @@ class Step(BaseModel):
     animate: bool = False
     #: force the terminal panel on/off for this step (default: terminal_plan)
     terminal: bool | None = None
+    # -- interactive sessions (debugger / REPL) -------------------------------
+    #: `run` typed at an interactive prompt instead of `$` — e.g. "(Pdb)" — so
+    #: a debugger session is one command per step, each with its own narration.
+    #: Never executed; `output` is the recorded transcript and should end with
+    #: the prompt that follows ("(Pdb) ", or "$ " once the program exits).
+    prompt: str = ""
+    #: a `$` command that starts an interactive session (a script that hits
+    #: `breakpoint()`, `python -m pdb x.py`). Never executed; `output` is the
+    #: recorded transcript, ending at the session's first prompt.
+    interactive: bool = False
+    #: `type`/`create`: continue the part above on the very next row, with no
+    #: blank line before it (see `separate_parts`), so line numbers match a
+    #: file the lesson quotes elsewhere (a debugger's `cart.py(4)`).
+    tight: bool = False
 
     model_config = ConfigDict(extra="forbid")
 
@@ -192,6 +206,9 @@ class Script(BaseModel):
     #: "auto" shows the terminal only when a step needs it, "show" keeps it
     #: always on. Blank: "auto" for the VS Code layout, "show" for Jupyter.
     terminal: Literal["", "auto", "show"] = ""
+    #: typing speed: "normal" (24-38 chars/s, eased) or "slow" (steady 18-24
+    #: chars/s, linear) for beginner, line-by-line lessons.
+    pace: Literal["", "normal", "slow"] = ""
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
@@ -381,6 +398,9 @@ def separate_parts(data: dict) -> dict:
             continue
         target = step.get("file") or data.get("active_file") or ""
         prev, add = files.get(target, ""), step["add"]
+        if step.get("tight"):
+            files[target] = prev + add
+            continue
         first, last = _first_code_line(add), _last_code_line(prev)
         new_part = (
             prev.strip()

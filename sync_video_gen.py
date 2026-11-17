@@ -166,6 +166,10 @@ UI_FONT_TINY = 16
 # refuse anything unsafe and fall back to the scripted `output`.
 # Set SYNC_VIDEO_EXECUTE=0 to disable, or pass --no-execute on the CLI.
 EXECUTE_RUN_STEPS = os.environ.get("SYNC_VIDEO_EXECUTE", "1") != "0"
+# Typing speed for `type`/`create` steps: "normal" (24-38 chars/s) or "slow"
+# (steady 18-24 chars/s, linear; the code stays 1-3 lines per step). Set per script with
+# top-level `"pace": "slow"` — beginner tutorials use slow (user, 2026-11-05).
+TYPE_PACE = "normal"
 _EXECUTE_BANNER_SHOWN = False
 _EXECUTE_NOTED = set()
 
@@ -669,26 +673,40 @@ class _Cmd(str):
     showed when it ran, so the second pass can draw `(name) $ cmd`."""
 
     label = ""
+    #: an interactive prompt ("(Pdb)", ">>>") typed at instead of `$`
+    prompt = ""
 
-    def __new__(cls, text, label=""):
+    def __new__(cls, text, label="", prompt=""):
         obj = super().__new__(cls, text)
         obj.label = label
+        obj.prompt = prompt
         return obj
 
 
 def _prompt_line(cmd, label=None) -> str:
     """One terminal line for a command: `$ cmd`, or `(venv) $ cmd` once a
-    virtual environment is activated."""
+    virtual environment is activated, or `(Pdb) cmd` inside a debugger."""
+    prompt = getattr(cmd, "prompt", "")
+    if prompt:
+        return f"{prompt} {cmd}"
     label = getattr(cmd, "label", "") if label is None else label
     return f"({label}) $ {cmd}" if label else f"$ {cmd}"
 
 
 _PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$")
-_IDLE_PROMPT_RE = re.compile(r"^(\([^)\n]+\) )?\$ ?$")
+# An empty shell prompt, or an empty debugger/REPL prompt a session left behind.
+_IDLE_PROMPT_RE = re.compile(r"^((\([^)\n]+\) )?\$|\(Pdb\)|>>>|ipdb>) ?$")
 
 
 def _is_prompt_line(line) -> bool:
     return bool(_PROMPT_RE.match(str(line)))
+
+
+def _is_session_input(line) -> bool:
+    """`(Pdb) next` / `>>> x` — something typed at a debugger or REPL prompt,
+    drawn like a typed shell command."""
+    m = re.match(r"^(\(Pdb\)|>>>|ipdb>) (\S.*)$", str(line))
+    return bool(m)
 
 
 def _is_idle_prompt(line) -> bool:
@@ -723,6 +741,12 @@ def _append_command(
     if prompt_after:
         terminal_lines.append(_prompt_line("", label_after))
     terminal_lines[:] = terminal_lines[-rows:]
+
+
+def _is_session_step(step) -> bool:
+    """A debugger/REPL step: its recorded output ends with the next prompt
+    itself, so the shell's `$` must not be added after it."""
+    return bool(step.get("prompt") or step.get("interactive"))
 
 
 def _key_times(text: str, window: float) -> list[float]:
@@ -1644,7 +1668,7 @@ def wrap_terminal_lines(lines, width=TERM_COLS, max_rows=TERM_ROWS_DEFAULT):
     """
     out = []
     for line in lines:
-        is_cmd = _is_prompt_line(line)
+        is_cmd = _is_prompt_line(line) or _is_session_input(line)
         wrapped = textwrap.wrap(
             str(line),
             width=width,
@@ -3322,10 +3346,15 @@ def make_type_clip(
     completed_snap = [dict(c) for c in (completed_cells or [])]
 
     # Typing pacing:
-    # 1. Natural typing speed target: 20-28 chars/sec
+    # 1. Natural typing speed target: 24-38 chars/sec ("normal") or a steady
+    #    18-24 chars/sec ("slow", the script's `"pace": "slow"`): realistic
+    #    typing, linear, never stretched to fill the sentence (user, 2026-11-05:
+    #    stretched typing at ~2 chars/sec "not like real").
     # 2. Leave comfortable reading hold after typing finishes before clip cut.
+    slow = TYPE_PACE == "slow"
     HOLD_AFTER = max(0.50, min(1.20, audio_dur * 0.18))
     MIN_TYPE_WINDOW = 0.80
+    natural_cps, max_cps = (18.0, 24.0) if slow else (24.0, 38.0)
 
     if new_len <= 0:
         type_window = 0.0
@@ -3334,11 +3363,11 @@ def make_type_clip(
         # Available room while narrator is speaking
         room = max(MIN_TYPE_WINDOW, audio_dur - HOLD_AFTER)
         # Natural typing time at ~24 chars/sec
-        natural_time = new_len / 24.0
+        natural_time = new_len / natural_cps
         # Fit smoothly inside available room without sluggish stretching
         type_window = min(room, max(natural_time, MIN_TYPE_WINDOW))
         # Cap max typing speed for long blocks
-        min_window = new_len / 38.0
+        min_window = new_len / max_cps
         type_window = max(type_window, min_window)
         duration = snap_duration(max(audio_dur, type_window + HOLD_AFTER))
 
@@ -3351,7 +3380,9 @@ def make_type_clip(
         # Ease-in slightly so the first moments lag with speech, not ahead.
         p = max(0.0, min(1.0, t / type_window))
         # Gentle ease-out: more characters mid-speech, settle at the end.
-        p = p * p * (3.0 - 2.0 * p)  # smoothstep
+        # Slow pace stays linear: smoothstep's mid-block burst is 1.5x speed.
+        if not slow:
+            p = p * p * (3.0 - 2.0 * p)  # smoothstep
         return min(new_len, int(p * new_len + 1e-6))
 
     def make_frame(t):
@@ -3522,7 +3553,8 @@ def _terminal_timeline(before, cmd, output, duration, *, label_after="", prompt_
     if _is_rerun(history, cmd):
         history = []
     label = getattr(cmd, "label", "")
-    prefix = _prompt_line("", label)
+    prompt = getattr(cmd, "prompt", "")
+    prefix = f"{prompt} " if prompt else _prompt_line("", label)
     text = str(cmd)
     out_lines = (output or "").splitlines()
     rows = _vs_terminal_rows()
@@ -3627,6 +3659,8 @@ def main():
     language = plan.language.code
     ide = data.get("ide", DEFAULT_IDE)
     steps = data.get("steps", [])
+    global TYPE_PACE
+    TYPE_PACE = (data.get("pace") or "normal").strip().lower()
 
     if not steps:
         raise SystemExit(f"{script_path} has no steps.")
@@ -3710,6 +3744,8 @@ def main():
         if action == "serve":
             serve_cmd = step.get("cmd", "").strip()
         cmd = sm.terminal_command(step, sm.serve_port(serve_cmd))
+        if step.get("prompt"):
+            cmd = _Cmd(cmd, prompt=step["prompt"].strip())
         output = step.get("output", "")
 
         # An IDE action is what brings its file into existence on screen; a
@@ -3801,7 +3837,7 @@ def main():
                     output or real_output,
                     label=label,
                     label_after=after_labels[i],
-                    prompt_after=action != "serve",
+                    prompt_after=action != "serve" and not _is_session_step(step),
                     rows=_vs_terminal_rows(),
                 )
             else:
@@ -3912,6 +3948,7 @@ def main():
                 cmd = _Cmd(
                     sm.terminal_command(step, sm.serve_port(serve_cmd)),
                     prompt_labels.get(step_index, ""),
+                    prompt=(step.get("prompt") or "").strip(),
                 )
                 output = step.get("output", "")
 
@@ -4008,7 +4045,7 @@ def main():
                         ide=ide,
                         chrome=step_chrome,
                         label_after=after_labels.get(step_index, ""),
-                        prompt_after=action != "serve",
+                        prompt_after=action != "serve" and not _is_session_step(step),
                         tabs=tabs,
                         files_after=dict(files_state),
                     )
