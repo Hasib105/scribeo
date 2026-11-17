@@ -226,14 +226,20 @@ if __name__ == "__main__":
 # ---------------------------------------------------------------------------
 
 
+def _pick(data: dict) -> tuple[stacks.Stack, str]:
+    chosen = stacks.from_script(data)
+    assert chosen is not None
+    return chosen
+
+
 def test_a_preset_alone_is_unchanged():
     """Existing scripts keep their exact stack, so their cached env is reused."""
-    stack, version = stacks.from_script({"workspace": {"stack": "django"}, "steps": []})
+    stack, version = _pick({"workspace": {"stack": "django"}, "steps": []})
     assert stack == stacks.load("django") and version == "5.1"
 
 
 def test_any_language_works_without_a_preset():
-    stack, _ = stacks.from_script(
+    stack, _ = _pick(
         {"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []}
     )
     assert stack.language == "ruby" and stack.packages == ("sinatra",)
@@ -244,7 +250,7 @@ def test_any_language_works_without_a_preset():
 
 
 def test_script_packages_extend_a_preset_and_win_on_the_same_name():
-    stack, _ = stacks.from_script(
+    stack, _ = _pick(
         {
             "workspace": {
                 "stack": "django",
@@ -273,7 +279,7 @@ def test_lesson_manifests_add_packages_and_pick_the_language():
         ],
     }
     data["workspace"] = {}
-    stack, _ = stacks.from_script(data)
+    stack, _ = _pick(data)
     assert stack.language == "python"
     # pytest comes from the python preset; the manifest only adds what's new.
     assert stack.resolved_packages() == ("pytest", "flask>=3", "SQLAlchemy==2.0.36")
@@ -306,7 +312,7 @@ def test_a_manifest_never_overrides_a_preset_pin():
         "files": {"package.json": json.dumps({"dependencies": {"react": "^19.0.0", "zod": "^3"}})},
         "steps": [],
     }
-    stack, _ = stacks.from_script(data)
+    stack, _ = _pick(data)
     pkgs = stack.resolved_packages()
     assert "react@18" in pkgs and "react@^19.0.0" not in pkgs and pkgs[-1] == "zod@^3"
 
@@ -330,12 +336,12 @@ def test_packages_without_a_language_is_an_error():
 
 
 def test_packages_for_a_language_without_an_installer_fail_loudly():
-    stack, version = stacks.from_script(
+    stack, version = _pick(
         {"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []}
     )
     with pytest.raises(stacks.StackError, match="not supported"):
         stacks.ensure_env(stack, version, log=lambda *_: None)
-    bare, v = stacks.from_script({"workspace": {"stack": "ruby"}, "steps": []})
+    bare, v = _pick({"workspace": {"stack": "ruby"}, "steps": []})
     assert stacks.ensure_env(bare, v, log=lambda *_: None).bin_dirs == ()
 
 
@@ -343,7 +349,7 @@ def test_existing_drf_scripts_keep_their_cached_env():
     """drf.toml inherits django's pin and repeats it; an unchanged preset must
     come back byte-for-byte, or every existing course rebuilds its env."""
     drf = stacks.load("drf")
-    stack, version = stacks.from_script(
+    stack, version = _pick(
         {"workspace": {"stack": "drf", "continues": "05_x"}, "files": {}, "steps": []}
     )
     assert stack is drf or stack == drf
