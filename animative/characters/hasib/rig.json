@@ -1,0 +1,414 @@
+{
+  "id": "hasib",
+  "summary": "Hasib, as a chibi explainer host. Bearded, black tee, dark jeans, grey shoes. Faces are drawn blank; eyes, nose and a moustache-mouth are swapped on top.",
+  "sources": {
+    "action-and-parts": "sources/action-and-parts.png",
+    "gestures": "sources/gestures.png",
+    "combat": "sources/combat.png"
+  },
+  "groups": [
+    {
+      "kind": "pose",
+      "source": "action-and-parts",
+      "box": [
+        0,
+        0,
+        1536,
+        883
+      ],
+      "rows": 3,
+      "min_area": 5000,
+      "items": [
+        "idle",
+        "arms-crossed",
+        "point-side",
+        "wave",
+        "run",
+        "walk",
+        "think-chin",
+        "cheer",
+        "crouch",
+        "phone",
+        "scratch-head",
+        "idea"
+      ]
+    },
+    {
+      "kind": "pose",
+      "source": "gestures",
+      "box": [
+        0,
+        0,
+        1536,
+        1024
+      ],
+      "rows": 3,
+      "min_area": 5000,
+      "items": [
+        "talk-neutral",
+        "present-right",
+        "hand-on-chest",
+        "point-up",
+        "explain-both",
+        "arms-crossed-b",
+        "think-chin-b",
+        "shrug",
+        "fist-pump",
+        "present-right-b",
+        "point-self",
+        "fists-ready"
+      ]
+    },
+    {
+      "kind": "beard",
+      "source": "action-and-parts",
+      "box": [
+        0,
+        886,
+        384,
+        1018
+      ],
+      "rows": 1,
+      "min_area": 300,
+      "items": [
+        "beard-a",
+        "beard-b",
+        "beard-c",
+        "beard-d",
+        "beard-e",
+        "beard-f"
+      ]
+    },
+    {
+      "kind": "eye",
+      "source": "action-and-parts",
+      "box": [
+        386,
+        886,
+        767,
+        1018
+      ],
+      "rows": 2,
+      "min_area": 100,
+      "merge_gap": 2,
+      "items": [
+        "neutral-l",
+        "neutral-r",
+        "stern-l",
+        "stern-r",
+        "lidded",
+        "closed",
+        "wide-l",
+        "wide-r",
+        "soft-l",
+        "soft-r",
+        "lidded-b",
+        "closed-b"
+      ]
+    },
+    {
+      "kind": "mouth",
+      "source": "action-and-parts",
+      "box": [
+        770,
+        886,
+        1151,
+        1018
+      ],
+      "rows": 3,
+      "min_area": 80,
+      "items": [
+        "talk-open",
+        "talk-open-wide",
+        "grin-wide",
+        "lips-closed-tongue",
+        "talk-small",
+        "talk-mid",
+        "talk-wide",
+        "teeth-smile",
+        "lips-closed",
+        "lips-pursed",
+        "smile-open-round",
+        "teeth-clenched"
+      ]
+    },
+    {
+      "kind": "mouth",
+      "source": "action-and-parts",
+      "box": [
+        1154,
+        886,
+        1532,
+        1018
+      ],
+      "rows": 3,
+      "min_area": 60,
+      "items": [
+        "smile-open",
+        "smile-open-u",
+        "talk-tiny",
+        "laugh-flat",
+        "gasp",
+        "oh",
+        "frown-open",
+        "wobble",
+        "shout-sad",
+        "smile-line",
+        "frown-line",
+        "content-line"
+      ]
+    },
+    {
+      "kind": "pose",
+      "source": "combat",
+      "box": [
+        0,
+        0,
+        1536,
+        878
+      ],
+      "rows": 3,
+      "min_area": 5000,
+      "items": [
+        "rifle-ready",
+        "knife-dash",
+        "rifle-kneel",
+        "grenade-throw",
+        "cover-fire",
+        "high-kick",
+        "knife-guard",
+        "pistol-fire",
+        "dive-pistol",
+        "rifle-fire",
+        "look-back",
+        "fists-guard"
+      ]
+    },
+    {
+      "kind": "nose",
+      "source": "combat",
+      "box": [
+        0,
+        882,
+        450,
+        1020
+      ],
+      "rows": 2,
+      "min_area": 100,
+      "items": [
+        "nose-front",
+        "nose-front-wide",
+        "nose-turn-l",
+        "nose-front-long",
+        "nose-turn-l-b",
+        "nose-profile-l",
+        "nose-turn-l-c",
+        "nose-front-b",
+        "nose-front-wide-b",
+        "nose-turn-l-d",
+        "nose-turn-l-e",
+        "nose-turn-r",
+        "nose-turn-r-b",
+        "nose-turn-r-c"
+      ]
+    },
+    {
+      "kind": "mouth",
+      "source": "combat",
+      "box": [
+        455,
+        882,
+        1532,
+        1020
+      ],
+      "rows": 2,
+      "min_area": 200,
+      "items": [
+        "stache-rest",
+        "stache-talk-small",
+        "stache-grin",
+        "stache-rest-b",
+        "stache-talk",
+        "stache-smile-wide",
+        "stache-smile-teeth",
+        "stache-clenched",
+        "stache-grin-big",
+        "stache-grimace-wide",
+        "stache-closed",
+        "stache-open-wide",
+        "stache-shout",
+        "stache-talk-teeth",
+        "stache-open-round",
+        "stache-open-teeth",
+        "stache-grimace",
+        "stache-teeth-open",
+        "stache-tongue",
+        "stache-pursed"
+      ]
+    }
+  ],
+  "face": {
+    "_": "Eyes, nose and mouth are placed from each pose's face box and beard line. Widths are a share of face width; parts of one kind share one scale, set by the reference part. The mouth sits on the beard line, over the beard. nose_y is the share of the way from the eye line down to the beard line.",
+    "eye_ref": "neutral-l",
+    "eye_width": 0.36,
+    "eye_dx": 0.22,
+    "eye_y": 0.56,
+    "mouth_ref": "stache-rest",
+    "mouth_width": 0.62,
+    "mouth_y": 0.02,
+    "nose": "nose-front",
+    "nose_width": 0.2,
+    "nose_y": 0.62,
+    "blink": "closed",
+    "shout_mouth": "stache-shout"
+  },
+  "expressions": {
+    "_": "eyes: [left, right]; 'mirror' flips the left piece. tilt: degrees, positive raises the inner brow (sad), negative lowers it (angry). pose is the default body for this feeling; any pose takes any expression. nose overrides the default nose.",
+    "neutral": {
+      "pose": "talk-neutral",
+      "eyes": [
+        "neutral-l",
+        "neutral-r"
+      ],
+      "mouth": "stache-rest"
+    },
+    "happy": {
+      "pose": "wave",
+      "eyes": [
+        "closed",
+        "mirror"
+      ],
+      "mouth": "stache-grin"
+    },
+    "delighted": {
+      "pose": "cheer",
+      "eyes": [
+        "closed-b",
+        "mirror"
+      ],
+      "mouth": "stache-grin-big"
+    },
+    "excited": {
+      "pose": "fist-pump",
+      "eyes": [
+        "wide-l",
+        "wide-r"
+      ],
+      "mouth": "stache-open-wide"
+    },
+    "surprised": {
+      "pose": "point-up",
+      "eyes": [
+        "wide-l",
+        "wide-r"
+      ],
+      "mouth": "stache-open-round",
+      "lift": 0.04
+    },
+    "sad": {
+      "pose": "hand-on-chest",
+      "eyes": [
+        "soft-l",
+        "soft-r"
+      ],
+      "mouth": "stache-rest-b",
+      "tilt": 12
+    },
+    "angry": {
+      "pose": "arms-crossed",
+      "eyes": [
+        "stern-l",
+        "stern-r"
+      ],
+      "mouth": "stache-clenched",
+      "tilt": -12
+    },
+    "skeptical": {
+      "pose": "arms-crossed-b",
+      "eyes": [
+        "lidded",
+        "neutral-r"
+      ],
+      "mouth": "stache-closed"
+    },
+    "thinking": {
+      "pose": "think-chin",
+      "eyes": [
+        "lidded-b",
+        "mirror"
+      ],
+      "mouth": "stache-pursed"
+    },
+    "worried": {
+      "pose": "scratch-head",
+      "eyes": [
+        "soft-l",
+        "soft-r"
+      ],
+      "mouth": "stache-grimace",
+      "tilt": 10
+    },
+    "confident": {
+      "pose": "point-self",
+      "eyes": [
+        "stern-l",
+        "stern-r"
+      ],
+      "mouth": "stache-smile-teeth"
+    },
+    "unimpressed": {
+      "pose": "shrug",
+      "eyes": [
+        "lidded-b",
+        "mirror"
+      ],
+      "mouth": "stache-closed"
+    }
+  },
+  "visemes": {
+    "_": "Mouth shape per sound group, after the classic animation chart. rest is the closed mouth between phrases.",
+    "rest": {
+      "mouth": "stache-rest",
+      "sounds": "pause"
+    },
+    "MBP": {
+      "mouth": "stache-closed",
+      "sounds": "m b p"
+    },
+    "AI": {
+      "mouth": "stache-open-wide",
+      "sounds": "a i"
+    },
+    "E": {
+      "mouth": "stache-smile-wide",
+      "sounds": "e ee"
+    },
+    "O": {
+      "mouth": "stache-open-round",
+      "sounds": "o"
+    },
+    "U": {
+      "mouth": "stache-pursed",
+      "sounds": "u oo w q"
+    },
+    "FV": {
+      "mouth": "stache-grimace",
+      "sounds": "f v"
+    },
+    "L": {
+      "mouth": "stache-talk-teeth",
+      "sounds": "l th"
+    },
+    "etc": {
+      "mouth": "stache-talk-small",
+      "sounds": "c d g k n r s t y z"
+    },
+    "open": {
+      "mouth": "stache-talk",
+      "sounds": "stressed vowel"
+    }
+  },
+  "faceless": [
+    "look-back"
+  ]
+}

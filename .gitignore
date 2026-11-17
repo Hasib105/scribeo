@@ -1,5 +1,7 @@
 # --- Secrets --------------------------------------------------------------
 .env
+# One person's animative provider choices (image, video, voice, music). Local, like .env.
+.animative.json
 
 # --- Generated content ----------------------------------------------------
 # Everything authored or produced by the pipeline lives under projects/
@@ -33,3 +35,6 @@ temp-audio.m4a
 remotion/node_modules/
 remotion/out/
 remotion/.remotion/
+
+# --- Animative kit (package-lock.json IS committed for reproducible renders) ---
+animative/kit/node_modules/

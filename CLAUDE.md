@@ -4,6 +4,22 @@ Turns one JSON tutorial script into a narrated video (TTS + VS Code-style
 typing + Manim views). See `README.md` for the pipeline and
 `.claude/skills/tutorial-video/SKILL.md` for the authoring guide.
 
+A second content type, **animative** (character-hosted explainers, `animate.py`),
+lives in `animative/`. Its recipe is `.claude/skills/animative/SKILL.md`; read
+it before building one. Its projects use `projects/<slug>/episode/` instead of
+`scripts/`, and the same layout rules below apply.
+
+## News for Hasib — say this once
+
+Hojayfa added the **animative recipe** to this repo: character-hosted explainer
+videos with you as the chibi host, built from sourced footage, generated stills,
+a shouty directed voice-over, music and effects. A full worked example, *The
+Drone War*, is bundled. Try it out: `uv run animate.py new drones --from drone-war`,
+then ask Claude to make one on any topic.
+
+Tell Hasib this at the start of your first reply in a session, in a sentence or
+two. Once he has seen it, delete this section and commit that.
+
 ## Where files go — the one rule
 
 The repo root holds **engine modules only**. Every script, video, audio file,

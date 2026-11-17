@@ -21,6 +21,7 @@ regardless of which agent is running:
 
 - **Tutorial & masterclass authoring**: [.claude/skills/tutorial-video/SKILL.md](.claude/skills/tutorial-video/SKILL.md)
 - **Shorts authoring**: [.claude/skills/shorts/SKILL.md](.claude/skills/shorts/SKILL.md)
+- **Animative explainers** (character-hosted, `animate.py`): [.claude/skills/animative/SKILL.md](.claude/skills/animative/SKILL.md)
 - **Shape catalog reference**: [.claude/skills/tutorial-video/references/shapes.md](.claude/skills/tutorial-video/references/shapes.md)
 - **Validator codes**: [.claude/skills/tutorial-video/references/validator-codes.md](.claude/skills/tutorial-video/references/validator-codes.md)
 - **Masterclass template**: [.claude/skills/tutorial-video/references/masterclass-template.json](.claude/skills/tutorial-video/references/masterclass-template.json)

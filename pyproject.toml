@@ -56,6 +56,10 @@ tts-local = [
 # installed Chrome/Chromium/Edge; no browser download is needed.
 browser = ["playwright>=1.45"]
 
+# The animative content type (animate.py): scipy finds and labels the pieces on
+# a character sheet. Rendering itself is Node (animative/kit) plus ffmpeg.
+animative = ["scipy>=1.11"]
+
 # Optional: black is preferred for formatting typed code when present.
 fmt = ["black>=24.0"]
 
@@ -125,6 +129,7 @@ known-first-party = [
     "canvas", "catalog", "code_runner", "gen_script", "languages",
     "manim_engine", "manim_icons", "manim_views", "paths", "render",
     "script_model", "sync_video_gen", "validate_script",
+    "animate", "animative",
 ]
 
 # ---------------------------------------------------------------------------
@@ -132,9 +137,10 @@ known-first-party = [
 # ---------------------------------------------------------------------------
 
 [tool.pyright]
-include = ["*.py", "tests"]
+# animative/ is the one engine package with sub-modules; the root glob does not reach it.
+include = ["*.py", "tests", "animative"]
 exclude = [
-    "projects", ".cache", ".venv", "**/__pycache__",
+    "projects", ".cache", ".venv", "**/__pycache__", "animative/kit/node_modules",
     # The Manim interop layer. Manim's own stubs declare geometry parameters as
     # Point3DLike (an ndarray or a 3-tuple) while its runtime accepts plain
     # lists, which is what these modules — and Manim's own docs — pass. That

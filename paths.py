@@ -15,6 +15,14 @@ so the repo root only ever holds engine modules):
     .cache/manim/               content-hashed Manim clips, shared across projects
     .cache/runs/                code-execution results, shared across projects
 
+    An animative project (animate.py) has episode/ instead of scripts/:
+
+    projects/<slug>/
+        episode/                episode.json, beats/, edit.json, facts.json — authored
+        assets/                 sources, voice takes, sound, stills — gathered
+        build/<draft|final>/    composed pages, per-shot renders, the mix
+        videos/<slug>.mp4       the cut (<slug>-draft.mp4 for a draft)
+
 Nothing here writes to the repo root. A script path is enough to derive its
 video and assets paths, which is what keeps renders from colliding.
 
@@ -61,6 +69,17 @@ ICONS_CACHE_DIR = CACHE_DIR / "icons"
 #: offline baseline for these lives in `icons/diagram/`.
 VISUALS_CACHE_DIR = CACHE_DIR / "visuals"
 DIAGRAM_ICONS_DIR = ROOT / "icons" / "diagram"
+
+#: the animative content type (animate.py): its engine, the bundled character
+#: library and worked examples, all versioned. A character's cut parts and the
+#: rendered pages are derived, so they live under .cache/animative/.
+ANIMATIVE_DIR = ROOT / "animative"
+ANIMATIVE_CHARACTERS_DIR = ANIMATIVE_DIR / "characters"
+ANIMATIVE_EXAMPLES_DIR = ANIMATIVE_DIR / "examples"
+ANIMATIVE_CACHE_DIR = CACHE_DIR / "animative"
+#: one person's provider choices for animative (image, video, voice, music).
+#: Machine-local and gitignored, like .env: Hasib and Hojayfa choose differently.
+ANIMATIVE_CHOICES = ROOT / ".animative.json"
 
 #: project used when the caller names no project — keeps ad-hoc renders out of root
 DEFAULT_PROJECT = "scratch"
