@@ -321,7 +321,7 @@ def stack_prompt_block(stack: stacks.Stack | None) -> str:
         "- Files a command generates appear in the explorer by themselves; never",
         "  retype them. `type`/`create` on one appends below what it already holds.",
     ]
-    if stack.ready:
+    if stack.ready or stack.packages:
         lines += [
             '- Web lessons may use a dev server: {"action": "serve", "cmd": "..."}, then',
             '  {"action": "request", "method": "GET", "url": "/path", "body": {...}}',
@@ -671,12 +671,29 @@ def postprocess(data: dict, intent: str, *, explain: bool = False) -> dict:
     return data
 
 
-def _finish(data: dict, intent: str, domain: str, voice: str, stack_name: str) -> None:
+def _workspace(stack_name: str, packages: tuple[str, ...] = ()) -> dict | None:
+    if not stack_name:
+        return None
+    ws: dict = {"stack": stack_name}
+    if packages:
+        ws["packages"] = list(packages)
+    return ws
+
+
+def _finish(
+    data: dict,
+    intent: str,
+    domain: str,
+    voice: str,
+    stack_name: str,
+    packages: tuple[str, ...] = (),
+) -> None:
     data["voice"] = voice
     data["intent"] = intent
     data["domain"] = domain
-    if stack_name:
-        data["workspace"] = {"stack": stack_name}
+    ws = _workspace(stack_name, packages)
+    if ws:
+        data["workspace"] = ws
 
 
 def _fill(data: dict) -> None:
@@ -697,6 +714,7 @@ def generate(
     voice: str = "kokoro:am_puck",
     explain: bool = False,
     stack_name: str = "",
+    packages: tuple[str, ...] = (),
     usage: dict | None = None,
 ) -> tuple[dict, vs.Report]:
     """Generate, fill outputs by running the code, validate, repair once.
@@ -709,14 +727,16 @@ def generate(
     from groq import Groq  # deferred: gen_script.py stays importable without the groq package
 
     usage = usage if usage is not None else {}
-    stack = stacks.load(stack_name) if stack_name else None
+    ws = _workspace(stack_name, packages)
+    chosen = stacks.from_script({"workspace": ws}) if ws else None
+    stack = chosen[0] if chosen else None
     intent = detect_intent(topic)
     domain = detect_domain(topic)
     prompt = build_prompt(topic, intent, domain, explain=explain, stack=stack)
 
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
     data = postprocess(call_groq(client, prompt, usage=usage), intent, explain=explain)
-    _finish(data, intent, domain, voice, stack_name)
+    _finish(data, intent, domain, voice, stack_name, packages)
     _fill(data)
     report = vs.validate_script(data, execute=True)
     if not report.errors:
@@ -734,7 +754,7 @@ def generate(
         print(f"[gen] {len(report.errors)} error(s), some script-wide; asking for a full repair...")
         raw = call_groq(client, prompt, repair_context=report.format(), usage=usage)
         patched = postprocess(raw, intent, explain=explain)
-    _finish(patched, intent, domain, voice, stack_name)
+    _finish(patched, intent, domain, voice, stack_name, packages)
     _fill(patched)
     report2 = vs.validate_script(patched, execute=True)
     if len(report2.errors) < len(report.errors):
@@ -779,7 +799,14 @@ def main(argv=None) -> int:
     parser.add_argument(
         "--stack",
         default="",
-        help=f"framework/language stack for a shared workspace ({', '.join(stacks.available())})",
+        help="a preset for a shared workspace "
+        f"({', '.join(stacks.available())}) or any language name (python, ruby, java, …)",
+    )
+    parser.add_argument(
+        "--packages",
+        nargs="*",
+        default=[],
+        help="extra packages to install for the lesson, e.g. flask sqlalchemy (any framework)",
     )
     parser.add_argument(
         "--explain",
@@ -802,7 +829,13 @@ def main(argv=None) -> int:
     args.out = str(out_path)
 
     usage: dict = {}
-    data, report = generate(topic, explain=args.explain, stack_name=args.stack, usage=usage)
+    data, report = generate(
+        topic,
+        explain=args.explain,
+        stack_name=args.stack,
+        packages=tuple(args.packages),
+        usage=usage,
+    )
     log_usage(usage, topic, out_path.parent.parent / "build" / "tokens.log")
 
     print(report.format())

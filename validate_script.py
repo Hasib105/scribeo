@@ -808,10 +808,10 @@ def validate_script(
         return Report(issues)
 
     origin = _identifier_origin(states)
-    has_stack = isinstance(data.get("workspace"), dict) and bool(data["workspace"].get("stack"))
-    if has_stack:
+    has_stack = False
+    if isinstance(data.get("workspace"), dict):
         try:
-            stacks.from_script(data)
+            has_stack = stacks.from_script(data) is not None
         except stacks.StackError as exc:
             err("E-STACK", None, "workspace", str(exc))
             return Report(issues)

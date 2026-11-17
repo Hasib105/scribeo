@@ -1,13 +1,25 @@
 """Stacks: what a language or framework needs, as data.
 
-A script opts in with
+A script opts in with a workspace. Any framework works without a stack file:
 
-    "workspace": {"stack": "django", "version": "5.1"}
+    "workspace": {"stack": "python", "packages": ["flask", "sqlalchemy"]}
 
-and `stacks/django.toml` says the rest: which language it is, which packages
-to install, which files to keep out of the explorer, which output noise to
-ignore, and how a dev server announces it is ready. Adding Flask, Rails or
-Spring is a new TOML file; the engine never learns a framework's name.
+`stack` may name a preset from `stacks/` or just a language the registry knows
+(`python`, `ruby`, `java`, …). Packages come from three places, merged:
+
+1. the preset's own `packages` (if `stack` names a preset),
+2. the script's `"packages"` — these win over a preset's pin of the same name,
+3. the lesson's own manifest — a `requirements*.txt`, `pyproject.toml` or
+   `package.json` the script types or declares. These only *add* packages the
+   two above don't already name; turn it off with `"detect": false`.
+
+A script may also add `"ignore"`, `"normalize"` and `"allow"` lists and its own
+`"ready"` regex. With no `stack` at all, a lesson whose files include one of
+those manifests gets that manifest's language.
+
+A preset such as `stacks/django.toml` is only a shortcut: a default version,
+the packages, the output noise it prints and authoring notes. The engine never
+learns a framework's name.
 
 ## Environments, built once
 
@@ -51,11 +63,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from paths import ENVS_CACHE_DIR, STACKS_DIR, TOOLCHAIN_CACHE_DIR
@@ -143,13 +156,173 @@ def load(name: str, stacks_dir: Path = STACKS_DIR, _seen: tuple[str, ...] = ()) 
     return Stack(name=name, **values)
 
 
+def base(name: str, stacks_dir: Path = STACKS_DIR) -> Stack:
+    """A preset from `stacks/`, or — for a name with no preset — a bare stack
+    for that registered language (`ruby`, `java`, …): no packages, no rules."""
+    import languages
+
+    if (Path(stacks_dir) / f"{name}.toml").is_file():
+        return load(name, stacks_dir)
+    lang = languages.by_name(name)
+    if lang is None or lang.name in _NOT_RUNNABLE:
+        known = ", ".join(available(stacks_dir)) or "none"
+        raise StackError(
+            f"unknown stack {name!r} — use a preset ({known}) or a language name"
+            ' such as "python", "javascript", "ruby", plus "packages": [...]'
+        )
+    return Stack(name=lang.name, language=lang.name)
+
+
+#: Registry entries that are file types, not something a workspace runs.
+_NOT_RUNNABLE = frozenset(
+    {"json", "yaml", "toml", "markdown", "text", "html", "css", "scss", "sql"}
+)
+
+#: Manifest file name -> language whose packages it lists.
+_PY_REQ = re.compile(r"(^|/)requirements[\w.-]*\.txt$")
+
+
+def _manifest_language(name: str) -> str:
+    if _PY_REQ.search(name) or name.rsplit("/", 1)[-1] == "pyproject.toml":
+        return "python"
+    if name.rsplit("/", 1)[-1] == "package.json":
+        return "javascript"
+    return ""
+
+
+def _family(language: str) -> str:
+    return "javascript" if language in ("javascript", "typescript", "tsx") else language
+
+
+def package_name(spec: str) -> str:
+    """The distribution a requirement names: `Django~=5.1` -> `django`,
+    `@vitejs/plugin-react@4` -> `@vitejs/plugin-react`."""
+    spec = spec.strip()
+    if spec.startswith("@"):  # npm scope
+        scope, _, rest = spec.partition("/")
+        return f"{scope}/{rest.split('@', 1)[0]}".lower()
+    if "@" in spec and not re.match(r"^[A-Za-z0-9_.\-\[\]]+\s*@\s*\w+://", spec):
+        head = spec.split("@", 1)[0]
+        if not re.search(r"[<>=!~;\s]", head):
+            return head.lower()  # npm `name@version`
+    m = re.match(r"[A-Za-z0-9_.\-]+", spec)
+    return re.sub(r"[-_.]+", "-", m.group(0)).lower() if m else spec.lower()
+
+
+def manifest_packages(files: dict[str, str], language: str) -> tuple[str, ...]:
+    """Packages the lesson's own manifests list, for `language`'s family."""
+    fam = _family(language)
+    found: list[str] = []
+    for name in sorted(files):
+        text = files[name] or ""
+        if _manifest_language(name) != fam or not text.strip():
+            continue
+        try:
+            if _PY_REQ.search(name):
+                for line in text.splitlines():
+                    line = line.split(" #", 1)[0].strip()
+                    if line and not line.startswith(("#", "-")):
+                        found.append(line)
+            elif name.endswith("pyproject.toml"):
+                doc = tomllib.loads(text)
+                found += [str(x) for x in (doc.get("project") or {}).get("dependencies") or []]
+                for group in (doc.get("dependency-groups") or {}).values():
+                    found += [str(x) for x in group if isinstance(x, str)]
+            else:  # package.json
+                doc = json.loads(text)
+                for key in ("dependencies", "devDependencies"):
+                    for pkg, ver in (doc.get(key) or {}).items():
+                        ver = str(ver)
+                        plain = ver and not ver.startswith(("file:", "link:", "workspace:"))
+                        found.append(f"{pkg}@{ver}" if plain and ver != "*" else pkg)
+        except (ValueError, tomllib.TOMLDecodeError, AttributeError, TypeError):
+            continue  # a half-typed manifest lists nothing yet
+    return tuple(dict.fromkeys(found))
+
+
+def _lesson_files(data: dict) -> dict[str, str]:
+    """Every file as it stands after the script's last step."""
+    files = {k: v for k, v in (data.get("files") or {}).items() if isinstance(v, str)}
+    try:
+        import script_model as sm
+
+        states = sm.simulate(data)
+        if states:
+            files.update(states[-1].files_after)
+    except Exception:
+        pass  # an unnormalized script: its declared files are enough
+    return files
+
+
+def _merge(*groups: tuple[str, ...], add_only_last: bool = True) -> tuple[str, ...]:
+    """Merge package lists by distribution name. A later group replaces an
+    earlier pin of the same package, except the last group (manifests), which
+    only adds names nobody named yet."""
+    merged: dict[str, str] = {}
+    for i, group in enumerate(groups):
+        last = add_only_last and i == len(groups) - 1
+        for spec in group:
+            key = package_name(spec)
+            if last and key in merged:
+                continue
+            merged.pop(key, None)
+            merged[key] = spec
+    return tuple(merged.values())
+
+
 def from_script(data: dict) -> tuple[Stack, str] | None:
-    """The (stack, version) a script asks for, or None for a plain workspace."""
+    """The (stack, version) a script asks for, or None for a plain workspace.
+
+    A preset alone comes back unchanged (same environment as always); script
+    `packages`/`ignore`/`normalize`/`allow`/`ready` and the lesson's manifests
+    are layered on top of it."""
     ws = data.get("workspace")
-    if not isinstance(ws, dict) or not ws.get("stack"):
+    if not isinstance(ws, dict):
         return None
-    stack = load(str(ws["stack"]))
-    return stack, str(ws.get("version") or stack.version)
+    detect = ws.get("detect", True) is not False
+    files = _lesson_files(data) if detect else {}
+    name = str(ws.get("stack") or ws.get("language") or "")
+    if not name:
+        langs = sorted({_manifest_language(n) for n in files if (files[n] or "").strip()} - {""})
+        if len(langs) == 1:
+            name = langs[0]
+        elif any(ws.get(k) for k in _LIST_FIELDS):
+            raise StackError(
+                'the workspace lists packages but no "stack" — add "stack": "<language or preset>"'
+            )
+        else:
+            return None
+    stack = base(name)
+    version = str(ws.get("version") or stack.version)
+
+    extra = {k: tuple(str(x) for x in ws.get(k) or []) for k in _LIST_FIELDS}
+    # Preset pins resolve against the chosen version before they merge.
+    own = tuple(p.replace("{version}", version) for p in stack.packages)
+    inline = tuple(p.replace("{version}", version) for p in extra["packages"])
+    detected = manifest_packages(files, stack.language) if detect else ()
+    packages = _merge(own, inline, detected)
+    ready = str(ws.get("ready") or stack.ready)
+
+    named = {package_name(x) for x in own}
+    adds_nothing = not inline and all(package_name(x) in named for x in detected)
+    if (
+        adds_nothing
+        and not any(extra[k] for k in ("ignore", "normalize", "allow"))
+        and (ready == stack.ready)
+    ):
+        # Exactly the preset: same packages tuple, so the same cached env.
+        return stack, version
+    return (
+        replace(
+            stack,
+            packages=packages,
+            ignore=(*stack.ignore, *extra["ignore"]),
+            normalize=(*stack.normalize, *extra["normalize"]),
+            allow=(*stack.allow, *extra["allow"]),
+            ready=ready,
+        ),
+        version,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -281,7 +454,15 @@ def ensure_env(stack: Stack, version: str = "", *, log=print) -> StackEnv:
             bins=_executables(dirs),
         )
 
-    # Go, Rust, …: toolchain caches already cover dependencies.
+    # Go, Rust, …: dependencies come from the lesson's go.mod / Cargo.toml and
+    # land in the shared toolchain cache on first build. A package list for a
+    # language the engine can't install for must fail loudly, not be dropped.
+    if packages:
+        raise StackError(
+            f"stack {stack.name!r}: installing packages for {stack.language} is not supported"
+            " — list them in the lesson's own manifest (go.mod, Cargo.toml) instead,"
+            " or add an installer for it in stacks.ensure_env"
+        )
     return StackEnv(stack, version, root, env=stack.env)
 
 
