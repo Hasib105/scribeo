@@ -219,3 +219,134 @@ def test_python_stack_env_runs_pytest_from_its_own_venv():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+# ---------------------------------------------------------------------------
+# Any framework without a stack file
+# ---------------------------------------------------------------------------
+
+
+def _pick(data: dict) -> tuple[stacks.Stack, str]:
+    chosen = stacks.from_script(data)
+    assert chosen is not None
+    return chosen
+
+
+def test_a_preset_alone_is_unchanged():
+    """Existing scripts keep their exact stack, so their cached env is reused."""
+    stack, version = _pick({"workspace": {"stack": "django"}, "steps": []})
+    assert stack == stacks.load("django") and version == "5.1"
+
+
+def test_any_language_works_without_a_preset():
+    stack, _ = _pick({"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []})
+    assert stack.language == "ruby" and stack.packages == ("sinatra",)
+    with pytest.raises(stacks.StackError, match="language name"):
+        stacks.from_script({"workspace": {"stack": "cobol-on-rails"}, "steps": []})
+    with pytest.raises(stacks.StackError, match="language name"):
+        stacks.from_script({"workspace": {"stack": "json"}, "steps": []})
+
+
+def test_script_packages_extend_a_preset_and_win_on_the_same_name():
+    stack, _ = _pick(
+        {
+            "workspace": {
+                "stack": "django",
+                "version": "4.2",
+                "packages": ["Django==4.2.16", "celery"],
+                "normalize": ["Celery v[\\d.]+"],
+            },
+            "steps": [],
+        }
+    )
+    assert stack.resolved_packages() == ("pytest", "Django==4.2.16", "celery")
+    assert "Celery v[\\d.]+" in stack.normalize
+    assert stack.ready == stacks.load("django").ready
+
+
+def test_lesson_manifests_add_packages_and_pick_the_language():
+    data = {
+        "workspace": True,
+        "files": {"app.py": "print(1)\n"},
+        "steps": [
+            {
+                "action": "create",
+                "file": "requirements.txt",
+                "add": "# web\nflask>=3\nSQLAlchemy==2.0.36  # orm\n-e .\npytest\n",
+            },
+        ],
+    }
+    data["workspace"] = {}
+    stack, _ = _pick(data)
+    assert stack.language == "python"
+    # pytest comes from the python preset; the manifest only adds what's new.
+    assert stack.resolved_packages() == ("pytest", "flask>=3", "SQLAlchemy==2.0.36")
+    data["workspace"] = {"detect": False}
+    assert stacks.from_script(data) is None
+
+
+def test_manifest_parsing_for_pyproject_and_package_json():
+    files = {
+        "pyproject.toml": '[project]\nname = "x"\ndependencies = ["fastapi>=0.115", "httpx"]\n'
+        '[dependency-groups]\ndev = ["pytest"]\n',
+        "web/package.json": json.dumps(
+            {"dependencies": {"express": "^4.21.0"}, "devDependencies": {"vitest": "*"}}
+        ),
+        "requirements-dev.txt": "ruff\n",
+        "notes/package.json": "{ half typed",
+    }
+    assert stacks.manifest_packages(files, "python") == (
+        "fastapi>=0.115",
+        "httpx",
+        "pytest",
+        "ruff",
+    )
+    assert stacks.manifest_packages(files, "typescript") == ("express@^4.21.0", "vitest")
+
+
+def test_a_manifest_never_overrides_a_preset_pin():
+    data = {
+        "workspace": {"stack": "react-vite"},
+        "files": {"package.json": json.dumps({"dependencies": {"react": "^19.0.0", "zod": "^3"}})},
+        "steps": [],
+    }
+    stack, _ = _pick(data)
+    pkgs = stack.resolved_packages()
+    assert "react@18" in pkgs and "react@^19.0.0" not in pkgs and pkgs[-1] == "zod@^3"
+
+
+def test_package_names():
+    for spec, name in [
+        ("Django~=5.1.0", "django"),
+        ("typing_extensions>=4", "typing-extensions"),
+        ("uvicorn[standard]", "uvicorn"),
+        ("pkg @ git+https://x/y.git", "pkg"),
+        ("react@18", "react"),
+        ("@vitejs/plugin-react@4", "@vitejs/plugin-react"),
+        ("@types/node", "@types/node"),
+    ]:
+        assert stacks.package_name(spec) == name, spec
+
+
+def test_packages_without_a_language_is_an_error():
+    with pytest.raises(stacks.StackError, match='no "stack"'):
+        stacks.from_script({"workspace": {"packages": ["flask"]}, "steps": []})
+
+
+def test_packages_for_a_language_without_an_installer_fail_loudly():
+    stack, version = _pick({"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []})
+    with pytest.raises(stacks.StackError, match="not supported"):
+        stacks.ensure_env(stack, version, log=lambda *_: None)
+    bare, v = _pick({"workspace": {"stack": "ruby"}, "steps": []})
+    assert stacks.ensure_env(bare, v, log=lambda *_: None).bin_dirs == ()
+
+
+def test_existing_drf_scripts_keep_their_cached_env():
+    """drf.toml inherits django's pin and repeats it; an unchanged preset must
+    come back byte-for-byte, or every existing course rebuilds its env."""
+    drf = stacks.load("drf")
+    stack, version = _pick(
+        {"workspace": {"stack": "drf", "continues": "05_x"}, "files": {}, "steps": []}
+    )
+    assert stack is drf or stack == drf
+    assert stacks.env_key(stack, version) == stacks.env_key(drf, "5.1")

@@ -70,3 +70,18 @@ if __name__ == "__main__":
                 print(f"  FAIL {name}: {exc}")
     print(f"\n{failures} failure(s).")
     raise SystemExit(1 if failures else 0)
+
+
+def test_framework_noise_is_hidden():
+    assert same(
+        "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.aa_1",
+        "token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOjJ9.bb-2",
+    )
+    assert same(
+        "id 3f2b1c9e-1a2b-4c3d-8e9f-0123456789ab", "id 00000000-1111-2222-3333-444444444444"
+    )
+    assert same("Started server process [41234]", "Started server process [7]")
+    assert same("November 17, 2026 - 12:04:31", "May 2, 2027 - 09:00:00")
+    assert same("12:04:31.218 GET / 200", "08:00:01.002 GET / 200")
+    assert not same("GET / 200", "GET / 404")
+    assert not same("total 42", "total 43")

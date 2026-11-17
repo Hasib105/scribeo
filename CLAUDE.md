@@ -50,6 +50,7 @@ uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # 
 uv run gen_script.py "<topic>" --project <slug>
 uv run gen_script.py "<topic>" --project <slug> --explain   # allow slides/diagrams
 uv run gen_script.py "<topic>" --project <slug> --stack django  # framework lesson
+uv run gen_script.py "<topic>" --project <slug> --stack python --packages flask sqlalchemy  # any framework
 
 uv run ruff check .                  # lint (--fix to apply)
 uv run ruff format .                 # format (CI runs --check)

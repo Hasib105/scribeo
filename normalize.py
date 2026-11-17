@@ -41,6 +41,20 @@ _RULES: tuple[tuple[re.Pattern, str], ...] = (
         ),
         "<DATETIME>",
     ),
+    # Tokens and ids minted per run: JWTs (any auth framework), UUIDs.
+    (re.compile(r"\beyJ[\w-]+\.[\w-]+\.[\w-]+"), "<JWT>"),
+    (
+        re.compile(
+            r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
+        ),
+        "<UUID>",
+    ),
+    # A server's process id: uvicorn `process [4123]`, `pid 4123`, `PID: 4123`.
+    (re.compile(r"\b(process|pid|PID)(\s*[:=]?\s*\[?)\d+"), r"\1\2<PID>"),
+    # A wall-clock time in a log line or banner (`12:04:31`, `12:04:31.218`),
+    # and Django-style `November 17, 2026 - ` before it.
+    (re.compile(r"\b[A-Z][a-z]+ \d{1,2}, \d{4} - (?=\d)"), "<DATE> - "),
+    (re.compile(r"\b\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?\b"), "<CLOCK>"),
     # pytest's header: interpreter, pytest and plugin versions differ per machine.
     (re.compile(r"^platform \S+ -- Python .*$", re.MULTILINE), "platform <PLATFORM>"),
     (re.compile(r"^(rootdir|configfile|plugins|cachedir): .*$", re.MULTILINE), r"\1: <...>"),

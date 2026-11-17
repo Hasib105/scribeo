@@ -196,24 +196,41 @@ what an earlier command left behind (`migrate` then `test`, `npm install` then
 `npm test`), set top-level `"workspace": true`: all `run` steps then share one
 persistent directory, exactly like the viewer's own terminal.
 
-#### Stacks — frameworks without engine code
+#### Stacks — any framework, no engine code, no new files
 
-For a framework, name a stack instead of `true`:
+Name a language (or a preset) and list the packages the lesson needs:
 
 ```json
-"workspace": {"stack": "django", "version": "5.1"}
+"workspace": {"stack": "python", "packages": ["flask>=3", "SQLAlchemy>=2"]}
 ```
 
-Shipped: `python`, `django`, `fastapi`, `flask`, `node`, `express`,
-`react-vite`, `go`, `rust` (one TOML each in `stacks/`; add a framework by
-adding a file). The stack's packages are installed once per machine into
-`.cache/envs/`, and **every CLI they install becomes a valid `cmd`** —
-`django-admin startproject mysite .`, `uvicorn main:app`, `vitest run`.
+Or let the lesson's own manifest say it: when the script types or declares a
+`requirements*.txt`, `pyproject.toml` or `package.json`, its dependencies are
+installed too — a lesson that `create`s `requirements.txt` with `flask` needs
+nothing else (`"workspace": {}` even picks the language from that file).
+`"detect": false` turns manifest reading off.
+
+`stack` is either a **language** (`python`, `javascript`, `typescript`, `go`,
+`rust`, `ruby`, `java`, …) or a **preset** from `stacks/` (`django`,
+`fastapi`, `flask`, `express`, `react-vite`, `uv`, …). A preset is only a
+shortcut — a default version, its packages, the output noise it prints and
+authoring notes. Script `packages` win over a preset's pin of the same
+package; a manifest only adds packages nobody named yet. Packages install for
+Python (uv/pip) and JavaScript (npm); Go and Rust fetch dependencies from the
+lesson's `go.mod` / `Cargo.toml` on first build.
+
+Optional extras on the same object: `"ignore": ["*.db"]` (hide from the
+explorer), `"normalize": ["regex"]` (output noise to ignore when re-checking),
+`"ready": "regex"` (a server's "I'm up" line), `"allow": [...]`.
+
+Packages are installed once per machine into `.cache/envs/`, and **every CLI
+they install becomes a valid `cmd`** — `django-admin startproject mysite .`,
+`flask --app app run`, `uvicorn main:app`, `vitest run`.
 
 Files a command generates (`startproject`, `startapp`, `makemigrations`)
 appear in the explorer on their own. `type` or `create` on one of them
 appends below what the command wrote — e.g. `INSTALLED_APPS += ["shop"]` at
-the end of `settings.py`. Never retype a generated file. Each stack's own
+the end of `settings.py`. Never retype a generated file. A preset's own
 authoring notes live in its TOML `notes` field.
 
 #### Servers — serve, request, stop

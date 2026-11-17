@@ -129,6 +129,23 @@ Adding a language is one `Language(...)` entry in `languages.py`. Note that only
 Python's gate understands the code (an AST walk); every other language is gated
 by regex patterns, which is weaker by design — see that module's docstring.
 
+## Frameworks
+
+Any framework works without engine code or a new file. A script lists what the
+lesson needs:
+
+```json
+"workspace": {"stack": "python", "packages": ["flask>=3", "SQLAlchemy>=2"]}
+```
+
+— or simply types a `requirements.txt`, `pyproject.toml` or `package.json`,
+whose dependencies are installed automatically. Packages install once per
+machine into `.cache/envs/`, and every CLI they bring (`flask`, `uvicorn`,
+`django-admin`, `vitest`) becomes a valid `run`/`serve` command. Presets in
+`stacks/` (`django`, `fastapi`, `express`, `react-vite`, …) are optional
+shortcuts with a default version and notes. Details:
+[the tutorial-video skill](.claude/skills/tutorial-video/SKILL.md#stacks--any-framework-no-engine-code-no-new-files).
+
 ## Install
 
 Dependencies live in `pyproject.toml` and are pinned by `uv.lock`. `uv sync`
