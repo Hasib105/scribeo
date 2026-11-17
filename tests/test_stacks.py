@@ -239,9 +239,7 @@ def test_a_preset_alone_is_unchanged():
 
 
 def test_any_language_works_without_a_preset():
-    stack, _ = _pick(
-        {"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []}
-    )
+    stack, _ = _pick({"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []})
     assert stack.language == "ruby" and stack.packages == ("sinatra",)
     with pytest.raises(stacks.StackError, match="language name"):
         stacks.from_script({"workspace": {"stack": "cobol-on-rails"}, "steps": []})
@@ -336,9 +334,7 @@ def test_packages_without_a_language_is_an_error():
 
 
 def test_packages_for_a_language_without_an_installer_fail_loudly():
-    stack, version = _pick(
-        {"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []}
-    )
+    stack, version = _pick({"workspace": {"stack": "ruby", "packages": ["sinatra"]}, "steps": []})
     with pytest.raises(stacks.StackError, match="not supported"):
         stacks.ensure_env(stack, version, log=lambda *_: None)
     bare, v = _pick({"workspace": {"stack": "ruby"}, "steps": []})
