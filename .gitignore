@@ -7,6 +7,14 @@
 # scratch generators. Git holds the engine only.
 projects/
 
+# Examples: the scripts are committed, their rendered audio and video are not.
+examples/*/assets/
+examples/*/videos/
+examples/*/build/
+
+# Scratch files
+tmp/
+
 # Shared content-hashed caches (Manim clips, code-run results).
 .cache/
 

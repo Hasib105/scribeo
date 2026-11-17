@@ -65,15 +65,40 @@ FPS = int(os.environ.get("SYNC_VIDEO_FPS", "15"))
 DEFAULT_VOICE = "kokoro:am_puck"
 
 
+@lru_cache(maxsize=1)
 def _check_gpu_available():
-    """Check if NVIDIA GPU is available for hardware encoding."""
+    """Whether NVENC really works in the ffmpeg that writes the video.
+
+    Asking `ffmpeg -encoders` on PATH is not enough: MoviePy writes with its
+    own binary (imageio-ffmpeg's, usually built without NVENC), and an NVENC
+    build still fails on a machine with no NVIDIA driver. So encode a few
+    black frames with that same binary; any failure means libx264."""
     try:
         import subprocess
 
+        from moviepy.config import FFMPEG_BINARY
+
         result = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True, timeout=5
+            [
+                FFMPEG_BINARY,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=256x256:d=0.2",
+                "-c:v",
+                "h264_nvenc",
+                "-f",
+                "null",
+                "-",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
         )
-        return "h264_nvenc" in result.stdout
+        return result.returncode == 0
     except Exception:
         return False
 

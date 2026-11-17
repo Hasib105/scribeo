@@ -173,6 +173,19 @@ uv run render.py --list
 uv run pytest
 ```
 
+## Quickstart
+
+A 30-second example lives in `examples/quickstart/`: one JSON script that
+writes a small Python file, runs it for real, and narrates every step with the
+free default voice.
+
+```bash
+uv sync
+uv run validate_script.py examples/quickstart/scripts/01_hello_scribeo.json
+SYNC_VIDEO_PROJECTS=examples uv run render.py quickstart/01_hello_scribeo
+# -> examples/quickstart/videos/01_hello_scribeo.mp4
+```
+
 ## Script format (IDE)
 
 ```json
@@ -278,3 +291,9 @@ is only valid on the platform that recorded it.
 - The IDE editor is syntax-highlighted (pygments) and, on a `run` step,
   focuses/dims to the lines added since the last run on that file instead of
   always showing the file's tail.
+
+## License
+
+[MIT](LICENSE). The bundled file icons are from the
+[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
+(MIT, see [icons/LICENSE](icons/LICENSE)).
