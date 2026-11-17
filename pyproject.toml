@@ -3,6 +3,8 @@ name = "scribeo"
 version = "0.1.0"
 description = "Turns one JSON tutorial script into a narrated video (TTS + VS Code-style typing + Manim views)."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "icons/LICENSE"]
 requires-python = ">=3.12"
 
 # Everything a plain render needs: default TTS, video assembly, the IDE

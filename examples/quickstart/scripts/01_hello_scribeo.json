@@ -1,0 +1,55 @@
+{
+  "title": "Hello, Scribeo",
+  "voice": "en-US-AndrewNeural",
+  "language": "en",
+  "intent": "tutorial",
+  "domain": "programming",
+  "files": {
+    "greet.py": ""
+  },
+  "active_file": "greet.py",
+  "steps": [
+    {
+      "action": "slide",
+      "say": "This whole video was made from one JSON file. Scribeo reads the script, speaks each step, and types the code in time with the voice.",
+      "reveal": "all",
+      "slide": {
+        "title": "Hello, Scribeo",
+        "subtitle": "One JSON script in, one narrated video out",
+        "centered": true
+      }
+    },
+    {
+      "action": "create",
+      "file": "greet.py",
+      "say": "Here is a tiny function. It takes a name and returns a friendly greeting.",
+      "add": "def greet(name):\n    return f\"Hello, {name}!\"\n"
+    },
+    {
+      "action": "type",
+      "file": "greet.py",
+      "say": "Now we loop over two names: for each person, we call greet and print the result.",
+      "add": "\n\nfor person in [\"Ada\", \"Linus\"]:\n    print(greet(person))\n"
+    },
+    {
+      "action": "run",
+      "file": "greet.py",
+      "cmd": "python greet.py",
+      "say": "When we run it, the code really executes, and the terminal shows its real output.",
+      "output": "Hello, Ada!\nHello, Linus!\n"
+    },
+    {
+      "action": "slide",
+      "say": "That's it. Write steps, render, and share. Edit this file to make your own video.",
+      "reveal": "all",
+      "slide": {
+        "title": "Your turn",
+        "bullets": [
+          "Edit examples/quickstart/scripts/01_hello_scribeo.json",
+          "Render: SYNC_VIDEO_PROJECTS=examples uv run render.py quickstart",
+          "Read .claude/skills/tutorial-video/SKILL.md for every step type"
+        ]
+      }
+    }
+  ]
+}
