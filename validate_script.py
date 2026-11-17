@@ -755,6 +755,34 @@ def validate_script(
                     )
 
         say = step.get("say") or ""
+        if (
+            action in ("type", "create")
+            and (data.get("pace") or "").lower() == "slow"
+            and (step.get("add") or "").strip()
+        ):
+            # Beginner pace: the voice walks through each line as it is typed,
+            # so a step is 1-3 code lines and its narration (~2.5 words/s)
+            # lasts as long as typing at ~18 chars/s takes.
+            add = step.get("add") or ""
+            n_lines = len([ln for ln in add.splitlines() if ln.strip()])
+            if n_lines > 3:
+                warn(
+                    "W-PACE-CHUNK",
+                    i,
+                    "add",
+                    f"slow pace: this step types {n_lines} lines — split it into steps of 1-3 lines, "
+                    "each narrated as it is typed.",
+                )
+            speak_s = len(say.split()) / 2.5
+            type_s = len(add.strip()) / 18.0
+            if type_s > speak_s + 2.0:
+                warn(
+                    "W-PACE-CHUNK",
+                    i,
+                    "say",
+                    f"slow pace: ~{type_s:.0f}s of typing under ~{speak_s:.0f}s of narration — "
+                    "explain more, or type less in this step.",
+                )
         if action in sm.CODE_ACTIONS and say:
             wc = len(say.split())
             if wc < 4:
@@ -842,7 +870,14 @@ def validate_script(
                 rules=rules,
             )
 
-        if action == "run":
+        if action == "run" and (step.get("prompt") or step.get("interactive")):
+            # Debugger/REPL transcript: recorded by the author from a real
+            # session (Step.prompt); nothing here can execute it.
+            if not (step.get("output") or "").strip():
+                warn(
+                    "W-SESSION-OUTPUT", i, "output", "interactive step has no recorded transcript."
+                )
+        elif action == "run":
             cmd = (step.get("cmd") or "").strip()
             output = step.get("output") or ""
             source = st.files_after.get(st.target, "")

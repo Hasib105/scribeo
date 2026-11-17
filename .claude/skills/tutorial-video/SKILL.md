@@ -13,6 +13,36 @@ description: Author comprehensive code tutorial videos, masterclasses, deep-dive
 - **Medium topic** → one 10–18 minute video, or 2–4 parts.
 - **Broad topic (OOP, DSA, system design)** → outline the series first, script one part, and say what the other parts cover. Don't pretend 6 minutes covers it.
 
+## Beginner-clear style — the default for every NEW video (user, 2026-11-05)
+
+The user: "ur content looks hard ... u type too fast so not understanding what
+happened. i need clear picture of a topic, slow explanation with code sync."
+Topics may be advanced, but **the viewer is a beginner who wants to learn the
+advanced topic** — no expert is watching. This section overrides "IDE only
+until asked" below: the user has asked for the picture.
+
+1. **`"pace": "slow"`** at the top level (steady 18–24 chars/s, linear — real
+   typing speed, never stretched; user: "keep code standard speed"). `validate_script.py` warns `W-PACE-CHUNK` when a step is too big.
+2. **Clear picture first (20–40 s):** a `slide` with the problem in plain words
+   ("your program gives the wrong total and you don't know why"), one everyday
+   comparison, then ONE small `diagram` (≤ 5 nodes) of how the thing works.
+   Then code.
+3. **Code sync — 1 to 3 lines per `type` step.** The `say` explains exactly
+   the line(s) being typed, in order, while they appear: name the line, then
+   say what it does and why. Never summarise a block that's already typed.
+   A function = header step, then body 1–3 lines at a time.
+4. **Define every term the first time** it is said (breakpoint, stack,
+   frame, closure…) in one short plain sentence. No jargon chains.
+5. **After every `run`, walk through the output** line by line in a follow-up
+   `open` step (or the run's `say`), pointing at what changed.
+6. **One idea per file / section.** Small, real examples (prices, students,
+   shopping cart), not abstract `foo`/`bar`.
+7. **End with a recap `slide`:** 3–4 bullets ≤ 40 chars.
+8. Speak ~2.5 words/s worth of narration per step; 15–45 words per code step.
+
+Already-written series (Rust বাংলা 22–33, Python OOP বাংলা, DSA বাংলা) keep
+their scripts — this applies to videos written from now on.
+
 ## Visual mode — IDE only until asked
 
 **A long video is `create` / `type` / `open` / `run` and nothing else.** No
@@ -292,7 +322,7 @@ compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
 - **Authentic terminal output**: `run.output` must match what the command actually prints. Never fabricate output tokens (`E-OUTPUT-UNGROUNDED`).
 
 ### 2. Narration Pacing & Balance
-- **Typing speed**: The engine types at ~24 to 38 characters per second.
+- **Typing speed**: The engine types at ~24 to 38 characters per second (`"pace": "slow"`: steady 18 to 24, linear — use it for every new video).
 - **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
 
 ---

@@ -1,0 +1,21 @@
+extends = "django"
+description = "Django REST framework"
+version = "5.1"
+packages = [
+  "django~={version}.0",
+  "djangorestframework",
+  "django-filter",
+  "djangorestframework-simplejwt",
+  "drf-spectacular",
+  "django-cors-headers"
+]
+ignore = ["db.sqlite3", "*.sqlite3-journal"]
+normalize = [
+  '[A-Z][a-z]+ \d{1,2}, \d{4} - \d{2}:\d{2}:\d{2}',   # runserver's start time
+  'Django version [\d.]+',
+  'eyJ[\w-]+\.[\w-]+\.[\w-]+',   # JWTs: new iat/exp/jti on every login
+]
+ready = 'Starting development server at (http://\S+)'
+notes = """Start with a `run` step: `django-admin startproject config .` — its files appear in
+the explorer by themselves. Then `python manage.py startapp <name>`, `migrate`, `test`.
+"""
