@@ -2742,7 +2742,7 @@ def voice_ext(voice, language=None) -> str:
     would look for a file nobody wrote.
     """
     plan = speech.plan_voice(str(voice), language)
-    return ".wav" if plan.provider in ("groq", "gemini") else ".mp3"
+    return ".wav" if plan.provider in ("groq", "gemini", "deepgram") else ".mp3"
 
 
 def audio_path_for(assets_dir, index, voice, language=None) -> str:
@@ -2973,8 +2973,15 @@ def generate_voice_deepgram(text, out_path, voice="aura-2-odysseus-en"):
 def _deepgram_tts_once(text, out_path, voice, api_key):
     """One Deepgram TTS attempt on one key. Raises so `KeyRing` can rotate."""
     import requests
+    import subprocess
 
-    url = f"https://api.deepgram.com/v1/speak?model={voice}"
+    # WAV, not Deepgram's default 48 kbps MP3: the MP3 sounded crunchy, and on
+    # ~1 clip in 10 the final word ran right up to the last sample, so the
+    # muxer's frame snapping chopped its tail ("voice breaks / gets cut").
+    url = (
+        f"https://api.deepgram.com/v1/speak?model={voice}"
+        "&encoding=linear16&container=wav&sample_rate=24000"
+    )
     headers = {
         "Authorization": f"Token {api_key}",
         "Content-Type": "application/json",
@@ -2987,12 +2994,24 @@ def _deepgram_tts_once(text, out_path, voice, api_key):
     if resp.status_code != 200:
         raise RuntimeError(f"Deepgram API error {resp.status_code}: {resp.text[:200]}")
 
-    # Deepgram returns mp3 by default
-    with open(out_path, "wb") as f:
+    raw_path = out_path + ".raw.wav"
+    with open(raw_path, "wb") as f:
         for chunk in resp.iter_content(chunk_size=4096):
             if chunk:
                 f.write(chunk)
+    # A short silent tail so the last word always decays fully before the
+    # next step's clip (and frame snapping only ever trims silence).
+    subprocess.run(
+        ["ffmpeg", "-y", "-v", "error", "-i", raw_path,
+         "-af", f"apad=pad_dur={DEEPGRAM_TAIL_PAD}", "-ar", "24000", "-ac", "1",
+         "-c:a", "pcm_s16le", out_path],
+        check=True,
+    )
+    os.remove(raw_path)
     return out_path
+
+
+DEEPGRAM_TAIL_PAD = 0.3
 
 
 _KOKORO_PIPELINE = None
