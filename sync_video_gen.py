@@ -2972,8 +2972,9 @@ def generate_voice_deepgram(text, out_path, voice="aura-2-odysseus-en"):
 
 def _deepgram_tts_once(text, out_path, voice, api_key):
     """One Deepgram TTS attempt on one key. Raises so `KeyRing` can rotate."""
-    import requests
     import subprocess
+
+    import requests
 
     # WAV, not Deepgram's default 48 kbps MP3: the MP3 sounded crunchy, and on
     # ~1 clip in 10 the final word ran right up to the last sample, so the
@@ -3002,9 +3003,23 @@ def _deepgram_tts_once(text, out_path, voice, api_key):
     # A short silent tail so the last word always decays fully before the
     # next step's clip (and frame snapping only ever trims silence).
     subprocess.run(
-        ["ffmpeg", "-y", "-v", "error", "-i", raw_path,
-         "-af", f"apad=pad_dur={DEEPGRAM_TAIL_PAD}", "-ar", "24000", "-ac", "1",
-         "-c:a", "pcm_s16le", out_path],
+        [
+            "ffmpeg",
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            raw_path,
+            "-af",
+            f"apad=pad_dur={DEEPGRAM_TAIL_PAD}",
+            "-ar",
+            "24000",
+            "-ac",
+            "1",
+            "-c:a",
+            "pcm_s16le",
+            out_path,
+        ],
         check=True,
     )
     os.remove(raw_path)
@@ -3372,8 +3387,15 @@ def make_type_clip(
     ide=DEFAULT_IDE,
     chrome=None,
     tabs=None,
+    file_add=None,
 ):
     """Type `add_code` into the CURRENT notebook cell (not the whole file view).
+
+    `file_add` is the step's full `add` for the file view when it differs from
+    the cell text: `_notebook_cell_add` drops a leading blank-line separator for
+    a fresh notebook cell (after a run), but the file keeps it. The editor shows
+    that separator from the first frame; before, it was typed without it and the
+    blank line popped in only when the next step began, shifting the code down.
 
     `completed_cells` are prior problems already run (each with its own Out[]).
     `active_code` is whatever is already in this cell before this type step.
@@ -3388,6 +3410,9 @@ def make_type_clip(
     base_active = active_code or ""
     new_len = len(add_code)
     completed_snap = [dict(c) for c in (completed_cells or [])]
+    file_lead = ""
+    if file_add and file_add != add_code and file_add.endswith(add_code):
+        file_lead = file_add[: len(file_add) - len(add_code)]
 
     # Typing pacing:
     # 1. Natural typing speed target: 24-38 chars/sec ("normal") or a steady
@@ -3437,7 +3462,7 @@ def make_type_clip(
         else:
             cursor = ""
         snap = dict(files_snapshot)
-        snap[active_file] = base_file + partial
+        snap[active_file] = base_file + file_lead + partial
         cells = _notebook_view(completed_snap, base_active + partial, cursor=cursor)
         return frame_from_state(
             title,
@@ -4030,6 +4055,7 @@ def main():
                             ide=ide,
                             chrome=step_chrome,
                             tabs=tabs,
+                            file_add=add_code,
                         )
                     else:
                         clip = make_hold_clip(
@@ -4110,6 +4136,7 @@ def main():
                         ide=ide,
                         chrome=step_chrome,
                         tabs=tabs,
+                        file_add=add_code,
                     )
 
             video_clips.append(sync_clip_to_audio(clip, audio))
