@@ -209,6 +209,12 @@ class Script(BaseModel):
     #: typing speed: "normal" (24-38 chars/s, eased) or "slow" (steady 18-24
     #: chars/s, linear) for beginner, line-by-line lessons.
     pace: Literal["", "normal", "slow"] = ""
+    #: colour theme, a file name in themes/ ("dracula", "github-light").
+    #: Blank means the default warm "scribeo" theme. See themes/README.md.
+    theme: str = ""
+    #: board style for slides, diagrams, listings and math, a file name in
+    #: boards/ ("chalkboard", "blueprint"). Blank follows the IDE theme.
+    board: str = ""
     steps: list[Step] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")

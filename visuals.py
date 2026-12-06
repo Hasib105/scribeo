@@ -115,6 +115,55 @@ def build(node: dict, mw: float, mh: float, stroke: str):
     return None
 
 
+def drawable(node: dict) -> bool:
+    """Whether a provider-backed node will really get its picture.
+
+    Cheap after the first call: icons resolve from the vendored set or the
+    on-disk cache, and a SMILES string parses offline. A drawn primitive is
+    always drawable.
+    """
+    provider, arg = split(node.get("shape"))
+    if provider == "icon":
+        return icon_pack.resolve(arg) is not None
+    if provider == "mol":
+        return domain_visuals.available("mol") and domain_visuals.parse_smiles(arg) is not None
+    if provider == "circuit":
+        return domain_visuals.available("circuit") and bool(node.get("circuit"))
+    if provider == "plot":
+        return bool(node.get("plot"))
+    return True
+
+
+def settle(diagram: dict) -> dict:
+    """The diagram with every node that cannot get its picture turned into a
+    plain labelled box, BEFORE layout and before the clip cache key.
+
+    The fallback used to happen at draw time, after layout had already sized
+    the node for a picture: a molecule with no rdkit became a large empty
+    rectangle, its arrow stopping short in mid-air, and an unknown icon an
+    empty box with its caption hanging underneath. Settling first gives the
+    node a box sized for its label, with the label inside and arrows that meet
+    it. Because the cache key is computed from the settled diagram, a clip
+    drawn while offline is not reused once the picture becomes available.
+    """
+    nodes = diagram.get("nodes") or []
+    if not any(isinstance(n, dict) and is_provider_shape(n.get("shape")) for n in nodes):
+        return diagram
+    out_nodes = []
+    for n in nodes:
+        if isinstance(n, dict) and is_provider_shape(n.get("shape")) and not drawable(n):
+            shape = n.get("shape")
+            print(f"[visuals] no picture for {shape!r} — drawing a labelled box")
+            n = {k: v for k, v in n.items() if k not in ("plot", "circuit")}
+            n["shape"] = "box"
+            # An unlabelled icon node would become an empty box: name the
+            # concept instead (icon:beaker -> "beaker").
+            if not str(n.get("label") or "").strip():
+                n["label"] = split(shape)[1] or str(n.get("id") or "")
+        out_nodes.append(n)
+    return {**diagram, "nodes": out_nodes}
+
+
 def _from_png(path, mw: float, mh: float, complaint: str):
     if path is None:
         if complaint:

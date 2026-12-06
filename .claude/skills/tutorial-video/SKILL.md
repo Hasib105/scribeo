@@ -341,6 +341,8 @@ compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
 ### 2. Narration Pacing & Balance
 - **Typing speed**: The engine types at ~24 to 38 characters per second (`"pace": "slow"`: steady 18 to 24, linear — use it for every new video).
 - **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
+- **Colour theme**: a top-level `"theme"` picks the look: `scribeo` (default), `dracula`, `one-dark`, `monokai`, `github-dark`, `github-light`, `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`. Leave it out to keep the default. `validate_script.py` flags an unknown name (`E-THEME`). See `themes/README.md`.
+- **Board style**: a top-level `"board"` styles the slides, diagrams, listings and math: `theme` (default, follows the IDE theme), `chalkboard`, `whiteboard`, `blueprint`, `neon`, `notebook`, `terminal`, `classic`, `minimal`, `gradient`. It is independent of `"theme"`. `validate_script.py` flags an unknown name (`E-BOARD`). See `boards/README.md`.
 
 ---
 

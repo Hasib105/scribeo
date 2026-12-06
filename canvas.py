@@ -12,6 +12,8 @@ from functools import lru_cache
 
 from PIL import Image, ImageFont
 
+import themes
+
 _ratio = os.environ.get("SYNC_VIDEO_RATIO", os.environ.get("CANVAS_RATIO", "")).strip().lower()
 if not _ratio:
     for arg in sys.argv:
@@ -30,22 +32,28 @@ else:
 
 
 # ---------------------------------------------------------------------------
-# Theme colours (warm charcoal — Everforest / Gruvbox Material feel)
-# Sampled from a nvim reference screenshot: deep grey-green bg, cream fg,
-# peach keywords, mauve numbers, gold operators, tan UI chrome.
+# Theme colours: from themes/<name>.json (themes.py). The default theme,
+# "scribeo", is the original warm charcoal (Everforest / Gruvbox Material
+# feel): deep grey-green bg, cream fg, peach keywords, mauve numbers, gold
+# operators, tan UI chrome. A script picks another with "theme": "<name>".
 # ---------------------------------------------------------------------------
-BG = (28, 32, 33)
-PANEL = (36, 40, 39)
-SIDEBAR = (24, 28, 27)
-TEXT = (218, 215, 197)
-MUTED = (132, 130, 120)
-ACCENT = (214, 153, 107)
-GREEN = (167, 192, 128)
-YELLOW = (216, 187, 119)
-ORANGE = (230, 155, 120)
-RED = (234, 105, 98)
-TERM_BG = (20, 24, 23)
-ACTIVE_ROW = (42, 48, 46)
+ACTIVE_THEME = themes.active()
+_UI = ACTIVE_THEME.ui
+_COL = ACTIVE_THEME.colors
+
+BG = _UI["bg"]
+PANEL = _UI["panel"]
+SIDEBAR = _UI["sidebar"]
+TEXT = _UI["text"]
+MUTED = _UI["muted"]
+ACCENT = _UI["accent"]
+GREEN = _COL["green"]
+YELLOW = _COL["yellow"]
+ORANGE = _COL["orange"]
+RED = _COL["red"]
+PURPLE = _COL["purple"]
+TERM_BG = _UI["term_bg"]
+ACTIVE_ROW = _UI["active_row"]
 
 
 def rgb_hex(rgb) -> str:
@@ -66,6 +74,7 @@ THEME = {
     "yellow": rgb_hex(YELLOW),
     "orange": rgb_hex(ORANGE),
     "red": rgb_hex(RED),
+    "purple": rgb_hex(PURPLE),
     "term_bg": rgb_hex(TERM_BG),
     "active_row": rgb_hex(ACTIVE_ROW),
 }

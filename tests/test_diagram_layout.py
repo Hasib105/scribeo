@@ -412,3 +412,59 @@ def test_slide_highlight_reaches_the_listing_footer():
     finally:
         manim_views.build_listing_scene = real
     assert captured.get("footer") == "the takeaway"
+
+
+# ---------------------------------------------------------------------------
+# Everything on screen
+# ---------------------------------------------------------------------------
+
+
+def _bounds(nodes):
+    return (
+        min(n["x"] for n in nodes),
+        min(n["y"] for n in nodes),
+        max(n["x"] + n["w"] for n in nodes),
+        max(n["y"] + n["h"] for n in nodes),
+    )
+
+
+def test_fill_region_shrinks_a_layout_that_does_not_fit():
+    region = dl.Region(0, 0, 400, 300)
+    placed = {"a": (-200.0, 0.0, 100.0, 50.0), "b": (700.0, 900.0, 100.0, 50.0)}
+    out = dl._fill_region(placed, region)
+    for x, y, w, h in out.values():
+        assert region.x - 1e-6 <= x and x + w <= region.x + region.w + 1e-6
+        assert region.y - 1e-6 <= y and y + h <= region.y + region.h + 1e-6
+
+
+def _chain_tree(depth: int):
+    nodes = [{"id": f"n{i}", "label": f"N{i}", "shape": "circle"} for i in range(depth)]
+    edges = [{"from": f"n{i}", "to": f"n{i + 1}"} for i in range(depth - 1)]
+    return nodes, edges
+
+
+def test_deep_tree_turns_left_to_right_and_stays_on_screen():
+    # Seven levels top-down cannot fit a 16:9 frame at a readable size.
+    nodes, edges = _chain_tree(7)
+    placed = dl.layout_nodes(nodes, edges, layout="tree", has_title=True)
+    x0, y0, x1, y1 = _bounds(placed)
+    assert x1 - x0 > y1 - y0, "a deep, narrow tree should be laid out across"
+    assert x0 >= 0 and y0 >= 0 and x1 <= dl.FRAME_W and y1 <= dl.FRAME_H
+
+
+def test_shallow_tree_stays_top_down():
+    nodes = [{"id": i, "label": i} for i in "abc"]
+    edges = [{"from": "a", "to": "b"}, {"from": "a", "to": "c"}]
+    placed = {n["id"]: n for n in dl.layout_nodes(nodes, edges, layout="tree")}
+    assert placed["a"]["y"] < placed["b"]["y"]
+
+
+def test_every_layout_stays_inside_the_frame():
+    nodes = [{"id": f"n{i}", "label": f"Service number {i}"} for i in range(14)]
+    edges = [{"from": f"n{i}", "to": f"n{i + 1}"} for i in range(13)]
+    for layout in ("flow", "tree", "ring", "grid", "layered"):
+        for frame in ((dl.FRAME_W, dl.FRAME_H), (dl.FRAME_H, dl.FRAME_W)):
+            placed = dl.layout_nodes(nodes, edges, layout=layout, frame=frame, has_title=True)
+            x0, y0, x1, y1 = _bounds(placed)
+            assert x0 >= -1e-6 and y0 >= -1e-6, (layout, frame)
+            assert x1 <= frame[0] + 1e-6 and y1 <= frame[1] + 1e-6, (layout, frame)

@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import browser
-from canvas import BG, HEIGHT, MUTED, PANEL, TEXT, WIDTH, load_font
+from canvas import ACTIVE_THEME, BG, HEIGHT, MUTED, PANEL, TEXT, WIDTH, load_font
 
 MARGIN = 36
 BAR_H = 64
@@ -22,7 +22,7 @@ MOVE_S = 0.55  # cursor travel to a click target
 RIPPLE_S = 0.40  # click ripple after the page changed
 TYPE_S = 0.11  # per typing frame
 FRAME_S = 0.10  # per animation frame
-ACCENT = (86, 156, 214)
+ACCENT = ACTIVE_THEME.ui["browser_accent"]
 
 
 def _layout():
@@ -44,7 +44,9 @@ def _chrome(url: str) -> Image.Image:
     img = Image.new("RGB", (WIDTH, HEIGHT), BG)
     d = ImageDraw.Draw(img)
     d.rounded_rectangle(
-        (win[0] + 6, win[1] + 10, win[2] + 6, win[3] + 10), RADIUS, fill=(16, 18, 19)
+        (win[0] + 6, win[1] + 10, win[2] + 6, win[3] + 10),
+        RADIUS,
+        fill=ACTIVE_THEME.ui["browser_shadow"],
     )
     d.rounded_rectangle(win, RADIUS, fill=PANEL)
     cy = win[1] + BAR_H // 2
@@ -52,7 +54,7 @@ def _chrome(url: str) -> Image.Image:
         cx = win[0] + 26 + i * 24
         d.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=color)
     pill = (win[0] + 110, cy - 19, win[2] - 110, cy + 19)
-    d.rounded_rectangle(pill, 19, fill=(24, 27, 28))
+    d.rounded_rectangle(pill, 19, fill=ACTIVE_THEME.ui["browser_pill"])
     font = load_font(22)
     d.text((pill[0] + 22, cy), url, font=font, fill=TEXT, anchor="lm")
     rx, r = pill[2] - 34, 9  # a drawn reload arrow: no font has to carry ↻

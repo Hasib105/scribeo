@@ -1,0 +1,18 @@
+{
+  "label": "Blueprint",
+  "kind": "dark",
+  "texture": "grid",
+  "font": "Architects Daughter",
+  "colors": {
+    "bg": "#134b84",
+    "grid": "#ffffff",
+    "text": "#eaf4ff",
+    "muted": "#a9c7e6",
+    "accent": "#ffd166",
+    "green": "#9be3b5",
+    "yellow": "#ffd166",
+    "orange": "#ff9f5a",
+    "red": "#ff9a9a",
+    "purple": "#cdbbff"
+  }
+}

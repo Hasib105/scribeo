@@ -1,0 +1,37 @@
+{
+  "label": "One Dark",
+  "kind": "dark",
+  "source": "https://github.com/Binaryify/OneDark-Pro",
+  "ui": {
+    "bg": "#282c34",
+    "panel": "#21252b",
+    "sidebar": "#21252b",
+    "text": "#abb2bf",
+    "muted": "#7f848e",
+    "accent": "#61afef",
+    "term_bg": "#1e2227",
+    "active_row": "#2c313c"
+  },
+  "colors": {
+    "green": "#98c379",
+    "yellow": "#e5c07b",
+    "orange": "#d19a66",
+    "red": "#e06c75",
+    "purple": "#c678dd"
+  },
+  "syntax": {
+    "keyword": "#c678dd",
+    "constant": "#d19a66",
+    "self": "#e06c75",
+    "function": "#61afef",
+    "class": "#e5c07b",
+    "builtin": "#56b6c2",
+    "decorator": "#61afef",
+    "exception": "#e5c07b",
+    "string": "#98c379",
+    "number": "#d19a66",
+    "comment": "#7f848e",
+    "operator": "#56b6c2",
+    "punctuation": "#abb2bf"
+  }
+}

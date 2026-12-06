@@ -1,0 +1,18 @@
+{
+  "label": "Gradient",
+  "kind": "dark",
+  "texture": "gradient",
+  "font": "Inter",
+  "colors": {
+    "bg": "#1b1446",
+    "bg2": "#5b1e6e",
+    "text": "#f5f3ff",
+    "muted": "#b8b2d9",
+    "accent": "#67e8f9",
+    "green": "#86efac",
+    "yellow": "#fde68a",
+    "orange": "#fdba74",
+    "red": "#fca5a5",
+    "purple": "#f0abfc"
+  }
+}

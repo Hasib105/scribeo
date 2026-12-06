@@ -1,0 +1,37 @@
+{
+  "label": "Catppuccin Mocha",
+  "kind": "dark",
+  "source": "https://catppuccin.com",
+  "ui": {
+    "bg": "#1e1e2e",
+    "panel": "#181825",
+    "sidebar": "#181825",
+    "text": "#cdd6f4",
+    "muted": "#9399b2",
+    "accent": "#cba6f7",
+    "term_bg": "#11111b",
+    "active_row": "#313244"
+  },
+  "colors": {
+    "green": "#a6e3a1",
+    "yellow": "#f9e2af",
+    "orange": "#fab387",
+    "red": "#f38ba8",
+    "purple": "#cba6f7"
+  },
+  "syntax": {
+    "keyword": "#cba6f7",
+    "constant": "#fab387",
+    "self": "#f38ba8",
+    "function": "#89b4fa",
+    "class": "#f9e2af",
+    "builtin": "#fab387",
+    "decorator": "#f5c2e7",
+    "exception": "#f9e2af",
+    "string": "#a6e3a1",
+    "number": "#fab387",
+    "comment": "#9399b2",
+    "operator": "#89dceb",
+    "punctuation": "#9399b2"
+  }
+}

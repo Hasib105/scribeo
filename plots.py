@@ -27,7 +27,9 @@ from pathlib import Path
 
 import numpy as np
 
-from canvas import THEME
+import boards
+import themes
+from boards import SCENE as THEME  # the board (boards.py); default = IDE theme
 from paths import VISUALS_CACHE_DIR
 
 #: Bumped when a spec's pixels change for unchanged input, so `visuals` can
@@ -152,7 +154,10 @@ def _series_of(spec: dict) -> list[dict]:
 
 def cache_key(spec: dict) -> str:
     payload = json.dumps(
-        {"v": PLOT_VERSION, "s": spec}, sort_keys=True, ensure_ascii=False, default=str
+        {"v": PLOT_VERSION, "s": spec, **themes.cache_tag(), **boards.cache_tag()},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
     )
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:16]
 

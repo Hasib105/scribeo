@@ -186,6 +186,45 @@ SYNC_VIDEO_PROJECTS=examples uv run render.py quickstart/01_hello_scribeo
 # -> examples/quickstart/videos/01_hello_scribeo.mp4
 ```
 
+## Themes
+
+Ten colour themes come with Scribeo. Pick one per script with a top-level
+`"theme"`, or for one run with `--theme`:
+
+```bash
+uv run render.py --themes                       # list them
+uv run render.py my-course --theme tokyo-night  # override for this run
+```
+
+| | |
+| --- | --- |
+| ![scribeo](docs/themes/scribeo.png) `scribeo` (default) | ![dracula](docs/themes/dracula.png) `dracula` |
+| ![one-dark](docs/themes/one-dark.png) `one-dark` | ![monokai](docs/themes/monokai.png) `monokai` |
+| ![github-dark](docs/themes/github-dark.png) `github-dark` | ![github-light](docs/themes/github-light.png) `github-light` |
+| ![tokyo-night](docs/themes/tokyo-night.png) `tokyo-night` | ![catppuccin-mocha](docs/themes/catppuccin-mocha.png) `catppuccin-mocha` |
+| ![nord](docs/themes/nord.png) `nord` | ![gruvbox-dark](docs/themes/gruvbox-dark.png) `gruvbox-dark` |
+
+A theme colours everything: the IDE, syntax, terminal, notebook cells, browser
+frame, and the Manim slides and diagrams. Each theme is one JSON file. To add
+your own, see [`themes/README.md`](themes/README.md).
+
+## Boards
+
+The explanation shots (slides, diagrams, whiteboard reveals, math) have their
+own style, separate from the IDE theme: a top-level `"board"`, or `--board`
+for one run. Without one, they follow the IDE theme.
+
+| | |
+| --- | --- |
+| ![chalkboard](docs/boards/chalkboard.jpg) `chalkboard` | ![whiteboard](docs/boards/whiteboard.jpg) `whiteboard` |
+| ![blueprint](docs/boards/blueprint.jpg) `blueprint` | ![neon](docs/boards/neon.jpg) `neon` |
+| ![notebook](docs/boards/notebook.jpg) `notebook` | ![terminal](docs/boards/terminal.jpg) `terminal` |
+| ![classic](docs/boards/classic.jpg) `classic` | ![minimal](docs/boards/minimal.jpg) `minimal` |
+| ![gradient](docs/boards/gradient.jpg) `gradient` | ![theme](docs/boards/theme.jpg) `theme` (default) |
+
+Each board sets a background texture, colours and a bundled handwriting or
+display font. See [`boards/README.md`](boards/README.md) to add your own.
+
 ## Script format (IDE)
 
 ```json
@@ -194,6 +233,8 @@ SYNC_VIDEO_PROJECTS=examples uv run render.py quickstart/01_hello_scribeo
   "files": { "main.py": "", "greet.py": "" },
   "active_file": "greet.py",
   "voice": "en-US-AndrewNeural",
+  "theme": "dracula",
+  "board": "chalkboard",
   "steps": [
     { "action": "type", "file": "greet.py", "say": "...", "add": "def hello(name):\\n", "cmd": "", "output": "" },
     { "action": "open", "file": "main.py", "say": "Switch to main...", "add": "", "cmd": "", "output": "" },

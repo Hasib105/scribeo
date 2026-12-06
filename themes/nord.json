@@ -1,0 +1,37 @@
+{
+  "label": "Nord",
+  "kind": "dark",
+  "source": "https://www.nordtheme.com",
+  "ui": {
+    "bg": "#2e3440",
+    "panel": "#3b4252",
+    "sidebar": "#2b303b",
+    "text": "#d8dee9",
+    "muted": "#7b88a1",
+    "accent": "#88c0d0",
+    "term_bg": "#272c36",
+    "active_row": "#3b4252"
+  },
+  "colors": {
+    "green": "#a3be8c",
+    "yellow": "#ebcb8b",
+    "orange": "#d08770",
+    "red": "#bf616a",
+    "purple": "#b48ead"
+  },
+  "syntax": {
+    "keyword": "#81a1c1",
+    "constant": "#81a1c1",
+    "self": "#81a1c1",
+    "function": "#88c0d0",
+    "class": "#8fbcbb",
+    "builtin": "#88c0d0",
+    "decorator": "#d08770",
+    "exception": "#8fbcbb",
+    "string": "#a3be8c",
+    "number": "#b48ead",
+    "comment": "#7b88a1",
+    "operator": "#81a1c1",
+    "punctuation": "#eceff4"
+  }
+}

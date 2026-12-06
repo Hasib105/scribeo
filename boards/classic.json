@@ -1,0 +1,17 @@
+{
+  "label": "Classic math (dark)",
+  "kind": "dark",
+  "texture": "none",
+  "font": "Inter",
+  "colors": {
+    "bg": "#111214",
+    "text": "#ffffff",
+    "muted": "#9aa0a6",
+    "accent": "#58c4dd",
+    "green": "#83c167",
+    "yellow": "#f4d345",
+    "orange": "#ff862f",
+    "red": "#fc6255",
+    "purple": "#b189c6"
+  }
+}

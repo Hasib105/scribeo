@@ -1,0 +1,19 @@
+{
+  "label": "Neon / digital",
+  "kind": "dark",
+  "texture": "neon",
+  "font": "Share Tech Mono",
+  "colors": {
+    "bg": "#07080f",
+    "grid": "#22d3ee",
+    "glow": "#e879f9",
+    "text": "#e6faff",
+    "muted": "#7fa8ba",
+    "accent": "#22d3ee",
+    "green": "#a3e635",
+    "yellow": "#facc15",
+    "orange": "#fb923c",
+    "red": "#fb7185",
+    "purple": "#e879f9"
+  }
+}

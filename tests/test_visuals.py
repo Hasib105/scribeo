@@ -291,3 +291,49 @@ def test_every_advertised_circuit_part_is_a_real_schemdraw_element():
 
     missing = [name for name, cls in domain_visuals.CIRCUIT_PARTS.items() if not hasattr(elm, cls)]
     assert not missing, f"advertised parts with no schemdraw element: {missing}"
+
+
+# ---------------------------------------------------------------------------
+# settle: a node that cannot get its picture becomes a labelled box up front
+# ---------------------------------------------------------------------------
+
+
+def test_settle_turns_an_unknown_icon_into_a_labelled_box(monkeypatch):
+    monkeypatch.setenv("SYNC_VIDEO_ICON_FETCH", "0")  # offline: no such glyph
+    d = {"nodes": [{"id": "g", "shape": "icon:zz-no-such-thing-zz", "label": "Glucose"}]}
+    node = visuals.settle(d)["nodes"][0]
+    assert node["shape"] == "box"
+    assert node["label"] == "Glucose"
+
+
+def test_settle_names_an_unlabelled_node_after_its_concept(monkeypatch):
+    monkeypatch.setenv("SYNC_VIDEO_ICON_FETCH", "0")
+    d = {"nodes": [{"id": "n1", "shape": "icon:zz-no-such-thing-zz"}]}
+    assert visuals.settle(d)["nodes"][0]["label"] == "zz-no-such-thing-zz"
+
+
+def test_settle_keeps_what_can_be_drawn(monkeypatch):
+    monkeypatch.setenv("SYNC_VIDEO_ICON_FETCH", "0")
+    name = icon_pack.vendored_names()[0].split(":", 1)[1]
+    d = {
+        "nodes": [
+            {"id": "a", "shape": "server", "label": "API"},
+            {"id": "b", "shape": f"icon:{name}", "label": "x"},
+            {"id": "c", "shape": "plot", "plot": {"kind": "function", "expr": "x"}},
+        ]
+    }
+    assert visuals.settle(d) == d
+
+
+def test_settle_boxes_a_molecule_it_cannot_draw(monkeypatch):
+    monkeypatch.setattr(visuals.domain_visuals, "available", lambda kind: False)
+    d = {"nodes": [{"id": "c", "shape": "mol:O=C=O", "label": "CO2"}]}
+    node = visuals.settle(d)["nodes"][0]
+    assert (node["shape"], node["label"]) == ("box", "CO2")
+
+
+def test_settle_leaves_the_input_alone(monkeypatch):
+    monkeypatch.setenv("SYNC_VIDEO_ICON_FETCH", "0")
+    d = {"nodes": [{"id": "g", "shape": "icon:zz-no-such-thing-zz", "label": "G"}]}
+    visuals.settle(d)
+    assert d["nodes"][0]["shape"] == "icon:zz-no-such-thing-zz"

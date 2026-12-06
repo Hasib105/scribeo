@@ -1,0 +1,19 @@
+{
+  "label": "Notebook paper",
+  "kind": "light",
+  "texture": "ruled",
+  "font": "Kalam",
+  "colors": {
+    "bg": "#fbf6e9",
+    "grid": "#a9c1e3",
+    "margin": "#e38686",
+    "text": "#24304a",
+    "muted": "#5f6673",
+    "accent": "#2952a3",
+    "green": "#2f7d4a",
+    "yellow": "#9a6200",
+    "orange": "#c25a1b",
+    "red": "#c0392b",
+    "purple": "#6b3fa0"
+  }
+}

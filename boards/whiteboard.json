@@ -1,0 +1,17 @@
+{
+  "label": "Whiteboard",
+  "kind": "light",
+  "texture": "whiteboard",
+  "font": "Patrick Hand",
+  "colors": {
+    "bg": "#f7f8f6",
+    "text": "#1e2430",
+    "muted": "#5f6673",
+    "accent": "#1d4ed8",
+    "green": "#15803d",
+    "yellow": "#a15c07",
+    "orange": "#c2410c",
+    "red": "#dc2626",
+    "purple": "#7e22ce"
+  }
+}

@@ -218,7 +218,10 @@ def test_frames_are_pixel_identical():
     assert not drifted, (
         f"{len(drifted)}/{len(actual)} frames changed pixels: {drifted}\n"
         "A speed optimization must not alter output. If the change was "
-        "intentional, re-baseline with --record and say so in the commit."
+        "intentional, re-baseline with --record and say so in the commit.\n"
+        # The baseline is platform-specific (CI records it on Windows), so a
+        # deliberate change made elsewhere is re-baselined from these lines.
+        "New hashes on this platform:\n" + "\n".join(f'    "{n}": "{actual[n]}",' for n in drifted)
     )
 
 
