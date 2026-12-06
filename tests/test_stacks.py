@@ -17,22 +17,16 @@ Run directly: `python tests/test_stacks.py`.
 from __future__ import annotations
 
 import json
-import os
-import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import code_runner as cr
-import gen_script
-import languages
-import stacks
-import validate_script as vs
-from workspace import Workspace
+from scribeo import code_runner as cr
+from scribeo import gen_script, languages, stacks
+from scribeo import validate_script as vs
+from scribeo.workspace import Workspace
 
 
 def test_every_shipped_stack_loads():

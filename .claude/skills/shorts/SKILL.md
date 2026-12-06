@@ -155,11 +155,11 @@ Then:
 
 Shorts live in the `python-shorts` project — author into
 `projects/python-shorts/scripts/XX_topic.json`, never into a new top-level
-folder. `render.py` derives the video and assets paths from the script path.
+folder. `scribeo render` derives the video and assets paths from the script path.
 
 ```powershell
 $env:SYNC_VIDEO_RATIO = '9:16'
-uv run render.py python-shorts/XX_topic
+uv run scribeo render python-shorts/XX_topic
 ```
 
 See the "Where files go" section of the `tutorial-video` skill for the full

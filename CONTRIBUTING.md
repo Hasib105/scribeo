@@ -15,9 +15,9 @@ runs through `uv run`; there is no virtualenv to activate.
 
 ## Where things go
 
-The repo root holds engine modules only. Scripts, videos, audio and scratch
+The engine is the `scribeo` package in `src/scribeo/`. Scripts, videos, audio and scratch
 files live under `projects/<slug>/` (gitignored), created with
-`uv run render.py --new <slug>`. See [CLAUDE.md](CLAUDE.md) for the full rule.
+`uv run scribeo new <slug>`. See [AGENTS.md](AGENTS.md) for the full rule and the repo layout.
 
 ## Before you open a pull request
 
@@ -37,14 +37,14 @@ maintainer updates it from the CI run rather than from your machine.
 
 ## Good first contributions
 
-- **A theme**: one JSON file in `themes/`. See [themes/README.md](themes/README.md);
+- **A theme**: one JSON file in `src/scribeo/themes/`. See [its README](src/scribeo/themes/README.md);
   `uv run tools/theme_gallery.py <name>` renders a preview.
-- **A board**: one JSON file in `boards/`, optionally with an OFL font in
-  `fonts/`. See [boards/README.md](boards/README.md).
-- **A language**: one `Language(...)` entry in `languages.py`, with a test in
+- **A board**: one JSON file in `src/scribeo/boards/`, optionally with an OFL font in
+  `src/scribeo/fonts/`. See [its README](src/scribeo/boards/README.md).
+- **A language**: one `Language(...)` entry in `src/scribeo/languages.py`, with a test in
   `tests/test_languages.py`. Give it a deny list for anything that would run
   commands or reach the network.
-- **A stack preset**: one TOML file in `stacks/`.
+- **A stack preset**: one TOML file in `src/scribeo/stacks/`.
 - **A demo script**: add one to `examples/` that shows a feature off.
 
 ## Pull requests

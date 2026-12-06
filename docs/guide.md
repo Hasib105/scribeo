@@ -18,9 +18,9 @@ authoring rules (narration, pacing, validator codes) are in the
 
 ## Repo layout — where things go
 
-Engine modules live in the repo root. **Everything else — every script, every
-video, every byte of audio — lives under `projects/`.** Nothing is ever written
-to the repo root, and `projects/` and `.cache/` are both gitignored, so git
+The engine is the `scribeo` package in `src/scribeo/` (see [AGENTS.md](../AGENTS.md) for the full
+layout). **Everything you make (every script, every video, every byte of audio)
+lives under `projects/`.** Nothing is ever written to the repo root or `src/`, and `projects/` and `.cache/` are both gitignored, so git
 only ever shows engine changes.
 
 ```
@@ -35,19 +35,19 @@ projects/<slug>/
 .cache/icons/            file-type icons fetched on demand, shared
 ```
 
-`paths.py` is the single source of truth. Naming a script is enough — its
+`src/scribeo/paths.py` is the single source of truth. Naming a script is enough — its
 video and assets directory are derived from it, so two projects can never
 collide on `assets/step_000.mp3` the way they used to.
 
 ```bash
-uv run render.py --list                    # projects and what's rendered
-uv run render.py --new my-course           # scaffold projects/my-course/
-uv run render.py my-course                 # render every script in it
-uv run render.py my-course/03_loops        # render one script
-uv run render.py my-course --skip-rendered # only what's missing
+uv run scribeo list                    # projects and what's rendered
+uv run scribeo new my-course           # scaffold projects/my-course/
+uv run scribeo render my-course                 # render every script in it
+uv run scribeo render my-course/03_loops        # render one script
+uv run scribeo render my-course --skip-rendered # only what's missing
 ```
 
-Never create a new top-level folder for a series — `uv run render.py --new <slug>`
+Never create a new top-level folder for a series — `uv run scribeo new <slug>`
 instead. Never write a JSON or MP4 to the repo root.
 
 ## View modes
@@ -64,9 +64,9 @@ All non-IDE views render through Manim — one visual language for every
 explanation shot. No Excalidraw, no Mermaid, no PIL sketch boards.
 
 ```bash
-uv run render.py --new demo
+uv run scribeo new demo
 # author projects/demo/scripts/stateless.json, then:
-uv run render.py demo/stateless
+uv run scribeo render demo/stateless
 ```
 
 ```json
@@ -91,7 +91,7 @@ Full shape catalog (120 names, verified against the renderer by
 refused by the validator (`E-SHAPE`). For anything outside the catalog, use
 `icon:<concept>`, `plot`, `circuit` or `mol:<SMILES>`.
 
-Domains auto-detected by `gen_script.py`: `system_design`, `physics`,
+Domains auto-detected by `scribeo gen`: `system_design`, `physics`,
 `cs_theory`, `math`, `ml`, `programming`.
 
 ## Languages
@@ -159,7 +159,7 @@ creates and manages `.venv` — you never activate it, `uv run` does that.
 
 ```bash
 uv sync                       # core: render + default edge-tts voices
-uv sync --extra llm           # + gen_script.py (Groq)
+uv sync --extra llm           # + scribeo gen (Groq)
 uv sync --extra tts-cloud     # + Deepgram / Gemini voices
 uv sync --extra tts-local     # + local Kokoro TTS (large, pulls torch)
 uv sync --all-extras          # everything
@@ -175,7 +175,7 @@ Also needed on the system: **ffmpeg**
 Run anything through uv — no venv activation, no `python` on PATH needed:
 
 ```bash
-uv run render.py --list
+uv run scribeo list
 uv run pytest
 ```
 
@@ -207,27 +207,27 @@ Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still wo
 ## Build
 
 ```bash
-uv run render.py <slug>            # whole project
-uv run render.py <slug>/<stem>     # one script
+uv run scribeo render <slug>            # whole project
+uv run scribeo render <slug>/<stem>     # one script
 ```
 
 Videos land in `projects/<slug>/videos/`, TTS audio in
-`projects/<slug>/assets/<stem>/`. `sync_video_gen.py` can also be called
-directly — `uv run sync_video_gen.py <slug>/<stem>` — and derives the same
+`projects/<slug>/assets/<stem>/`. The renderer can also be called
+directly (`uv run python -m scribeo.sync_video_gen <slug>/<stem>`) and derives the same
 paths through `paths.py`.
 
 ## Validate before building
 
 ```bash
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --execute
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
 ```
 
 Hard-fails on fabricated terminal output, narration/code mismatches, unknown
 shape names, and (with `--execute`) scripted output that disagrees with what
 the code actually prints. See
 `.claude/skills/tutorial-video/references/validator-codes.md` for every
-code. `gen_script.py` runs this automatically and does one Groq repair
+code. `scribeo gen` runs this automatically and does one Groq repair
 round-trip on errors before writing the file.
 
 ## Checks

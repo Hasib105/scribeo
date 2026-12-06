@@ -1,6 +1,6 @@
 # Validator Error and Warning Codes
 
-`validate_script.py` validates tutorial script JSONs against the schema and simulated playback state. Run with `--execute` for ground-truth execution verification.
+`scribeo validate` validates tutorial script JSONs against the schema and simulated playback state. Run with `--execute` for ground-truth execution verification.
 
 ## Error Codes (Must be fixed — video generation will fail or produce broken clips)
 
@@ -12,8 +12,8 @@
 | `E-LATEX-IN-CODE` | LaTeX formula detected in code editor string (`\frac`, `\sum`, `$...$`). | Use `"action": "math"` for mathematical formulas instead of typing them into code files. |
 | `E-FILE-UNKNOWN` | `open` references a file that has not been created yet. | Use `create` first to initialize the file before calling `open`. |
 | `E-CMD-FILE` | `run` command references a file that does not exist in the script at this point. | Check filename spelling in `cmd` and ensure the target file was created in an earlier step. |
-| `E-OUTPUT-MISMATCH` | Scripted `output` does not match the real output when validated with `--execute` (timings, addresses, ports, dates and a stack's own noise are ignored). | Run `validate_script.py --fill-outputs` to write the real output, or fix the code. |
-| `E-STACK` | `workspace.stack` names no file in `stacks/`, or its environment could not be built. | Use a shipped stack (`python`, `django`, `fastapi`, `flask`, `node`, `express`, `react-vite`, `go`, `rust`) or add `stacks/<name>.toml`. |
+| `E-OUTPUT-MISMATCH` | Scripted `output` does not match the real output when validated with `--execute` (timings, addresses, ports, dates and a stack's own noise are ignored). | Run `scribeo validate --fill-outputs` to write the real output, or fix the code. |
+| `E-STACK` | `workspace.stack` names no file in `src/scribeo/stacks/`, or its environment could not be built. | Use a shipped stack (`python`, `django`, `fastapi`, `flask`, `node`, `express`, `react-vite`, `go`, `rust`) or add `src/scribeo/stacks/<name>.toml`. |
 | `E-SERVE-WORKSPACE` | `serve`/`request`/`stop` in a script without a workspace. | Add `"workspace": true` or `"workspace": {"stack": "..."}`. |
 | `E-SERVE-CMD` | `serve` step without a `cmd`. | e.g. `"cmd": "uvicorn main:app --port 8000"`. |
 | `E-SERVER-RUNNING` | A second `serve` while one is running. | Add a `stop` step first. |

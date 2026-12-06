@@ -4,18 +4,18 @@ readable and has its font; the default board is the IDE theme unchanged."""
 from __future__ import annotations
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from scribeo import (
+    boards,
+    canvas,
+    themes,
+    validate_script,
+)
 
-import boards  # noqa: E402
-import canvas  # noqa: E402
-import themes  # noqa: E402
-import validate_script  # noqa: E402
+ROOT = Path(__file__).resolve().parent.parent
 
 ALL = boards.available()
 

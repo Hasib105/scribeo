@@ -4,15 +4,13 @@ never shows `.git`. Run directly: `python tests/test_explorer.py`."""
 from __future__ import annotations
 
 import os
-import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("SYNC_VIDEO_GPU", "0")
 
-import sync_video_gen as s
-from workspace import Workspace
+from scribeo import sync_video_gen as s
+from scribeo.workspace import Workspace
 
 FILES = {
     "main.py": "",
@@ -78,7 +76,7 @@ def test_workspace_does_not_collect_git():
 
 
 def test_venv_shows_as_one_closed_folder():
-    import stacks
+    from scribeo import stacks
 
     ws = Workspace()
     try:

@@ -21,7 +21,7 @@ body:
     id: command
     attributes:
       label: Command you ran
-      placeholder: uv run render.py my-course/01_intro
+      placeholder: uv run scribeo render my-course/01_intro
   - type: textarea
     id: log
     attributes:

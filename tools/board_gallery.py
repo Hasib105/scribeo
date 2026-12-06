@@ -17,7 +17,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 OUT_DIR = ROOT / "docs" / "boards"
 HALF_W = 800  # each half of the gallery image
@@ -57,8 +56,7 @@ def _draw_one(name: str) -> None:
     os.environ.setdefault("SYNC_VIDEO_GPU", "0")
     from PIL import Image
 
-    import manim_engine
-    import manim_views
+    from scribeo import manim_engine, manim_views
 
     with tempfile.TemporaryDirectory() as tmp:
         slide_mp4, diag_mp4 = f"{tmp}/slide.mp4", f"{tmp}/diagram.mp4"
@@ -82,7 +80,7 @@ def _draw_one(name: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    import boards
+    from scribeo import boards
 
     if len(argv) == 2 and argv[0] == "--child":
         _draw_one(argv[1])

@@ -13,8 +13,8 @@ smallest script that shows it. You will get a reply within a week.
 ## What is in scope
 
 - Ways for a script to run commands, write files outside its work directory, or
-  reach the network when it should not (the gates in `code_runner.py` and
-  `languages.py`, the container sandbox, Terraform's refused blocks).
+  reach the network when it should not (the gates in `src/scribeo/code_runner.py` and
+  `src/scribeo/languages.py`, the container sandbox, Terraform's refused blocks).
 - Ways for a script or a theme/board file to make Scribeo read or leak files or
   secrets such as `.env`.
 

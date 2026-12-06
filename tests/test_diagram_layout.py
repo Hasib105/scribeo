@@ -6,14 +6,9 @@ edges collapsed onto one line, a self-edge that drew nothing, and every diagram
 coming out as the same single row of boxes.
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import pytest
 
-import diagram_layout as dl
+from scribeo import diagram_layout as dl
 
 
 def _boxes(nodes):
@@ -202,7 +197,7 @@ def test_catalog_layouts_all_exist_in_the_renderer():
     """The prompt advertises these names; an unimplemented one silently falls
     back to `auto`, so the LLM would be told about an arrangement it can't get.
     """
-    import catalog
+    from scribeo import catalog
 
     unknown = [n for n in catalog.LAYOUT_NAMES if n not in dl.LAYOUTS]
     assert not unknown, f"catalog advertises layouts diagram_layout lacks: {unknown}"
@@ -215,7 +210,7 @@ def test_every_advertised_layout_actually_arranges_differently():
     degenerate one-node-per-level tree, which is genuinely the same picture as
     `layers`, and the two agreeing there is correct rather than a defect.
     """
-    import catalog
+    from scribeo import catalog
 
     nodes = [{"id": f"n{i}", "label": f"N{i}"} for i in range(5)]
     edges = [
@@ -260,7 +255,7 @@ def test_a_circle_box_is_square_so_its_diameter_covers_the_label():
 def test_reveal_all_collapses_the_animation_into_one_beat():
     """`reveal` was threaded from the script to `make_diagram_clip` and then
     dropped, so the field did nothing for diagrams."""
-    import manim_engine as me
+    from scribeo import manim_engine as me
 
     steps = [("write", object(), 1.0) for _ in range(9)]
     assert len(me._beats(steps, "all")) == 1
@@ -270,7 +265,7 @@ def test_reveal_all_collapses_the_animation_into_one_beat():
 
 
 def test_reveal_changes_the_cache_key_so_variants_cannot_share_a_clip():
-    import manim_engine as me
+    from scribeo import manim_engine as me
 
     base = {"nodes": [{"id": "a", "label": "A"}], "edges": []}
     with_all = {**base, "reveal": "all"}
@@ -289,7 +284,7 @@ def test_glyph_shapes_are_sized_by_their_glyph_not_their_label():
 
 
 def test_wave_and_star_caption_below_instead_of_centering_on_themselves():
-    import manim_engine as me
+    from scribeo import manim_engine as me
 
     for shape in ("wave", "star"):
         assert shape not in me.CONTAINER_SHAPES
@@ -302,7 +297,7 @@ def test_a_dashed_straight_edge_actually_renders_dashed():
     pytest.importorskip("manim")
     from manim import DashedVMobject
 
-    import manim_engine as me
+    from scribeo import manim_engine as me
 
     diagram = {
         "layout": "layers",
@@ -395,7 +390,7 @@ def test_slide_highlight_reaches_the_listing_footer():
     """`slide.highlight` is in the schema, in the authoring guide, and set by
     three scripts in projects/ — but v4 stopped rendering it, so their
     narration referred to something that was not on screen."""
-    import manim_views
+    from scribeo import manim_views
 
     captured = {}
     real = manim_views.build_listing_scene

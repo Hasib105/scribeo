@@ -16,7 +16,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
 
 OUT_DIR = ROOT / "docs" / "themes"
 WIDTH = 960  # gallery images are half size: sharp enough, light in the repo
@@ -37,7 +36,7 @@ print(Order().total(4.5), True)
 def _draw_one(name: str) -> None:
     """Runs inside a child process with SCRIBEO_THEME set."""
     os.environ.setdefault("SYNC_VIDEO_GPU", "0")
-    import sync_video_gen as s
+    from scribeo import sync_video_gen as s
 
     frame = s.frame_from_state(
         title="Scribeo",
@@ -64,7 +63,7 @@ def _draw_one(name: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    import themes
+    from scribeo import themes
 
     if len(argv) == 2 and argv[0] == "--child":
         _draw_one(argv[1])

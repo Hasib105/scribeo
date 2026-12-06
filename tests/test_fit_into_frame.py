@@ -1,16 +1,11 @@
 """The last check before a diagram is drawn: is all of it on screen?"""
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import numpy as np
 import pytest
 
 manim = pytest.importorskip("manim")
 
-import manim_engine as me  # noqa: E402
+from scribeo import manim_engine as me  # noqa: E402  (after importorskip)
 
 
 def _box(x0, y0, x1, y1):

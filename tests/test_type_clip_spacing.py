@@ -2,15 +2,11 @@
 typed, not pop in when the next step starts (user report, 2026-11-25:
 "the new code starts on line 6, then after a while the spacing changes")."""
 
-import os
-import sys
 from types import SimpleNamespace
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import sync_video_gen as svg
+from scribeo import sync_video_gen as svg
 
 
 def _file_texts(monkeypatch, *, base, add, active_cell_code):

@@ -8,12 +8,7 @@ it must leave alone. Run directly: `python tests/test_normalize.py`.
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from normalize import for_compare, strip_ansi
+from scribeo.normalize import for_compare, strip_ansi
 
 
 def same(a, b):

@@ -1,11 +1,24 @@
 [project]
 name = "scribeo"
 version = "0.1.0"
-description = "Turns one JSON tutorial script into a narrated video (TTS + VS Code-style typing + Manim views)."
+description = "Open-source AI tutorial video generator for edtech: one JSON script in, a narrated coding lesson or explainer video out."
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE", "icons/LICENSE"]
+license-files = ["LICENSE", "src/scribeo/icons/LICENSE", "src/scribeo/fonts/**/OFL.txt"]
 requires-python = ">=3.12"
+keywords = [
+    "edtech", "education", "e-learning", "tutorial-video", "video-generator",
+    "explainer-video", "text-to-video", "manim", "text-to-speech", "screencast",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Education",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Education",
+    "Topic :: Multimedia :: Video",
+]
 
 # Everything a plain render needs: default TTS, video assembly, the IDE
 # canvas, and the Manim view renderer.
@@ -26,7 +39,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# gen_script.py — LLM script generation.
+# `scribeo gen`: LLM script generation.
 llm = ["groq>=1.5"]
 
 # Domain visual generators for `circuit:` and `mol:` diagram nodes (see
@@ -66,11 +79,22 @@ dev = [
     "ruff>=0.16",
 ]
 
-[tool.uv]
-# Flat engine modules in the repo root — there is nothing to build or install,
-# uv just manages the environment. Without this, `uv sync` tries to build a
-# wheel and fails.
-package = false
+[project.scripts]
+scribeo = "scribeo.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Hasib105/scribeo"
+Documentation = "https://github.com/Hasib105/scribeo/blob/main/docs/guide.md"
+Issues = "https://github.com/Hasib105/scribeo/issues"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+# The package carries its data (themes, boards, stacks, fonts, icons) beside
+# the code, so an installed `scribeo` finds them with no repo checkout.
+packages = ["src/scribeo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -121,18 +145,14 @@ ignore = [
 "tests/*" = ["S101"]
 
 [tool.ruff.lint.isort]
-known-first-party = [
-    "canvas", "catalog", "code_runner", "gen_script", "languages",
-    "manim_engine", "manim_icons", "manim_views", "paths", "render",
-    "script_model", "sync_video_gen", "validate_script",
-]
+known-first-party = ["scribeo"]
 
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
 
 [tool.pyright]
-include = ["*.py", "tests"]
+include = ["src", "tests", "tools"]
 exclude = [
     "projects", ".cache", ".venv", "**/__pycache__",
     # The Manim interop layer. Manim's own stubs declare geometry parameters as
@@ -141,7 +161,7 @@ exclude = [
     # single disagreement produces 278 errors here, none of which is a real
     # defect, and it would bury the handful that are. Ruff still covers these
     # files, and tests/test_frame_golden.py covers their output.
-    "manim_engine.py", "manim_icons.py", "manim_views.py",
+    "src/scribeo/manim_engine.py", "src/scribeo/manim_icons.py", "src/scribeo/manim_views.py",
 ]
 venvPath = "."
 venv = ".venv"

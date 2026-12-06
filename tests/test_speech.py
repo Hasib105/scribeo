@@ -14,12 +14,7 @@ Run directly: `python tests/test_speech.py`.
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import speech
+from scribeo import speech
 
 #: `plan_voice` consults the environment (a provider with no key hands off to
 #: edge_tts), so tests that exercise the *language* rules pass an env where

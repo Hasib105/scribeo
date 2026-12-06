@@ -22,14 +22,11 @@ tmp/
 __pycache__/
 *.pyc
 .venv/
+*.egg-info/
+dist/
 .pytest_cache/
 
 # --- Render temporaries ---------------------------------------------------
 media/
 *.temp-audio*.m4a
 temp-audio.m4a
-
-# --- Remotion (package-lock.json IS committed for reproducible renders) ---
-remotion/node_modules/
-remotion/out/
-remotion/.remotion/

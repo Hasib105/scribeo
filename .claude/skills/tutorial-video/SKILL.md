@@ -22,7 +22,7 @@ advanced topic** — no expert is watching. This section overrides "IDE only
 until asked" below: the user has asked for the picture.
 
 1. **`"pace": "slow"`** at the top level (steady 18–24 chars/s, linear — real
-   typing speed, never stretched; user: "keep code standard speed"). `validate_script.py` warns `W-PACE-CHUNK` when a step is too big.
+   typing speed, never stretched; user: "keep code standard speed"). `scribeo validate` warns `W-PACE-CHUNK` when a step is too big.
 2. **Clear picture first (20–40 s):** a `slide` with the problem in plain words
    ("your program gives the wrong total and you don't know why"), one everyday
    comparison, then ONE small `diagram` (≤ 5 nodes) of how the thing works.
@@ -55,7 +55,7 @@ The gate opens when the user asks for one — "explain", "with explanation",
 roadmap slide because the topic is broad, or a diagram because the concept feels
 abstract, is not the user asking.
 
-`gen_script.py` enforces this: `allows_views()` decides from the topic wording
+`scribeo gen` enforces this: `allows_views()` decides from the topic wording
 (or `--explain`), the shape catalog and diagram rules are held out of the prompt
 entirely on the IDE-only track, and `postprocess` **drops** any view step that
 comes back anyway. Hand-authored scripts get no such gate, so the rule is yours
@@ -75,13 +75,34 @@ When views have been asked for:
 ## Core Commands
 
 ```bash
-uv run render.py --new <slug>                                           # Scaffold a new project under projects/<slug>/
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute  # Validate script schema, grounding, and code execution
-uv run render.py <slug>/<stem>                                          # Render script to projects/<slug>/videos/<stem>.mp4
-uv run render.py <slug>                                                 # Render all scripts in a project
+uv run scribeo new <slug>                     # scaffold projects/<slug>/
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --execute       # schema, grounding, real runs
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs  # write the real outputs in
+uv run scribeo render <slug>/<stem>           # -> projects/<slug>/videos/<stem>.mp4
+uv run scribeo render <slug>                  # every script in the project
+uv run scribeo render <slug> --theme dracula --board chalkboard  # restyle a run without editing scripts
+uv run scribeo list | themes | boards         # what exists
 ```
 
-Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem>.json`**. Never write scripts or outputs to the repository root.
+Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem>.json`**. Never write scripts or outputs to the repository root or into `src/`.
+
+## Worked examples: copy the closest one
+
+Every kind of video below exists as a validated, rendered one-minute script in
+[`examples/showcase/scripts/`](../../../examples/showcase/scripts). Start from
+the closest one instead of from a blank file; each shows the step types and
+top-level keys that kind needs.
+
+| Making… | Start from | It shows |
+| --- | --- | --- |
+| A coding lesson | `01_coding_python.json` | `create` / `type` / `run`, a `theme` |
+| A framework lesson with a live server | `02_framework_fastapi.json` | `workspace.stack`, `serve`, `request`, `stop` |
+| A frontend lesson | `03_frontend_react.json` | the `react-vite` stack, `browser` clicks and typing |
+| DevOps / infrastructure | `04_deploy_terraform.json` | `"workspace": true`, `terraform init` / `apply` |
+| A science explainer | `05_physics_projectile.json` | `slide`, icon diagram, `math`, `plot`, a `board` |
+| A math explainer checked by code | `06_math_derivative.json` | `math` + `plot`, then code that verifies it |
+| System design | `07_system_design_request.json` | `flow` and `hub` layouts, neon icons, edge labels |
+| A compiled language | `08_rust_borrow.json` | `rustc` build then `./main` run |
 
 ---
 
@@ -212,7 +233,7 @@ nothing else (`"workspace": {}` even picks the language from that file).
 `"detect": false` turns manifest reading off.
 
 `stack` is either a **language** (`python`, `javascript`, `typescript`, `go`,
-`rust`, `ruby`, `java`, …) or a **preset** from `stacks/` (`django`,
+`rust`, `ruby`, `java`, …) or a **preset** from `src/scribeo/stacks/` (`django`,
 `fastapi`, `flask`, `express`, `react-vite`, `uv`, …). A preset is only a
 shortcut — a default version, its packages, the output noise it prints and
 authoring notes. Script `packages` win over a preset's pin of the same
@@ -323,7 +344,7 @@ lesson *about* one of them can exempt it: `"workspace": {"allow": ["signal"]}`
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs
 ```
 
 That runs every step, writes the real transcript into each empty `output`,
@@ -333,8 +354,8 @@ compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
 
 ## Instructor Narration & Grounding Rules
 
-### 1. Grounding (Crucial for `validate_script.py`)
-`validate_script.py` checks that narration and output match the visible code:
+### 1. Grounding (Crucial for `scribeo validate`)
+`scribeo validate` checks that narration and output match the visible code:
 - **Mention declared names**: When a step declares a class (`class BankAccount`), function (`def deposit`), or variable (`total_count`), the `say` string **must mention that identifier** (e.g. "In BankAccount, we define deposit...") to avoid `W-SAY-CODE-MISMATCH`.
 - **Never narrate ahead**: Do not mention classes or functions that haven't been typed yet (`E-SAY-WRONG-STEP`).
 - **Authentic terminal output**: `run.output` must match what the command actually prints. Never fabricate output tokens (`E-OUTPUT-UNGROUNDED`).
@@ -342,8 +363,8 @@ compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
 ### 2. Narration Pacing & Balance
 - **Typing speed**: The engine types at ~24 to 38 characters per second (`"pace": "slow"`: steady 18 to 24, linear — use it for every new video).
 - **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
-- **Colour theme**: a top-level `"theme"` picks the look: `scribeo` (default), `dracula`, `one-dark`, `monokai`, `github-dark`, `github-light`, `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`. Leave it out to keep the default. `validate_script.py` flags an unknown name (`E-THEME`). See `themes/README.md`.
-- **Board style**: a top-level `"board"` styles the slides, diagrams, listings and math: `theme` (default, follows the IDE theme), `chalkboard`, `whiteboard`, `blueprint`, `neon`, `notebook`, `terminal`, `classic`, `minimal`, `gradient`. It is independent of `"theme"`. `validate_script.py` flags an unknown name (`E-BOARD`). See `boards/README.md`.
+- **Colour theme**: a top-level `"theme"` picks the look: `scribeo` (default), `dracula`, `one-dark`, `monokai`, `github-dark`, `github-light`, `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`. Leave it out to keep the default. `scribeo validate` flags an unknown name (`E-THEME`). See `src/scribeo/themes/README.md`.
+- **Board style**: a top-level `"board"` styles the slides, diagrams, listings and math: `theme` (default, follows the IDE theme), `chalkboard`, `whiteboard`, `blueprint`, `neon`, `notebook`, `terminal`, `classic`, `minimal`, `gradient`. It is independent of `"theme"`. `scribeo validate` flags an unknown name (`E-BOARD`). See `src/scribeo/boards/README.md`.
 
 ---
 
@@ -534,8 +555,19 @@ Without it those nodes render as their plain shape and the validator warns
 (`W-STEM-EXTRA`) instead of failing.
 
 A `plot`, `circuit` or `mol` node alone in a diagram fills the frame, which is
-how to get a full-screen chart or schematic. Fetched glyphs are cached under
-`.cache/visuals/`; the common STEM ones are vendored in `icons/diagram/`, so
+how to get a full-screen chart or schematic. Give a plot at most three series,
+a `label` on each (it becomes the legend) and short `xlabel`/`ylabel` text: it
+is drawn bold so it still reads on a phone, and crowding it undoes that.
+
+A node whose picture cannot be drawn (an icon concept with no glyph, a `mol:`
+without the `stem` extra, a `plot` with no spec) is drawn as a clean labelled
+box instead, so a rare topic costs a picture, never the render.
+
+**Size reads as clarity.** Icons and plots scale to fill their node's box, and
+the whole diagram scales to fill the frame, so fewer nodes means bigger art.
+Keep a `flow` row to about five nodes and a diagram to about seven; split a
+bigger idea across two `diagram` steps rather than shrinking one. Fetched glyphs are cached under
+`.cache/visuals/`; the common STEM ones are vendored in `src/scribeo/icons/diagram/`, so
 `SYNC_VIDEO_ICON_FETCH=0` and an offline machine still render.
 
 ---
@@ -552,7 +584,7 @@ how to get a full-screen chart or schematic. Fetched glyphs are cached under
 Always validate scripts with execution enabled before generating videos:
 
 ```bash
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
+uv run scribeo validate projects/<slug>/scripts/<stem>.json --execute
 ```
 
 - **0 errors required**. Fix every `[ERROR]`.
