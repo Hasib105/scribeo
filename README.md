@@ -1,200 +1,118 @@
-# Synced code-tutorial video generator
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/logo/light.svg">
+    <img alt="Scribeo" src="docs/logo/light.svg" width="380">
+  </picture>
+</p>
 
-[![CI](https://github.com/Hasib105/scribeo/actions/workflows/ci.yml/badge.svg)](https://github.com/Hasib105/scribeo/actions/workflows/ci.yml)
+<p align="center">
+  <a href="https://github.com/Hasib105/scribeo/actions/workflows/ci.yml"><img src="https://github.com/Hasib105/scribeo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
+  <a href="https://docs.astral.sh/uv/"><img src="https://img.shields.io/badge/built%20with-uv-DE5FE9" alt="Built with uv"></a>
+  <a href=".claude/skills/tutorial-video/SKILL.md"><img src="https://img.shields.io/badge/Claude%20Code-skill-D97757" alt="Claude Code skill"></a>
+</p>
 
-English voice (TTS) + VS Code-style typing animation, synced. Voice first →
-duration → code types (or terminal runs) within that duration.
+<p align="center"><b>The open-source tutorial video generator: write a script, get a narrated video.</b></p>
 
-Supports **single-file** and **multi-file project** tutorials with a file tree,
-editor tabs, and a scripted terminal panel.
+<p align="center">One JSON file in. A VS Code-style lesson out, with real code running, a real voice, and diagrams that explain.</p>
 
-See `.claude/skills/tutorial-video/SKILL.md` for the full authoring guide
-(step schema, Python/CS tutorial templates, validation rules).
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#made-with-scribeo">Showcase</a> ·
+  <a href="#themes">Themes</a> ·
+  <a href="#boards">Boards</a> ·
+  <a href="docs/guide.md">Guide</a> ·
+  <a href=".claude/skills/tutorial-video/SKILL.md">Script reference</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-## Repo layout — where things go
+<p align="center"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/scribeo-showcase.mp4"><img src="docs/showcase/hero.webp" width="820" alt="Scribeo showcase: a Python lesson, a FastAPI server, a React page in a real browser, Terraform apply, and physics and math explainers on chalkboard and blueprint boards"></a></p>
 
-Engine modules live in the repo root. **Everything else — every script, every
-video, every byte of audio — lives under `projects/`.** Nothing is ever written
-to the repo root, and `projects/` and `.cache/` are both gitignored, so git
-only ever shows engine changes.
+Scribeo turns a tutorial script into a finished video. You write what to type, what to run and what to say. Scribeo speaks the narration, types the code at a human pace in a VS Code-style editor, **runs it for real** and shows the true output, opens real browsers for frontend lessons, and draws slides, diagrams, graphs and equations with Manim for the parts that need a picture. Every step is timed to its voice, so the code appears while it is being explained.
 
-```
-projects/<slug>/
-  scripts/<stem>.json    the tutorial script — author here
-  videos/<stem>.mp4      the render — derived from the script path
-  assets/<stem>/         that script's per-step TTS audio
-  build/                 one-off generators, notebooks, metadata, scratch
+It is built for coding agents as much as for people: a script is plain JSON, a validator checks it before anything renders, and the [tutorial-video skill](.claude/skills/tutorial-video/SKILL.md) teaches Claude Code (or any agent) to write good ones.
 
-.cache/manim/            content-hashed Manim clips, shared across projects
-.cache/runs/             code-execution results, shared across projects
-.cache/icons/            file-type icons fetched on demand, shared
-```
+## Made with Scribeo
 
-`paths.py` is the single source of truth. Naming a script is enough — its
-video and assets directory are derived from it, so two projects can never
-collide on `assets/step_000.mp3` the way they used to.
+Each of these was rendered from one JSON script in [`examples/showcase/`](examples/showcase/scripts). Click a clip to watch it with sound.
+
+<table>
+<tr>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/01_coding_python.mp4"><img src="docs/showcase/01_coding_python.webp" width="260" alt="Python lesson: counting words with Counter, typed and run in a Dracula-themed editor"></a><br><b>Coding lesson</b><br><sub>Python · <code>dracula</code></sub></td>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/02_framework_fastapi.mp4"><img src="docs/showcase/02_framework_fastapi.webp" width="260" alt="FastAPI lesson: an endpoint is written, uvicorn starts, and real requests return JSON and a 422"></a><br><b>Framework lesson</b><br><sub>FastAPI, live server · <code>tokyo-night</code></sub></td>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/03_frontend_react.mp4"><img src="docs/showcase/03_frontend_react.webp" width="260" alt="React lesson: a counter component, Vite dev server, and real clicks in a browser window"></a><br><b>Frontend lesson</b><br><sub>React in a real browser · <code>github-light</code></sub></td>
+</tr>
+<tr>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/04_deploy_terraform.mp4"><img src="docs/showcase/04_deploy_terraform.webp" width="260" alt="Terraform lesson: init, apply, then a change that adds one server"></a><br><b>Infrastructure</b><br><sub>Terraform plan and apply · <code>nord</code></sub></td>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/05_physics_projectile.mp4"><img src="docs/showcase/05_physics_projectile.webp" width="260" alt="Physics explainer on a chalkboard: projectile motion with a diagram, the trajectory equation and three plotted throws"></a><br><b>Physics explainer</b><br><sub>Projectile motion · <code>chalkboard</code></sub></td>
+<td align="center" valign="bottom"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/06_math_derivative.mp4"><img src="docs/showcase/06_math_derivative.webp" width="260" alt="Math explainer on a blueprint board: the derivative as a slope, with a graph, the limit definition and Python that checks it"></a><br><b>Math explainer</b><br><sub>The derivative, with code · <code>blueprint</code></sub></td>
+</tr>
+</table>
+
+## What you can make
+
+| Video | How |
+| --- | --- |
+| Coding lessons in Python, Go, Rust, Java, C, JavaScript and [more](docs/guide.md#languages), with the real output of every run | `create` / `type` / `run` steps; code runs for real, locally or in the language's official Docker image |
+| Framework lessons with a live server: FastAPI, Django, Flask, Express, or any package you list | `"workspace": {"stack": "fastapi"}`, then `serve`, `request`, `stop` |
+| Frontend lessons where the page is clicked and typed into in a real browser | the `react-vite` stack and `browser` steps |
+| DevOps and infrastructure: Terraform's plan/apply loop, CLI tools, test runners | `"workspace": true` and `run` steps such as `terraform apply` or `pytest -q` |
+| Science explainers with icons for any concept, plotted curves, circuits and molecules | `diagram` nodes with `icon:<concept>`, `plot`, `circuit` or `mol:<SMILES>` |
+| Math explainers with equations revealed part by part and graphs | `math` and `plot`, optionally followed by code that checks the result |
+| System design and architecture walkthroughs | `diagram` with a `layout` (flow, tree, hub, layers, …); nodes are placed for you and always fit the frame |
+| Courses narrated in Bangla, Hindi, Spanish, Japanese and other languages, with code kept in English | `"language": "bn"` and a Gemini voice |
+| Vertical shorts for YouTube, Instagram and TikTok | `SYNC_VIDEO_RATIO=9:16` |
+
+## Quick start
+
+### With a coding agent (recommended)
+
+Open this repository in [Claude Code](https://claude.com/claude-code). The [tutorial-video skill](.claude/skills/tutorial-video/SKILL.md) is picked up automatically, so you can just ask:
+
+> _Make a one-minute video that teaches Python's `Counter`, with the dracula theme, then validate and render it._
+
+The agent writes `projects/<slug>/scripts/<name>.json`, runs the validator, fills in real outputs and renders the video. Other agents can read the same skill file.
+
+### By hand
 
 ```bash
-uv run render.py --list                    # projects and what's rendered
-uv run render.py --new my-course           # scaffold projects/my-course/
-uv run render.py my-course                 # render every script in it
-uv run render.py my-course/03_loops        # render one script
-uv run render.py my-course --skip-rendered # only what's missing
+git clone https://github.com/Hasib105/scribeo && cd scribeo
+uv sync                                      # renderer + the free default voices
+uv run render.py --new my-course             # scaffold projects/my-course/
+# write projects/my-course/scripts/01_hello.json, then:
+uv run validate_script.py projects/my-course/scripts/01_hello.json --fill-outputs
+uv run render.py my-course/01_hello          # -> projects/my-course/videos/01_hello.mp4
 ```
 
-Never create a new top-level folder for a series — `uv run render.py --new <slug>`
-instead. Never write a JSON or MP4 to the repo root.
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/) and FFmpeg. Optional extras: `--extra tts-cloud` (Deepgram and Gemini voices), `--extra browser` (frontend lessons), `--extra stem` (circuits and molecules), `--extra llm` (`gen_script.py`). A 30-second example to try first is in [`examples/quickstart/`](examples/quickstart).
 
-## View modes
-
-| Action | What you see | Renderer |
-|--------|----------------|----------|
-| `diagram` | Neon icon architecture diagrams (phone, LB, servers, DB, …) | Manim |
-| `slide` | Title + bullets + optional highlight footer | Manim |
-| `whiteboard` / `listing` | Numbered or bulleted progressive reveal (derivations, code listings) | Manim |
-| `math` | Equation via matplotlib mathtext, wrapped in Manim | Manim |
-| `type` / `open` / `create` / `run` | VS Code-style IDE, syntax-highlighted, real code execution on `run` | PIL |
-
-All non-IDE views render through Manim — one visual language for every
-explanation shot. No Excalidraw, no Mermaid, no PIL sketch boards.
-
-```bash
-uv run render.py --new demo
-# author projects/demo/scripts/stateless.json, then:
-uv run render.py demo/stateless
-```
+A script is short. This is the start of the coding demo above:
 
 ```json
 {
-  "action": "diagram",
-  "diagram": {
-    "title": "STATELESS",
-    "nodes": [
-      {"id": "phone", "shape": "phone", "color": "pink", "x": 80, "y": 140, "w": 220, "h": 440},
-      {"id": "lb", "label": "LOAD BALANCER", "shape": "load_balancer", "color": "cyan", "x": 420, "y": 260, "w": 280, "h": 200},
-      {"id": "srv", "shape": "servers", "color": "cyan", "x": 820, "y": 200, "w": 320, "h": 220}
-    ],
-    "edges": [],
-    "annotations": []
-  }
+  "title": "Count words with Counter",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "theme": "dracula",
+  "pace": "slow",
+  "files": { "words.py": "" },
+  "steps": [
+    { "action": "create", "file": "words.py", "add": "from collections import Counter\n\n",
+      "say": "We import Counter from collections. A Counter is a dictionary that tallies things for us." },
+    { "action": "type", "file": "words.py", "add": "counts = Counter(\"the cat sat on the mat the end\".split())\nprint(counts.most_common(2))\n",
+      "say": "counts tallies every word, and most_common prints the top two." },
+    { "action": "run", "file": "words.py", "cmd": "python words.py", "output": "",
+      "say": "The word the wins with three. Every other word appears once." }
+  ]
 }
 ```
 
-Full shape catalog (120 names, verified against the renderer by
-`tests/test_catalog_sync.py`): `catalog.py`, or the generated
-`.claude/skills/tutorial-video/references/shapes.md`. Never invent a shape
-name — an unrecognized one silently renders a plain box.
-
-Domains auto-detected by `gen_script.py`: `system_design`, `physics`,
-`cs_theory`, `math`, `ml`, `programming`.
-
-## Languages
-
-The language of a file is its extension — there is no `lang` field to set.
-`languages.py` is the registry; everything language-specific resolves through
-it.
-
-| What | Coverage |
-|------|----------|
-| Syntax highlighting | Anything Pygments knows (~500 languages). The registry pins the lexer where guessing is ambiguous; unknown extensions fall back to Pygments' filename guess, then plain text. |
-| File icons, tabs, tree | Any extension — resolved from the Material Icon Theme manifest on demand. |
-| Breadcrumb scope | Registry-driven: `func` for Go, `impl` for Rust, `class`/`def` for Python. |
-| Manim views | Language-agnostic (plain text). |
-| **Real execution** | 19 languages: bash, c, cpp, elixir, go, haskell, java, javascript, julia, lua, perl, php, python, r, ruby, rust, swift, typescript, zig. |
-
-A `run` step's `cmd` must be a launcher the registry allows, naming one file
-that exists at that point:
-
-```
-python main.py        go run main.go        node app.js
-java Main.java        ruby app.rb           bash demo.sh
-gcc main.c -o app     ./app                 # compile step, then run the artifact
-```
-
-Execution never runs the authored string — it runs the registry's own argv, so
-a stray flag in a script can't reach a real process. Toolchains are looked up on
-`PATH`. One that isn't installed runs from its official Docker image instead
-(`eclipse-temurin` for Java, `golang`, `gcc`, `node`, `rust`, … — the `image`
-on each toolchain), when Docker or Podman is available: no network, capped
-memory, only the work dir mounted, image pulled on first use. So teaching a new
-language needs no install on the host. `SCRIBEO_CONTAINERS=always` prefers the
-image even when the toolchain is installed (same output on every machine);
-`=off` disables it. With neither a toolchain nor a container engine, the step
-keeps its written `output` (the validator flags this as `W-EXEC-UNAVAILABLE`,
-since that output is then unverified). Compiler build caches live in
-`.cache/toolchains/`, shared across runs — a per-run cache would recompile the
-standard library every step.
-
-Adding a language is one `Language(...)` entry in `languages.py`. Note that only
-Python's gate understands the code (an AST walk); every other language is gated
-by regex patterns, which is weaker by design — see that module's docstring.
-
-## Frameworks
-
-Any framework works without engine code or a new file. A script lists what the
-lesson needs:
-
-```json
-"workspace": {"stack": "python", "packages": ["flask>=3", "SQLAlchemy>=2"]}
-```
-
-— or simply types a `requirements.txt`, `pyproject.toml` or `package.json`,
-whose dependencies are installed automatically. Packages install once per
-machine into `.cache/envs/`, and every CLI they bring (`flask`, `uvicorn`,
-`django-admin`, `vitest`) becomes a valid `run`/`serve` command. Presets in
-`stacks/` (`django`, `fastapi`, `express`, `react-vite`, …) are optional
-shortcuts with a default version and notes. Details:
-[the tutorial-video skill](.claude/skills/tutorial-video/SKILL.md#stacks--any-framework-no-engine-code-no-new-files).
-
-## Install
-
-Dependencies live in `pyproject.toml` and are pinned by `uv.lock`. `uv sync`
-creates and manages `.venv` — you never activate it, `uv run` does that.
-
-```bash
-uv sync                       # core: render + default edge-tts voices
-uv sync --extra llm           # + gen_script.py (Groq)
-uv sync --extra tts-cloud     # + Deepgram / Gemini voices
-uv sync --extra tts-local     # + local Kokoro TTS (large, pulls torch)
-uv sync --all-extras          # everything
-uv sync --group dev           # + pytest
-```
-
-`uv sync` prunes anything not in the lock, so pass the extras you actually
-use — a bare `uv sync` will remove the optional TTS backends.
-
-Also needed on the system: **ffmpeg**
-(`winget install Gyan.FFmpeg` / `brew install ffmpeg`).
-
-Run anything through uv — no venv activation, no `python` on PATH needed:
-
-```bash
-uv run render.py --list
-uv run pytest
-```
-
-## Quickstart
-
-A 30-second example lives in `examples/quickstart/`: one JSON script that
-writes a small Python file, runs it for real, and narrates every step with the
-free default voice.
-
-```bash
-uv sync
-uv run validate_script.py examples/quickstart/scripts/01_hello_scribeo.json
-SYNC_VIDEO_PROJECTS=examples uv run render.py quickstart/01_hello_scribeo
-# -> examples/quickstart/videos/01_hello_scribeo.mp4
-```
+Leave `output` empty and `--fill-outputs` writes what the code really prints.
 
 ## Themes
 
-Ten colour themes come with Scribeo. Pick one per script with a top-level
-`"theme"`, or for one run with `--theme`:
-
-```bash
-uv run render.py --themes                       # list them
-uv run render.py my-course --theme tokyo-night  # override for this run
-```
+Ten colour themes for the editor, terminal, syntax and browser frame. Pick one with `"theme"` in a script, or `--theme` for one run (`uv run render.py --themes` lists them).
 
 | | |
 | --- | --- |
@@ -204,15 +122,11 @@ uv run render.py my-course --theme tokyo-night  # override for this run
 | ![tokyo-night](docs/themes/tokyo-night.png) `tokyo-night` | ![catppuccin-mocha](docs/themes/catppuccin-mocha.png) `catppuccin-mocha` |
 | ![nord](docs/themes/nord.png) `nord` | ![gruvbox-dark](docs/themes/gruvbox-dark.png) `gruvbox-dark` |
 
-A theme colours everything: the IDE, syntax, terminal, notebook cells, browser
-frame, and the Manim slides and diagrams. Each theme is one JSON file. To add
-your own, see [`themes/README.md`](themes/README.md).
+Each theme is one JSON file; [`themes/README.md`](themes/README.md) shows how to add your own.
 
 ## Boards
 
-The explanation shots (slides, diagrams, whiteboard reveals, math) have their
-own style, separate from the IDE theme: a top-level `"board"`, or `--board`
-for one run. Without one, they follow the IDE theme.
+Slides, diagrams, graphs and equations have their own look, separate from the editor theme: `"board"` in a script, or `--board` for one run. Without one, they follow the editor theme.
 
 | | |
 | --- | --- |
@@ -222,119 +136,22 @@ for one run. Without one, they follow the IDE theme.
 | ![classic](docs/boards/classic.jpg) `classic` | ![minimal](docs/boards/minimal.jpg) `minimal` |
 | ![gradient](docs/boards/gradient.jpg) `gradient` | ![theme](docs/boards/theme.jpg) `theme` (default) |
 
-Each board sets a background texture, colours and a bundled handwriting or
-display font. See [`boards/README.md`](boards/README.md) to add your own.
+Each board brings a background, colours and a bundled open-licence font; see [`boards/README.md`](boards/README.md).
 
-## Script format (IDE)
+## How it works
 
-```json
-{
-  "title": "Tiny Python Project",
-  "files": { "main.py": "", "greet.py": "" },
-  "active_file": "greet.py",
-  "voice": "en-US-AndrewNeural",
-  "theme": "dracula",
-  "board": "chalkboard",
-  "steps": [
-    { "action": "type", "file": "greet.py", "say": "...", "add": "def hello(name):\\n", "cmd": "", "output": "" },
-    { "action": "open", "file": "main.py", "say": "Switch to main...", "add": "", "cmd": "", "output": "" },
-    { "action": "run", "file": "main.py", "say": "Run it...", "add": "", "cmd": "python main.py", "output": "Hello, Ada!" }
-  ]
-}
-```
+1. **Voice first.** Every step's `say` is spoken (Deepgram, Gemini, Kokoro or the free Edge voices), and its length sets the step's duration.
+2. **Code at a human pace.** The editor types the step's code within that time, with syntax highlighting, tabs, a file tree and a terminal that slides in for output.
+3. **Real execution.** `run`, `serve`, `request` and `browser` steps really run, behind a safety gate, and the video shows what actually happened.
+4. **Pictures when they help.** `slide`, `diagram`, `math`, `whiteboard` and `listing` steps render through Manim. Diagram nodes are laid out for you and always fit the frame.
+5. **Checked before it renders.** `validate_script.py` refuses made-up output, narration that talks about code not on screen yet, unknown shapes, themes and boards.
 
-`files` declares every file the script may touch. A declaration with an empty
-body is a placeholder: it appears in the explorer and the tab strip at the step
-that first `create`s or `open`s it, not at frame one. Give a file a body here
-only if it is already in the workspace when the video starts.
+Everything is cached by content, so changing one step re-renders one step. The full guide is in [`docs/guide.md`](docs/guide.md): repo layout, every view, languages, frameworks, the script format and the checks.
 
-Legacy single-file scripts (`file` + `initial_code` + `add`-only steps) still work.
+## Contributing
 
-## Build
-
-```bash
-uv run render.py <slug>            # whole project
-uv run render.py <slug>/<stem>     # one script
-```
-
-Videos land in `projects/<slug>/videos/`, TTS audio in
-`projects/<slug>/assets/<stem>/`. `sync_video_gen.py` can also be called
-directly — `uv run sync_video_gen.py <slug>/<stem>` — and derives the same
-paths through `paths.py`.
-
-## Validate before building
-
-```bash
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --execute
-uv run validate_script.py projects/<slug>/scripts/<stem>.json --fill-outputs  # write real outputs
-```
-
-Hard-fails on fabricated terminal output, narration/code mismatches, unknown
-shape names, and (with `--execute`) scripted output that disagrees with what
-the code actually prints. See
-`.claude/skills/tutorial-video/references/validator-codes.md` for every
-code. `gen_script.py` runs this automatically and does one Groq repair
-round-trip on errors before writing the file.
-
-## Checks
-
-```bash
-uv run ruff check .                  # lint (--fix to apply)
-uv run pyright                       # types
-uv run pytest -q -m "not network"    # tests, minus the provider ones
-```
-
-`.github/workflows/ci.yml` runs all three on every pull request. Both tools are
-configured in `pyproject.toml`, and the reasoning behind each carve-out is
-written there rather than left implicit:
-
-* **ruff** is a bug-finding gate (`E,F,I,B,UP,RUF`), not a style gate. The
-  refactoring families are deliberately off — they flag the renderer's explicit
-  degradation paths and its aligned literal tables, which are choices, not
-  oversights.
-* **pyright** runs in `basic` mode and skips `manim_engine.py` /
-  `manim_icons.py` / `manim_views.py`. Manim's stubs declare geometry as
-  `Point3DLike` while its runtime takes plain lists, which is what those
-  modules and Manim's own docs pass; that one disagreement produces 278 errors,
-  none of them real. Ruff still covers those files and the golden-frame test
-  covers their output.
-* **pytest** marks the TTS provider tests `network`; they need Deepgram/Gemini
-  keys and reach real endpoints, so CI skips them. Run them with
-  `uv run pytest -m network`.
-
-Types and tests run on Windows in CI on purpose: `tests/test_frame_golden.py`
-compares rendered frames against recorded hashes, and the renderer picks its
-font from an OS-specific list (Consolas here, DejaVu on Linux), so the baseline
-is only valid on the platform that recorded it.
-
-## Notes
-- `.env` is gitignored — never commit API keys.
-- **`run` steps execute for real by default** (`code_runner.py`): the
-  terminal shows the actual stdout/traceback of the accumulated file, not
-  just the scripted `output`. A source safety gate refuses anything that
-  spawns a process, opens a socket or writes files, falling back to the
-  scripted `output` in that case. Set `SYNC_VIDEO_EXECUTE=0` to disable
-  execution entirely. See **Languages** below for what runs.
-- Each typed `add` gets a trailing newline so accumulated code stays on separate lines.
-- Math uses **matplotlib mathtext** (no LaTeX install needed/used anywhere in
-  this pipeline) rendered into a Manim `ImageMobject`. Formulas must not be
-  dumped into `type`/`add` — use a `math` step.
-- Manim clips are cached under `.cache/manim/`, keyed by content + duration +
-  a renderer version (bumped whenever a change would alter already-rendered
-  pixels, so stale caches can't silently linger).
-- Manim rendering is deliberately **serial**, not thread-pooled — its
-  `tempconfig` mutates process-global state, and running two scenes
-  concurrently in threads was verified to corrupt one of them.
-- Voice is prefetched concurrently (async TTS); Manim views are then warmed
-  serially using the exact per-step audio durations, so a rebuild with
-  unchanged steps is a fast cache hit for every view, not a re-render.
-- Each step's voice is attached to that step's video clip so canvas and audio stay in sync.
-- The IDE editor is syntax-highlighted (pygments) and, on a `run` step,
-  focuses/dims to the lines added since the last run on that file instead of
-  always showing the file's tail.
+Bug reports, new themes, boards, languages and stack presets are all welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to set up and run the checks; please follow the [Code of Conduct](CODE_OF_CONDUCT.md). Security issues go to [SECURITY.md](SECURITY.md), not the issue tracker.
 
 ## License
 
-[MIT](LICENSE). The bundled file icons are from the
-[Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme)
-(MIT, see [icons/LICENSE](icons/LICENSE)).
+[MIT](LICENSE). The bundled file icons are from the [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT, see [icons/LICENSE](icons/LICENSE)); the board fonts are under the SIL Open Font License (see [fonts/](fonts)).

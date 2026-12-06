@@ -1,0 +1,16 @@
+name: Feature request
+description: A new view, language, theme, board, stack or option
+labels: [enhancement]
+body:
+  - type: textarea
+    id: video
+    attributes:
+      label: The video you want to make
+      description: Describe the lesson or explainer, and what Scribeo can't do for it yet.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: What you would write in the script, if you have an idea.

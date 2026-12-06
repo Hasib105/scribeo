@@ -1,0 +1,129 @@
+{
+  "title": "Projectile motion",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "board": "chalkboard",
+  "files": {
+    "notes.md": ""
+  },
+  "steps": [
+    {
+      "action": "slide",
+      "reveal": "all",
+      "slide": {
+        "title": "Projectile Motion",
+        "subtitle": "Why a thrown ball flies in a curve",
+        "centered": true
+      },
+      "say": "Why does a thrown ball fly in a curve? Projectile motion answers it with one simple idea."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "flow",
+        "title": "TWO MOTIONS AT ONCE",
+        "nodes": [
+          {
+            "id": "ball",
+            "shape": "icon:basketball",
+            "label": "Launch"
+          },
+          {
+            "id": "h",
+            "shape": "box",
+            "label": "Sideways: steady speed"
+          },
+          {
+            "id": "v",
+            "shape": "box",
+            "label": "Up and down: gravity pulls"
+          },
+          {
+            "id": "path",
+            "shape": "icon:chart-bell-curve",
+            "label": "Curved path"
+          }
+        ],
+        "edges": [
+          {
+            "from": "ball",
+            "to": "h"
+          },
+          {
+            "from": "ball",
+            "to": "v"
+          },
+          {
+            "from": "h",
+            "to": "path"
+          },
+          {
+            "from": "v",
+            "to": "path"
+          }
+        ]
+      },
+      "say": "After launch, the ball moves in two ways at once. Sideways, nothing pushes it, so its speed stays the same. Up and down, gravity pulls it at nine point eight meters per second squared. Together, they make a curve."
+    },
+    {
+      "action": "math",
+      "math": {
+        "formula": "y = x\\tan\\theta - \\frac{g\\,x^2}{2\\,v^2\\cos^2\\theta}",
+        "caption": "Height y after travelling a distance x"
+      },
+      "say": "Put the two motions together and you get this equation. It gives the height y after the ball travels a distance x, for launch speed v and angle theta."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "auto",
+        "title": "SAME SPEED, THREE ANGLES",
+        "nodes": [
+          {
+            "id": "p",
+            "shape": "plot",
+            "label": "",
+            "plot": {
+              "kind": "function",
+              "domain": [
+                0,
+                42
+              ],
+              "xlabel": "distance (m)",
+              "ylabel": "height (m)",
+              "grid": true,
+              "series": [
+                {
+                  "expr": "max(x*tan(30*pi/180) - 9.8*x**2/(2*400*cos(30*pi/180)**2), 0)",
+                  "label": "30°"
+                },
+                {
+                  "expr": "max(x*tan(45*pi/180) - 9.8*x**2/(2*400*cos(45*pi/180)**2), 0)",
+                  "label": "45°"
+                },
+                {
+                  "expr": "max(x*tan(60*pi/180) - 9.8*x**2/(2*400*cos(60*pi/180)**2), 0)",
+                  "label": "60°"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "say": "Here are three throws at twenty meters per second. Thirty and sixty degrees land in the same spot. Forty five degrees flies the farthest, about forty one meters."
+    },
+    {
+      "action": "slide",
+      "reveal": "all",
+      "slide": {
+        "title": "Remember",
+        "bullets": [
+          "Sideways speed never changes",
+          "Gravity only changes the vertical",
+          "45° gives the longest range"
+        ]
+      },
+      "say": "So remember: the sideways speed never changes, gravity only changes the vertical motion, and forty five degrees gives the longest range."
+    }
+  ]
+}

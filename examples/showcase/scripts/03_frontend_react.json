@@ -1,0 +1,80 @@
+{
+  "title": "A React counter",
+  "ide": "vscode",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "pace": "slow",
+  "theme": "github-light",
+  "workspace": {
+    "stack": "react-vite"
+  },
+  "files": {
+    "package.json": "{\n  \"name\": \"counter\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+    "vite.config.js": "import { defineConfig } from \"vite\";\nimport react from \"@vitejs/plugin-react\";\n\nexport default defineConfig({ plugins: [react()], cacheDir: \".vite\" });\n",
+    "index.html": "<!doctype html>\n<html lang=\"en\">\n  <head>\n    <meta charset=\"UTF-8\" />\n    <title>Counter</title>\n    <style>\n      body { font-family: system-ui, sans-serif; display: grid; place-items: center; height: 100vh; margin: 0; background: #f6f8fa; }\n      main { text-align: center; background: white; padding: 48px 72px; border-radius: 16px; box-shadow: 0 8px 30px #0001; }\n      h1 { font-size: 56px; margin: 0 0 24px; color: #24292f; }\n      button { font-size: 22px; padding: 12px 28px; border: 0; border-radius: 10px; background: #0969da; color: white; cursor: pointer; }\n    </style>\n  </head>\n  <body>\n    <div id=\"root\"></div>\n    <script type=\"module\" src=\"/src/main.jsx\"></script>\n  </body>\n</html>\n",
+    "src/main.jsx": "import { createRoot } from \"react-dom/client\";\nimport App from \"./App.jsx\";\n\ncreateRoot(document.getElementById(\"root\")).render(<App />);\n",
+    "src/App.jsx": ""
+  },
+  "steps": [
+    {
+      "action": "create",
+      "file": "src/App.jsx",
+      "add": "import { useState } from \"react\";\n\nexport default function App() {\n  const [count, setCount] = useState(0);\n",
+      "say": "In App, useState gives us count, which starts at zero, and setCount to change it. Whenever count changes, React draws the page again."
+    },
+    {
+      "action": "type",
+      "file": "src/App.jsx",
+      "add": "  return (\n    <main>\n      <h1>Count: {count}</h1>\n",
+      "say": "The component returns a main block with a heading that shows the current count."
+    },
+    {
+      "action": "type",
+      "file": "src/App.jsx",
+      "add": "      <button id=\"add\"\n        onClick={() => setCount(count + 1)}>Add one</button>\n",
+      "say": "The button with the id add calls setCount with count plus one on every click."
+    },
+    {
+      "action": "type",
+      "file": "src/App.jsx",
+      "add": "    </main>\n  );\n}\n",
+      "say": "Then we close the main block and the App function."
+    },
+    {
+      "action": "serve",
+      "cmd": "vite --port 5173",
+      "say": "Vite starts a dev server on port fifty one seventy three.",
+      "output": "\n  VITE v5.4.21  ready in 127 ms\n\n  ➜  Local:   http://localhost:5173/\n  ➜  Network: use --host to expose\n"
+    },
+    {
+      "action": "browser",
+      "url": "/",
+      "do": [],
+      "say": "In the browser, the page opens with Count zero.",
+      "output": "Count: 0\nAdd one\n"
+    },
+    {
+      "action": "browser",
+      "url": "/",
+      "do": [
+        {
+          "click": "#add"
+        },
+        {
+          "click": "#add"
+        },
+        {
+          "click": "#add"
+        }
+      ],
+      "animate": true,
+      "say": "Three clicks on Add one, and the heading follows along to Count three. No manual page updates, React redraws it for us.",
+      "output": "Count: 3\nAdd one\n"
+    },
+    {
+      "action": "stop",
+      "say": "And we stop the dev server.",
+      "output": ""
+    }
+  ]
+}

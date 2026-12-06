@@ -1,0 +1,52 @@
+{
+  "title": "A FastAPI endpoint in one minute",
+  "ide": "vscode",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "pace": "slow",
+  "theme": "tokyo-night",
+  "workspace": {
+    "stack": "fastapi"
+  },
+  "files": {
+    "main.py": ""
+  },
+  "steps": [
+    {
+      "action": "create",
+      "file": "main.py",
+      "add": "from fastapi import FastAPI\n\napp = FastAPI()\nbooks = {1: \"Dune\", 2: \"Emma\"}\n",
+      "say": "FastAPI turns plain Python functions into a web API. We create the app, and keep a small books dictionary in memory as our data."
+    },
+    {
+      "action": "type",
+      "file": "main.py",
+      "add": "\n@app.get(\"/books/{book_id}\")\ndef get_book(book_id: int):\n    return {\"id\": book_id, \"title\": books[book_id]}\n",
+      "say": "get_book answers GET requests on slash books, slash an id. The int type hint tells FastAPI to turn the id from the URL into a number, and the returned dictionary becomes JSON."
+    },
+    {
+      "action": "serve",
+      "cmd": "uvicorn main:app --port 8000",
+      "say": "uvicorn starts the server. It loads the app from main dot py and listens on port eight thousand.",
+      "output": "INFO:     Started server process [853415]\nINFO:     Waiting for application startup.\nINFO:     Application startup complete.\nINFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)\n"
+    },
+    {
+      "action": "request",
+      "url": "/books/1",
+      "say": "Asking for book one returns JSON with its id and its title, Dune.",
+      "output": "{\"id\":1,\"title\":\"Dune\"}\n"
+    },
+    {
+      "action": "request",
+      "url": "/books/two",
+      "status": true,
+      "say": "Now we send the word two instead of a number. FastAPI checks the type for us and answers four twenty two, explaining that the id must be an integer.",
+      "output": "HTTP/1.1 422 Unprocessable Content\n{\"detail\":[{\"type\":\"int_parsing\",\"loc\":[\"path\",\"book_id\"],\"msg\":\"Input should be a valid integer, unable to parse string as an integer\",\"input\":\"two\"}]}\n"
+    },
+    {
+      "action": "stop",
+      "say": "Control C stops the server. A typed, validated endpoint, in four lines.",
+      "output": "INFO:     Shutting down\nINFO:     Waiting for application shutdown.\nINFO:     Application shutdown complete.\nINFO:     Finished server process [853415]\n"
+    }
+  ]
+}

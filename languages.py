@@ -139,7 +139,9 @@ class Language:
 
     @property
     def executable(self) -> bool:
-        return bool(self.toolchains)
+        # `tools` count too: a language run only through a project tool
+        # (terraform) still executes its files, so its gate must still apply.
+        return bool(self.toolchains or self.tools)
 
 
 _PY_SCOPE = ("class", "def")
@@ -680,6 +682,39 @@ LANGUAGES: tuple[Language, ...] = (
                 run=("zig", "run", "{file}"),
                 build_timeout_s=90.0,
                 env=(("ZIG_GLOBAL_CACHE_DIR", "{toolcache}/zig"),),
+            ),
+        ),
+    ),
+    Language(
+        name="terraform",
+        exts=(".tf", ".tfvars"),
+        lexer="terraform",
+        scope_keywords=("resource", "variable", "output", "module", "data", "locals"),
+        # HCL itself runs nothing, but a few blocks hand the host a shell or a
+        # network: provisioners run commands, the `external` data source runs a
+        # program, `http` fetches a URL. A lesson's .tf never needs them to show
+        # the plan/apply loop, and a script must not be a way to run commands.
+        deny=(
+            (r'provisioner\s+"(?:local-exec|remote-exec|file)"', "provisioners"),
+            (r'data\s+"(?:external|http)"', "external programs or network data sources"),
+        ),
+        # A tool, not a file launcher: `terraform` acts on the whole folder.
+        tools=(
+            Toolchain(
+                launchers=(("terraform",),),
+                probe=("terraform", "version"),
+                # `terraform init` / `plan` / `apply -auto-approve` / `output`,
+                # forwarded as written. Run with a persistent `"workspace"` so
+                # state from `apply` is there for the next `plan`.
+                run=("terraform", "{args}"),
+                env=(
+                    ("TF_IN_AUTOMATION", "1"),
+                    ("TF_INPUT", "0"),
+                    ("TF_CLI_ARGS", "-no-color"),
+                    ("CHECKPOINT_DISABLE", "1"),
+                ),
+                passthrough=True,
+                build_timeout_s=120.0,
             ),
         ),
     ),
