@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/logo/light.svg">
-    <img alt="Scribeo" src="docs/logo/light.svg" width="380">
+    <img alt="Scribeo" src="docs/logo/light.svg" width="440">
   </picture>
 </p>
 
@@ -27,8 +27,6 @@
   <a href=".claude/skills/tutorial-video/SKILL.md">Script reference</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
-
-<p align="center"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/scribeo-showcase.mp4"><img src="docs/showcase/hero.gif" width="820" alt="Scribeo showcase: a Python lesson, a FastAPI server, a React page in a real browser, Terraform apply, and physics and math explainers on chalkboard and blueprint boards"></a></p>
 
 Scribeo turns a tutorial script into a finished video. You write what to type, what to run and what to say. Scribeo speaks the narration, types the code at a human pace in a VS Code-style editor, **runs it for real** and shows the true output, opens real browsers for frontend lessons, and draws slides, diagrams, graphs and equations with Manim for the parts that need a picture. Every step is timed to its voice, so the code appears while it is being explained.
 
