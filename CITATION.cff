@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use Scribeo in your work, please cite it as below."
+type: software
+title: "Scribeo: open-source AI tutorial video generator"
+abstract: >-
+  Scribeo turns one JSON tutorial script into a narrated video: text-to-speech
+  narration, VS Code-style typing, real code execution with its true output,
+  and Manim slides, diagrams, plots and equations, for coding lessons, science
+  and math explainers and course videos.
+authors:
+  - alias: Hasib105
+license: MIT
+version: 0.1.0
+date-released: "2026-12-06"
+repository-code: "https://github.com/Hasib105/scribeo"
+url: "https://hasib105.github.io/scribeo/"
+keywords:
+  - tutorial video generator
+  - edtech
+  - education
+  - explainer video
+  - text to speech
+  - manim
+  - screencast
