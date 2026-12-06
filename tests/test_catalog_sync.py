@@ -122,16 +122,14 @@ def main() -> int:
             "that catalog.py replaces. Delete it (Phase 6)."
         )
 
-    skill_shapes_path = os.path.join(
-        ROOT, ".claude", "skills", "tutorial-video", "references", "shapes.md"
-    )
+    skill_shapes_path = os.path.join(ROOT, "skills", "scribeo", "references", "shapes.md")
     if os.path.exists(skill_shapes_path):
         on_disk = open(skill_shapes_path, encoding="utf-8").read()
         generated = catalog.catalog_markdown()
         if on_disk != generated:
             failures.append(
                 "the skill's references/shapes.md is stale — regenerate with: "
-                "python -c \"import catalog; open(r'.claude/skills/tutorial-video/references/shapes.md', "
+                "python -c \"from scribeo import catalog; open(r'skills/scribeo/references/shapes.md', "
                 "'w', encoding='utf-8').write(catalog.catalog_markdown())\""
             )
 

@@ -1,6 +1,8 @@
 ---
 name: shorts
 description: Author 9:16 Python Shorts scripts for scribeo using a real-world problem -> solution -> concept structure, British English narration, Kokoro EM_Punk voice, and code shown only inside the IDE editor.
+metadata:
+  internal: true
 ---
 
 # Python Shorts Skill
@@ -162,7 +164,7 @@ $env:SYNC_VIDEO_RATIO = '9:16'
 uv run scribeo render python-shorts/XX_topic
 ```
 
-See the "Where files go" section of the `tutorial-video` skill for the full
+See the "Where files go" section of the `scribeo` skill (skills/scribeo/SKILL.md) for the full
 layout.
 
 ## Example: Python Enum

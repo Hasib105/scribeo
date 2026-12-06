@@ -1,0 +1,13 @@
+{
+  "name": "scribeo",
+  "description": "Scribeo: open-source tutorial video generator for edtech. Write one JSON script; get a narrated lesson with real code running, VS Code-style typing, Manim slides, diagrams, plots and equations.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Hasib105",
+    "url": "https://github.com/Hasib105"
+  },
+  "homepage": "https://github.com/Hasib105/scribeo",
+  "repository": "https://github.com/Hasib105/scribeo",
+  "license": "MIT",
+  "keywords": ["video", "tutorial", "edtech", "education", "explainer", "manim", "tts", "screencast"]
+}

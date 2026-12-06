@@ -1,11 +1,79 @@
 ---
-name: tutorial-video
-description: Author comprehensive code tutorial videos, masterclasses, deep-dives, and multi-file lessons for scribeo with real code execution and synced narration. Videos are IDE-only unless the user asks for explanation views (slides, diagrams, whiteboard, math).
+name: scribeo
+description: Make narrated tutorial and explainer videos with Scribeo from one JSON script - coding lessons with real code running in a VS Code-style editor, framework and frontend lessons with live servers and browsers, DevOps/Terraform, math and science explainers with Manim slides, diagrams, plots and equations, system design walkthroughs, and courses narrated in other languages. Use when the user asks for a tutorial video, coding lesson, course video, explainer, screencast or edtech video, or to write, validate or render a Scribeo script.
 ---
 
-# Tutorial Video & Masterclass Script Authoring
+# Scribeo: tutorial and explainer videos from a JSON script
 
-`scribeo` transforms a structured JSON tutorial script into a high-quality, synchronized video with natural neural voiceover (TTS), animated typing in a VS Code or Jupyter editor, and terminal execution. Manim views (slides, diagrams, whiteboard, math) are available but **off by default** — see below.
+Scribeo turns one JSON script into a finished MP4: a voice reads each step's
+`say`, the code is typed at a human pace in a VS Code-style (or Jupyter) editor,
+`run` steps **really execute** and show the true output, and Manim draws slides,
+diagrams, plots and equations when a picture explains better than code.
+
+You write the script; the validator checks it against the real code before
+anything renders. Never invent terminal output: let `--fill-outputs` write it.
+
+## Setup: how to run `scribeo`
+
+Pick the first that applies, and use it as `scribeo` everywhere below:
+
+| Where you are | Command |
+| --- | --- |
+| Inside a Scribeo checkout (there is `src/scribeo/`) | `uv run scribeo …` |
+| `scribeo` is already on PATH (`scribeo --version` works) | `scribeo …` |
+| Anywhere else | `uvx --from git+https://github.com/Hasib105/scribeo scribeo …` |
+
+Needs [uv](https://docs.astral.sh/uv/); uv fetches Python 3.12+ itself. For a
+permanent install: `uv tool install git+https://github.com/Hasib105/scribeo`.
+
+Optional extras, only when a lesson needs them: `tts-cloud` (Deepgram and Gemini
+voices), `browser` (frontend `browser` steps; needs Chrome or Chromium), `stem`
+(circuits and molecules). Name them in the package spec:
+
+```bash
+uvx --from 'scribeo[tts-cloud,browser] @ git+https://github.com/Hasib105/scribeo' scribeo …
+uv tool install 'scribeo[tts-cloud,browser,stem] @ git+https://github.com/Hasib105/scribeo'
+```
+
+Outside a checkout, Scribeo works in the **current folder**: it creates
+`projects/` and `.cache/` there. API keys go in a `.env` in that folder (or the
+environment). With no key the narration uses the free Edge voices, which need
+internet.
+
+## Workflow
+
+```bash
+scribeo new my-course                                   # scaffold projects/my-course/
+# write projects/my-course/scripts/01_topic.json (leave every run "output" empty)
+scribeo validate projects/my-course/scripts/01_topic.json --fill-outputs   # real outputs in
+scribeo validate projects/my-course/scripts/01_topic.json --execute        # 0 errors required
+scribeo render my-course/01_topic                       # -> projects/my-course/videos/01_topic.mp4
+scribeo render my-course --theme dracula --board chalkboard   # restyle a run, scripts unchanged
+scribeo list | themes | boards                          # what exists
+```
+
+Scripts **always live in `projects/<slug>/scripts/<stem>.json`**; the video and
+audio paths are derived from it. Never pass `--out`. Fix every validator ERROR;
+for each WARNING fix it or be able to say why it is fine.
+
+## Worked examples: copy the closest one
+
+Every kind of video below exists as a validated, rendered one-minute script.
+Start from the closest instead of a blank file (in a checkout they are in
+`examples/showcase/scripts/`; otherwise fetch the raw file):
+
+| Making… | Start from | It shows |
+| --- | --- | --- |
+| A coding lesson | [`01_coding_python.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/01_coding_python.json) | `create` / `type` / `run`, a `theme` |
+| A framework lesson with a live server | [`02_framework_fastapi.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/02_framework_fastapi.json) | `workspace.stack`, `serve`, `request`, `stop` |
+| A frontend lesson | [`03_frontend_react.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/03_frontend_react.json) | the `react-vite` stack, `browser` clicks and typing |
+| DevOps / infrastructure | [`04_deploy_terraform.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/04_deploy_terraform.json) | `"workspace": true`, `terraform init` / `apply` |
+| A science explainer | [`05_physics_projectile.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/05_physics_projectile.json) | `slide`, icon diagram, `math`, `plot`, a `board` |
+| A math explainer checked by code | [`06_math_derivative.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/06_math_derivative.json) | `math` + `plot`, then code that verifies it |
+| System design | [`07_system_design_request.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/07_system_design_request.json) | `flow` and `hub` layouts, neon icons, edge labels |
+| A compiled language | [`08_rust_borrow.json`](https://github.com/Hasib105/scribeo/blob/main/examples/showcase/scripts/08_rust_borrow.json) | `rustc` build then `./main` run |
+
+Raw files: `https://raw.githubusercontent.com/Hasib105/scribeo/main/examples/showcase/scripts/<name>.json`.
 
 ## Scope
 
@@ -13,16 +81,14 @@ description: Author comprehensive code tutorial videos, masterclasses, deep-dive
 - **Medium topic** → one 10–18 minute video, or 2–4 parts.
 - **Broad topic (OOP, DSA, system design)** → outline the series first, script one part, and say what the other parts cover. Don't pretend 6 minutes covers it.
 
-## Beginner-clear style — the default for every NEW video (user, 2026-11-05)
+## Beginner-clear style: the default for a new video
 
-The user: "ur content looks hard ... u type too fast so not understanding what
-happened. i need clear picture of a topic, slow explanation with code sync."
-Topics may be advanced, but **the viewer is a beginner who wants to learn the
-advanced topic** — no expert is watching. This section overrides "IDE only
-until asked" below: the user has asked for the picture.
+Topics may be advanced, but write for **a beginner who wants to learn the
+advanced topic**: slow, concrete, the picture before the code. This overrides
+"IDE only until asked" below for the one small picture in point 2.
 
 1. **`"pace": "slow"`** at the top level (steady 18–24 chars/s, linear — real
-   typing speed, never stretched; user: "keep code standard speed"). `scribeo validate` warns `W-PACE-CHUNK` when a step is too big.
+   typing speed, never stretched). `scribeo validate` warns `W-PACE-CHUNK` when a step is too big.
 2. **Clear picture first (20–40 s):** a `slide` with the problem in plain words
    ("your program gives the wrong total and you don't know why"), one everyday
    comparison, then ONE small `diagram` (≤ 5 nodes) of how the thing works.
@@ -39,9 +105,6 @@ until asked" below: the user has asked for the picture.
    shopping cart), not abstract `foo`/`bar`.
 7. **End with a recap `slide`:** 3–4 bullets ≤ 40 chars.
 8. Speak ~2.5 words/s worth of narration per step; 15–45 words per code step.
-
-Already-written series (Rust বাংলা 22–33, Python OOP বাংলা, DSA বাংলা) keep
-their scripts — this applies to videos written from now on.
 
 ## Visual mode — IDE only until asked
 
@@ -71,40 +134,6 @@ When views have been asked for:
 
 - **Default is VS Code style**. Omit `"ide"`, or set `"ide": "vscode"`.
 - **`"ide": "jupyter"` is for Python only**, and only for notebook-style lessons or when the user asks. A non-Python script asking for jupyter is forced back to vscode by the renderer.
-
-## Core Commands
-
-```bash
-uv run scribeo new <slug>                     # scaffold projects/<slug>/
-uv run scribeo validate projects/<slug>/scripts/<stem>.json --execute       # schema, grounding, real runs
-uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs  # write the real outputs in
-uv run scribeo render <slug>/<stem>           # -> projects/<slug>/videos/<stem>.mp4
-uv run scribeo render <slug>                  # every script in the project
-uv run scribeo render <slug> --theme dracula --board chalkboard  # restyle a run without editing scripts
-uv run scribeo list | themes | boards         # what exists
-```
-
-Renderable tutorial JSON scripts **always live in `projects/<slug>/scripts/<stem>.json`**. Never write scripts or outputs to the repository root or into `src/`.
-
-## Worked examples: copy the closest one
-
-Every kind of video below exists as a validated, rendered one-minute script in
-[`examples/showcase/scripts/`](../../../examples/showcase/scripts). Start from
-the closest one instead of from a blank file; each shows the step types and
-top-level keys that kind needs.
-
-| Making… | Start from | It shows |
-| --- | --- | --- |
-| A coding lesson | `01_coding_python.json` | `create` / `type` / `run`, a `theme` |
-| A framework lesson with a live server | `02_framework_fastapi.json` | `workspace.stack`, `serve`, `request`, `stop` |
-| A frontend lesson | `03_frontend_react.json` | the `react-vite` stack, `browser` clicks and typing |
-| DevOps / infrastructure | `04_deploy_terraform.json` | `"workspace": true`, `terraform init` / `apply` |
-| A science explainer | `05_physics_projectile.json` | `slide`, icon diagram, `math`, `plot`, a `board` |
-| A math explainer checked by code | `06_math_derivative.json` | `math` + `plot`, then code that verifies it |
-| System design | `07_system_design_request.json` | `flow` and `hub` layouts, neon icons, edge labels |
-| A compiled language | `08_rust_borrow.json` | `rustc` build then `./main` run |
-
----
 
 ## Masterclass & Tutorial Architecture
 
@@ -233,7 +262,7 @@ nothing else (`"workspace": {}` even picks the language from that file).
 `"detect": false` turns manifest reading off.
 
 `stack` is either a **language** (`python`, `javascript`, `typescript`, `go`,
-`rust`, `ruby`, `java`, …) or a **preset** from `src/scribeo/stacks/` (`django`,
+`rust`, `ruby`, `java`, …) or a **preset** shipped with Scribeo (`django`,
 `fastapi`, `flask`, `express`, `react-vite`, `uv`, …). A preset is only a
 shortcut — a default version, its packages, the output noise it prints and
 authoring notes. Script `packages` win over a preset's pin of the same
@@ -344,7 +373,7 @@ lesson *about* one of them can exempt it: `"workspace": {"allow": ["signal"]}`
 **Leave `output` empty and fill it from the code** instead of writing it:
 
 ```bash
-uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs
+scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs
 ```
 
 That runs every step, writes the real transcript into each empty `output`,
@@ -363,8 +392,8 @@ compared, so `2 passed in 0.03s` still matches a later `0.05s` run.
 ### 2. Narration Pacing & Balance
 - **Typing speed**: The engine types at ~24 to 38 characters per second (`"pace": "slow"`: steady 18 to 24, linear — use it for every new video).
 - **Narration length**: Aim for balanced word counts (roughly 15–45 words per code step). Narration that is too short leaves silent typing; narration that is too long creates dead air after typing finishes (`W-SAY-LENGTH`).
-- **Colour theme**: a top-level `"theme"` picks the look: `scribeo` (default), `dracula`, `one-dark`, `monokai`, `github-dark`, `github-light`, `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`. Leave it out to keep the default. `scribeo validate` flags an unknown name (`E-THEME`). See `src/scribeo/themes/README.md`.
-- **Board style**: a top-level `"board"` styles the slides, diagrams, listings and math: `theme` (default, follows the IDE theme), `chalkboard`, `whiteboard`, `blueprint`, `neon`, `notebook`, `terminal`, `classic`, `minimal`, `gradient`. It is independent of `"theme"`. `scribeo validate` flags an unknown name (`E-BOARD`). See `src/scribeo/boards/README.md`.
+- **Colour theme**: a top-level `"theme"` picks the look: `scribeo` (default), `dracula`, `one-dark`, `monokai`, `github-dark`, `github-light`, `tokyo-night`, `catppuccin-mocha`, `nord`, `gruvbox-dark`. Leave it out to keep the default. `scribeo validate` flags an unknown name (`E-THEME`). Previews: [themes gallery](https://github.com/Hasib105/scribeo/tree/main/docs/themes).
+- **Board style**: a top-level `"board"` styles the slides, diagrams, listings and math: `theme` (default, follows the IDE theme), `chalkboard`, `whiteboard`, `blueprint`, `neon`, `notebook`, `terminal`, `classic`, `minimal`, `gradient`. It is independent of `"theme"`. `scribeo validate` flags an unknown name (`E-BOARD`). Previews: [boards gallery](https://github.com/Hasib105/scribeo/tree/main/docs/boards).
 
 ---
 
@@ -567,7 +596,7 @@ box instead, so a rare topic costs a picture, never the render.
 the whole diagram scales to fill the frame, so fewer nodes means bigger art.
 Keep a `flow` row to about five nodes and a diagram to about seven; split a
 bigger idea across two `diagram` steps rather than shrinking one. Fetched glyphs are cached under
-`.cache/visuals/`; the common STEM ones are vendored in `src/scribeo/icons/diagram/`, so
+`.cache/visuals/`; the common STEM ones ship with Scribeo, so
 `SYNC_VIDEO_ICON_FETCH=0` and an offline machine still render.
 
 ---
@@ -584,7 +613,7 @@ bigger idea across two `diagram` steps rather than shrinking one. Fetched glyphs
 Always validate scripts with execution enabled before generating videos:
 
 ```bash
-uv run scribeo validate projects/<slug>/scripts/<stem>.json --execute
+scribeo validate projects/<slug>/scripts/<stem>.json --execute
 ```
 
 - **0 errors required**. Fix every `[ERROR]`.

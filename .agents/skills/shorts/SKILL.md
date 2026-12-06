@@ -1,6 +1,8 @@
 ---
 name: shorts
 description: Author 9:16 Python Shorts scripts for scribeo using a real-world problem -> solution -> concept structure, British English narration, Kokoro EM_Punk voice, and code shown only inside the IDE editor.
+metadata:
+  internal: true
 ---
 
 # shorts — pointer
