@@ -29,6 +29,7 @@ import re
 import urllib.parse
 from dataclasses import asdict, dataclass, field
 
+import boards
 import browser as browser_mod
 import catalog
 import code_runner
@@ -36,6 +37,7 @@ import languages
 import normalize
 import script_model as sm
 import stacks
+import themes
 from workspace import activation_request
 
 #: LaTeX commands worth catching in typed code (rule R6: math belongs in a
@@ -575,6 +577,19 @@ def validate_script(
                 f"will fall back to the vscode layout.",
                 'drop the "ide" field to get the vscode default.',
             )
+
+    theme = data.get("theme") or ""
+    if theme:
+        try:
+            themes.load(theme)
+        except ValueError as exc:
+            err("E-THEME", None, "theme", str(exc), "run `uv run render.py --themes` for the list.")
+    board = data.get("board") or ""
+    if board:
+        try:
+            boards.load(board)
+        except ValueError as exc:
+            err("E-BOARD", None, "board", str(exc), "run `uv run render.py --boards` for the list.")
 
     steps = data.get("steps") or []
     for i, step in enumerate(steps):

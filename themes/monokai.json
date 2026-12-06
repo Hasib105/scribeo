@@ -1,0 +1,37 @@
+{
+  "label": "Monokai",
+  "kind": "dark",
+  "source": "https://monokai.pro (classic Monokai)",
+  "ui": {
+    "bg": "#272822",
+    "panel": "#1e1f1c",
+    "sidebar": "#1e1f1c",
+    "text": "#f8f8f2",
+    "muted": "#88846f",
+    "accent": "#a6e22e",
+    "term_bg": "#1a1b17",
+    "active_row": "#3e3d32"
+  },
+  "colors": {
+    "green": "#a6e22e",
+    "yellow": "#e6db74",
+    "orange": "#fd971f",
+    "red": "#f92672",
+    "purple": "#ae81ff"
+  },
+  "syntax": {
+    "keyword": "#f92672",
+    "constant": "#ae81ff",
+    "self": "#fd971f",
+    "function": "#a6e22e",
+    "class": "#a6e22e",
+    "builtin": "#66d9ef",
+    "decorator": "#a6e22e",
+    "exception": "#66d9ef",
+    "string": "#e6db74",
+    "number": "#ae81ff",
+    "comment": "#88846f",
+    "operator": "#f92672",
+    "punctuation": "#f8f8f2"
+  }
+}

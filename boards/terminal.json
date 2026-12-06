@@ -1,0 +1,17 @@
+{
+  "label": "Retro terminal",
+  "kind": "dark",
+  "texture": "scanlines",
+  "font": "VT323",
+  "colors": {
+    "bg": "#050a06",
+    "text": "#5dff94",
+    "muted": "#36a862",
+    "accent": "#5dff94",
+    "green": "#5dff94",
+    "yellow": "#ffd75f",
+    "orange": "#ffb347",
+    "red": "#ff6b6b",
+    "purple": "#b98cff"
+  }
+}

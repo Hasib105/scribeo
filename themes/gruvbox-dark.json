@@ -1,0 +1,37 @@
+{
+  "label": "Gruvbox Dark",
+  "kind": "dark",
+  "source": "https://github.com/morhetz/gruvbox",
+  "ui": {
+    "bg": "#282828",
+    "panel": "#3c3836",
+    "sidebar": "#1d2021",
+    "text": "#ebdbb2",
+    "muted": "#928374",
+    "accent": "#fabd2f",
+    "term_bg": "#1d2021",
+    "active_row": "#3c3836"
+  },
+  "colors": {
+    "green": "#b8bb26",
+    "yellow": "#fabd2f",
+    "orange": "#fe8019",
+    "red": "#fb4934",
+    "purple": "#d3869b"
+  },
+  "syntax": {
+    "keyword": "#fb4934",
+    "constant": "#d3869b",
+    "self": "#83a598",
+    "function": "#b8bb26",
+    "class": "#fabd2f",
+    "builtin": "#fe8019",
+    "decorator": "#8ec07c",
+    "exception": "#fabd2f",
+    "string": "#b8bb26",
+    "number": "#d3869b",
+    "comment": "#928374",
+    "operator": "#ebdbb2",
+    "punctuation": "#ebdbb2"
+  }
+}

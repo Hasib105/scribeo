@@ -17,6 +17,8 @@ import hashlib
 import json
 import os
 
+import boards
+import themes
 from canvas import _sanitize_mathtext, looks_like_math, render_latex_to_image, resolve_math_reveal
 from manim_engine import (
     _PX_KEY,
@@ -62,6 +64,9 @@ def _view_cache_key(kind: str, payload: dict, duration: float, title: str, fps: 
             "title": title,
             "fps": fps,
             **({"px": _PX_KEY} if _PX_KEY else {}),
+            # Empty for the default theme, so clips cached before themes stay valid.
+            **themes.cache_tag(),
+            **boards.cache_tag(),
         },
         sort_keys=True,
         ensure_ascii=False,

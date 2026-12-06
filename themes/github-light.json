@@ -1,0 +1,38 @@
+{
+  "label": "GitHub Light",
+  "kind": "light",
+  "source": "https://github.com/primer/github-vscode-theme",
+  "ui": {
+    "bg": "#ffffff",
+    "panel": "#f6f8fa",
+    "sidebar": "#f6f8fa",
+    "text": "#1f2328",
+    "muted": "#6e7781",
+    "accent": "#0969da",
+    "term_bg": "#f6f8fa",
+    "active_row": "#eaeef2",
+    "on_accent": "#ffffff"
+  },
+  "colors": {
+    "green": "#1a7f37",
+    "yellow": "#9a6700",
+    "orange": "#bc4c00",
+    "red": "#cf222e",
+    "purple": "#8250df"
+  },
+  "syntax": {
+    "keyword": "#cf222e",
+    "constant": "#0550ae",
+    "self": "#0550ae",
+    "function": "#8250df",
+    "class": "#953800",
+    "builtin": "#0550ae",
+    "decorator": "#8250df",
+    "exception": "#953800",
+    "string": "#0a3069",
+    "number": "#0550ae",
+    "comment": "#6e7781",
+    "operator": "#cf222e",
+    "punctuation": "#1f2328"
+  }
+}

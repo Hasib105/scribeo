@@ -31,21 +31,21 @@ import paths
 import script_model as sm
 import speech
 import stacks
+import themes
 from canvas import (
     ACCENT,
     ACTIVE_ROW,
+    ACTIVE_THEME,
     BG,
     GREEN,
     HEIGHT,
     MUTED,
-    ORANGE,
     PANEL,
     RED,
     SIDEBAR,
     TERM_BG,
     TEXT,
     WIDTH,
-    YELLOW,
     load_font,
     load_mono_font,
     parts_rebuild_formula,
@@ -246,11 +246,11 @@ PROMPT_COL_W = 96  # "In [12]:" gutter next to the cell
 CELL_PAD_X = 18
 CELL_PAD_Y = 14
 CELL_RADIUS = 10
-CELL_BORDER = (58, 64, 62)
-CELL_FILL = (34, 38, 37)
-CELL_SELECTED = (214, 153, 107)  # left accent bar (active input cell)
-OUT_FILL = (30, 34, 33)
-OUT_BORDER = (48, 52, 50)
+CELL_BORDER = ACTIVE_THEME.ui["cell_border"]
+CELL_FILL = ACTIVE_THEME.ui["cell_fill"]
+CELL_SELECTED = ACTIVE_THEME.ui["cell_selected"]  # left accent bar (active input cell)
+OUT_FILL = ACTIVE_THEME.ui["out_fill"]
+OUT_BORDER = ACTIVE_THEME.ui["out_border"]
 # Output cell height when present (notebook Out[] under the code cell)
 OUTPUT_CELL_H = 240
 MINIMAP_W = 0
@@ -534,25 +534,24 @@ def format_pythonic_code(code: str, max_width: int = 42) -> str:
     return _wrap_comments_in_code(formatted, max_width) + ("\n" if keep_nl else "")
 
 
-# Token colors — warm charcoal IDE (matches canvas.py theme).
-# Keywords peach, numbers mauve, operators gold, identifiers cream.
-PURPLE = (184, 144, 160)
-
+# Token colors come from the active theme's "syntax" block (themes/*.json).
+# The default theme: keywords peach, numbers mauve, operators gold, identifiers cream.
+_SYN = ACTIVE_THEME.syntax
 _TOKEN_COLORS = {
-    Token.Keyword: ORANGE,
-    Token.Keyword.Constant: ORANGE,
-    Token.Keyword.Namespace: ORANGE,
-    Token.Name.Function: TEXT,
-    Token.Name.Class: YELLOW,
-    Token.Name.Builtin: GREEN,
-    Token.Name.Builtin.Pseudo: ORANGE,
-    Token.Name.Decorator: YELLOW,
-    Token.Name.Exception: ORANGE,
-    Token.Literal.String: GREEN,
-    Token.Literal.Number: PURPLE,
-    Token.Comment: MUTED,
-    Token.Operator: YELLOW,
-    Token.Punctuation: TEXT,
+    Token.Keyword: _SYN["keyword"],
+    Token.Keyword.Constant: _SYN["constant"],
+    Token.Keyword.Namespace: _SYN["keyword"],
+    Token.Name.Function: _SYN["function"],
+    Token.Name.Class: _SYN["class"],
+    Token.Name.Builtin: _SYN["builtin"],
+    Token.Name.Builtin.Pseudo: _SYN["self"],
+    Token.Name.Decorator: _SYN["decorator"],
+    Token.Name.Exception: _SYN["exception"],
+    Token.Literal.String: _SYN["string"],
+    Token.Literal.Number: _SYN["number"],
+    Token.Comment: _SYN["comment"],
+    Token.Operator: _SYN["operator"],
+    Token.Punctuation: _SYN["punctuation"],
 }
 
 
@@ -843,8 +842,8 @@ ICON_RASTER_PX = 128
 
 FOLDER_ICON = "folder-open"  # the tree draws every folder expanded
 FALLBACK_ICON = "file"  # the theme's own default for "no idea"
-TREE_FG = (186, 183, 168)  # row labels: between TEXT and MUTED
-INDENT_GUIDE = (48, 54, 52)
+TREE_FG = ACTIVE_THEME.ui["tree_fg"]  # row labels: between TEXT and MUTED
+INDENT_GUIDE = ACTIVE_THEME.ui["indent_guide"]
 
 # Fast path: the vendored icons, so an ordinary Python/web render resolves
 # every row from disk and never looks at the manifest or the network. Anything
@@ -1573,12 +1572,16 @@ def _draw_tab_strip(
         draw.text((x + pad, y0 + h // 2 - 9), label, fill=muted, font=font)
 
 
+#: Editor-action toolbar at the right of the tab strip, VS Code style: a run
+#: group (outline play icon + dropdown chevron), split editor, and "more".
+_ACTIONS_W = 112
+_ACTIONS_SS = 4  # icons are drawn 4x and scaled down, so their edges are smooth
+
+
 def _run_button_width(font):
-    """Shared by the tab strip (to reserve space) and the button itself
+    """Shared by the tab strip (to reserve space) and the toolbar itself
     (to draw in that reserved space) so the two can never drift apart."""
-    pad_x = 16
-    tri_w = 11
-    return pad_x * 2 + tri_w + 8 + int(font.getlength("Run"))
+    return _ACTIONS_W
 
 
 def _draw_badge(draw, x1, y0, h, font, text, green):
@@ -1586,38 +1589,58 @@ def _draw_badge(draw, x1, y0, h, font, text, green):
     tw = font.getlength(text) if hasattr(font, "getlength") else len(text) * 9
     x0 = x1 - tw - 46
     cy = y0 + h // 2
-    _rounded_rect(draw, [(x0, y0 + 8), (x1, y0 + h - 8)], fill=(30, 46, 36), radius=(h - 16) // 2)
+    _rounded_rect(
+        draw,
+        [(x0, y0 + 8), (x1, y0 + h - 8)],
+        fill=ACTIVE_THEME.ui["badge_fill"],
+        radius=(h - 16) // 2,
+    )
     draw.ellipse([(x0 + 14, cy - 5), (x0 + 24, cy + 5)], fill=green)
     draw.text((x0 + 34, cy), text, fill=green, font=font, anchor="lm")
 
 
-def _draw_run_button(draw, x1, y0, h, font, green, pressed):
-    """Jupyter-style Run control (tool bar, top-right of notebook)."""
-    pad_x = 16
-    tri_w, tri_h = 11, 14
-    btn_w = _run_button_width(font)
-    x0 = x1 - btn_w
-    cy = y0 + h // 2
-    fg = green
+def _draw_run_button(img, x1, y0, h, green, pressed):
+    """VS Code's editor actions, ending at x1: run (play + chevron), split
+    editor, more. No label and no border, like the real toolbar. A `run` step
+    "clicks" it: the run group gets the toolbar hover background and the play
+    icon fills green, so the viewer sees what started the program."""
+    ss = _ACTIONS_SS
+    w = _ACTIONS_W
+    ui = ACTIVE_THEME.ui
+    fg = (*themes.mix(ui["text"], ui["muted"], 0.25), 255)
+    layer = Image.new("RGBA", (w * ss, h * ss), (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    cy = h * ss // 2
+
+    def px(v):
+        return round(v * ss)
+
     if pressed:
-        _rounded_rect(
-            draw,
-            [(x0 + 2, y0 + 6), (x1 - 2, y0 + h - 6)],
-            fill=green,
-            radius=6,
-        )
-        fg = (10, 10, 18)
+        hover = (*themes.mix(ui["panel"], ui["text"], 0.14), 255)
+        d.rounded_rectangle([(px(2), cy - px(14)), (px(46), cy + px(14))], px(5), fill=hover)
+    # run: an outline play triangle (filled green while pressed) + a chevron
+    tri = [(px(11), cy - px(8)), (px(11), cy + px(8)), (px(25), cy)]
+    if pressed:
+        d.polygon(tri, fill=(*green, 255))
     else:
-        _rounded_rect(
-            draw,
-            [(x0 + 2, y0 + 6), (x1 - 2, y0 + h - 6)],
-            outline=green,
-            width=1,
-            radius=6,
-        )
-    cx = x0 + pad_x
-    draw.polygon([(cx, cy - tri_h // 2), (cx, cy + tri_h // 2), (cx + tri_w, cy)], fill=fg)
-    draw.text((cx + tri_w + 8, cy - 9), "Run", fill=fg, font=font)
+        d.polygon(tri, outline=fg, width=px(1.8))
+    d.line(
+        [(px(32), cy - px(2)), (px(36), cy + px(2.5)), (px(40), cy - px(2))],
+        fill=fg,
+        width=px(1.6),
+        joint="curve",
+    )
+    # split editor: a window with a divider
+    d.rounded_rectangle(
+        [(px(58), cy - px(7.5)), (px(74), cy + px(7.5))], px(1.5), outline=fg, width=px(1.5)
+    )
+    d.line([(px(66), cy - px(7.5)), (px(66), cy + px(7.5))], fill=fg, width=px(1.5))
+    # more actions: three dots
+    for dx in (88, 95, 102):
+        r = px(1.7)
+        d.ellipse([(px(dx) - r, cy - r), (px(dx) + r, cy + r)], fill=fg)
+    layer = layer.resize((w, h), Image.Resampling.LANCZOS)
+    img.paste(layer, (x1 - w, y0), layer)
 
 
 TERM_COLS = 93
@@ -2376,7 +2399,7 @@ def render_ide_image_vscode(
         accent,
         ACTIVE_ROW,
     )
-    _draw_run_button(draw, WIDTH - VS_PAD, tabs_y0, VS_TAB_H, small_font, green, run_pressed)
+    _draw_run_button(img, WIDTH - VS_PAD, tabs_y0, VS_TAB_H, green, run_pressed)
     if badge:
         _draw_badge(
             draw,

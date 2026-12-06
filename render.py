@@ -8,6 +8,10 @@ Replaces the hardcoded per-series PowerShell runners: every path comes from
     python render.py python-mastery/03_loops      # one script
     python render.py python-mastery --only 03     # scripts whose stem contains "03"
     python render.py --new my-course              # scaffold a project
+    python render.py --themes                     # list colour themes
+    python render.py my-course --theme dracula    # render with another theme
+    python render.py --boards                     # list slide/diagram board styles
+    python render.py my-course --board chalkboard # slides and diagrams on a chalkboard
 """
 
 from __future__ import annotations
@@ -18,7 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import boards
 import paths
+import themes
 
 PYTHON = sys.executable
 GEN = str(paths.ROOT / "sync_video_gen.py")
@@ -51,6 +57,25 @@ def cmd_new(slug: str) -> int:
     return 0
 
 
+def cmd_themes() -> int:
+    for name in themes.available():
+        th = themes.load(name)
+        tag = " (default)" if name == themes.DEFAULT else ""
+        print(f"  {name:<18} {th.label} — {th.kind}{tag}")
+    print('\nUse one with "theme": "<name>" in a script, or --theme <name> for a run.')
+    return 0
+
+
+def cmd_boards() -> int:
+    for name in boards.available():
+        b = boards.load(name)
+        tag = " (default)" if name == boards.DEFAULT else ""
+        font = f", font {b['font']}" if b["font"] else ""
+        print(f"  {name:<12} {b['label']}{font}{tag}")
+    print('\nUse one with "board": "<name>" in a script, or --board <name> for a run.')
+    return 0
+
+
 def render_one(script_path: Path) -> int:
     out_path = paths.video_for(script_path)
     assets_dir = paths.assets_for(script_path)
@@ -78,7 +103,34 @@ def main() -> int:
     ap.add_argument(
         "--skip-rendered", action="store_true", help="skip scripts whose video already exists"
     )
+    ap.add_argument(
+        "--theme", help='colour theme for this run, overriding each script\'s own "theme"'
+    )
+    ap.add_argument("--themes", action="store_true", help="list the colour themes")
+    ap.add_argument(
+        "--board", help="board style for slides/diagrams this run (chalkboard, blueprint, ...)"
+    )
+    ap.add_argument("--boards", action="store_true", help="list the board styles")
     args = ap.parse_args()
+
+    if args.themes:
+        return cmd_themes()
+    if args.boards:
+        return cmd_boards()
+    if args.board:
+        try:
+            boards.load(args.board)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        os.environ[boards.ENV_VAR] = args.board
+    if args.theme:
+        try:
+            themes.load(args.theme)
+        except ValueError as e:
+            print(e, file=sys.stderr)
+            return 2
+        os.environ[themes.ENV_VAR] = args.theme
 
     if args.new:
         return cmd_new(args.new)

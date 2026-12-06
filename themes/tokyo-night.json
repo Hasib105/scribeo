@@ -1,0 +1,37 @@
+{
+  "label": "Tokyo Night",
+  "kind": "dark",
+  "source": "https://github.com/tokyo-night/tokyo-night-vscode-theme",
+  "ui": {
+    "bg": "#1a1b26",
+    "panel": "#16161e",
+    "sidebar": "#16161e",
+    "text": "#c0caf5",
+    "muted": "#646e9c",
+    "accent": "#7aa2f7",
+    "term_bg": "#13131a",
+    "active_row": "#292e42"
+  },
+  "colors": {
+    "green": "#9ece6a",
+    "yellow": "#e0af68",
+    "orange": "#ff9e64",
+    "red": "#f7768e",
+    "purple": "#bb9af7"
+  },
+  "syntax": {
+    "keyword": "#bb9af7",
+    "constant": "#ff9e64",
+    "self": "#f7768e",
+    "function": "#7aa2f7",
+    "class": "#0db9d7",
+    "builtin": "#2ac3de",
+    "decorator": "#7aa2f7",
+    "exception": "#bb9af7",
+    "string": "#9ece6a",
+    "number": "#ff9e64",
+    "comment": "#646e9c",
+    "operator": "#89ddff",
+    "punctuation": "#a9b1d6"
+  }
+}

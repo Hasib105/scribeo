@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from canvas import THEME, mono_font_family
+from boards import SCENE as THEME  # the board (boards.py); default = IDE theme
+from canvas import mono_font_family
 
 # IDE warm palette (same as canvas.py / manim_engine.PALETTE)
 TEAL = THEME["green"]
@@ -17,9 +18,12 @@ MUTED = THEME["muted"]
 GOLD = THEME["yellow"]
 
 
+_BOARD_TEXT_MIN = 72
+
+
 def _default_font() -> str | None:
-    """Same monospace stack as the code editor."""
-    return mono_font_family()
+    """The board's font; the default board uses the code editor's monospace."""
+    return THEME["font"] or mono_font_family()
 
 
 def sketch_text(
@@ -37,7 +41,14 @@ def sketch_text(
     chosen_font = font if font is not None else _default_font()
     kw = {"font_size": font_size, "color": color, "weight": weight, **kwargs}
     if chosen_font:
+        # Manim squeezes the spacing of proportional fonts at small sizes
+        # ("API SERVER" -> "APISERVER"); board fonts are drawn large and scaled
+        # down instead. The default board's monospace is left exactly as it was.
+        upscale = THEME["font"] and chosen_font == THEME["font"] and font_size < _BOARD_TEXT_MIN
         try:
+            if upscale:
+                big = Text(content, font=chosen_font, **{**kw, "font_size": _BOARD_TEXT_MIN})
+                return big.scale(font_size / _BOARD_TEXT_MIN)
             return Text(content, font=chosen_font, **kw)
         except Exception:
             pass

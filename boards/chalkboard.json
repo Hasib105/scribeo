@@ -1,0 +1,17 @@
+{
+  "label": "Chalkboard",
+  "kind": "dark",
+  "texture": "chalk",
+  "font": "Kalam",
+  "colors": {
+    "bg": "#2b3b34",
+    "text": "#f2f0e6",
+    "muted": "#a9b5ad",
+    "accent": "#f4e285",
+    "green": "#b5e0a0",
+    "yellow": "#f4e285",
+    "orange": "#f6b47a",
+    "red": "#f29a9a",
+    "purple": "#c9b2ec"
+  }
+}

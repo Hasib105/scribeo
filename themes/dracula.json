@@ -1,0 +1,37 @@
+{
+  "label": "Dracula",
+  "kind": "dark",
+  "source": "https://draculatheme.com",
+  "ui": {
+    "bg": "#282a36",
+    "panel": "#21222c",
+    "sidebar": "#21222c",
+    "text": "#f8f8f2",
+    "muted": "#6272a4",
+    "accent": "#bd93f9",
+    "term_bg": "#1e1f29",
+    "active_row": "#44475a"
+  },
+  "colors": {
+    "green": "#50fa7b",
+    "yellow": "#f1fa8c",
+    "orange": "#ffb86c",
+    "red": "#ff5555",
+    "purple": "#bd93f9"
+  },
+  "syntax": {
+    "keyword": "#ff79c6",
+    "constant": "#bd93f9",
+    "self": "#bd93f9",
+    "function": "#50fa7b",
+    "class": "#8be9fd",
+    "builtin": "#8be9fd",
+    "decorator": "#50fa7b",
+    "exception": "#8be9fd",
+    "string": "#f1fa8c",
+    "number": "#bd93f9",
+    "comment": "#6272a4",
+    "operator": "#ff79c6",
+    "punctuation": "#f8f8f2"
+  }
+}

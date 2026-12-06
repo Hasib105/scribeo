@@ -1,0 +1,17 @@
+{
+  "label": "Minimal (light)",
+  "kind": "light",
+  "texture": "none",
+  "font": "Inter",
+  "colors": {
+    "bg": "#fafafa",
+    "text": "#111827",
+    "muted": "#5f6673",
+    "accent": "#4f46e5",
+    "green": "#047857",
+    "yellow": "#a15c07",
+    "orange": "#c2410c",
+    "red": "#dc2626",
+    "purple": "#7c3aed"
+  }
+}

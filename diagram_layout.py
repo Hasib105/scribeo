@@ -552,7 +552,29 @@ def _tree(ids, pairs, sizes, region: Region) -> dict:
     orphans = [nid for nid in ids if nid not in seen]
     if orphans:
         levels.append(orphans)
-    return _layered(levels, sizes, region, horizontal=False)
+    down = _layered(levels, sizes, region, horizontal=False)
+    # A deep, narrow tree (five levels of a trie, a shortest-path chain) does
+    # not fit top-down in a wide frame: it had to shrink until its labels
+    # barely fit. Lay it out left-to-right instead, root on the left like a
+    # file tree, when that keeps it clearly bigger. A tree that fits top-down
+    # is never turned.
+    s_down = _fit_scale(down, region)
+    if s_down < 1.0:
+        across = _layered(levels, sizes, region, horizontal=True)
+        if _fit_scale(across, region) > s_down * 1.15:
+            return across
+    return down
+
+
+def _fit_scale(placed: dict, region: Region) -> float:
+    """How much `placed` must scale to fit `region` (below 1 = it overflows)."""
+    if not placed:
+        return 1.0
+    x0 = min(v[0] for v in placed.values())
+    y0 = min(v[1] for v in placed.values())
+    x1 = max(v[0] + v[2] for v in placed.values())
+    y1 = max(v[1] + v[3] for v in placed.values())
+    return min(region.w / max(x1 - x0, 1.0), region.h / max(y1 - y0, 1.0))
 
 
 def _compare(ids, nodes_by_id, sizes, region: Region) -> dict:
@@ -685,7 +707,8 @@ MAX_UPSCALE = 1.45
 
 
 def _fill_region(placed: dict, region: Region) -> dict:
-    """Grow a placed diagram to use the space it was given, then recenter.
+    """Scale a placed diagram to the space it was given, then recenter: grow a
+    small one (capped), shrink one that does not fit.
 
     Layouts space nodes by fixed gaps, so a small diagram used to sit in a thin
     band with roughly half the frame empty around it — readable on a monitor
@@ -705,8 +728,11 @@ def _fill_region(placed: dict, region: Region) -> dict:
     # stop a two-node diagram becoming two billboards, which cannot happen here.
     is_vertical = region.h > region.w * 1.2
     cap = 2.4 if len(placed) == 1 else (1.95 if is_vertical else MAX_UPSCALE)
+    # Shrink as well as grow: a layout wider or taller than its region (a deep
+    # tree of circles, a long flow) used to be returned as-is and ran off the
+    # bottom or the side of the frame, hiding whole nodes from the viewer.
     scale = min(region.w / bw, region.h / bh, cap)
-    if scale <= 1.001:
+    if abs(scale - 1.0) <= 0.001:
         return placed
     bcx, bcy = (x0 + x1) / 2, (y0 + y1) / 2
     return {

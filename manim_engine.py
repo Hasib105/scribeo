@@ -14,11 +14,14 @@ from pathlib import Path
 
 import numpy as np
 
+import boards
 import diagram_layout as dl
+import themes
 import visuals
+from boards import SCENE as THEME  # the board (boards.py); default = IDE theme
 from canvas import HEIGHT as CANVAS_H
-from canvas import THEME, mono_font_family
 from canvas import WIDTH as CANVAS_W
+from canvas import mono_font_family
 from paths import MANIM_CACHE_DIR
 
 
@@ -180,7 +183,7 @@ def _text(
     from manim_icons import sketch_text
 
     weight = kwargs.pop("weight", "NORMAL")
-    chosen = font if font is not None else mono_font_family()
+    chosen = font if font is not None else (THEME["font"] or mono_font_family())
     try:
         return sketch_text(
             content, font_size=font_size, color=color, weight=weight, font=chosen, **kwargs
@@ -274,6 +277,50 @@ def _clamp_to_frame(mob, margin: float = 0.15):
     pos[1] = float(np.clip(pos[1], -max_y, max_y))
     mob.move_to(pos)
     return mob
+
+
+def _fit_into_frame(mobs: list, title_bottom: float | None, margin: float = 0.15) -> bool:
+    """Last line of defence: scale and move a diagram's content (everything but
+    the title) so all of it is on screen and below the title.
+
+    Each piece is placed with care (nodes by the layout, labels and notes
+    clamped one by one), but nothing checked the WHOLE picture, so a deep tree
+    or a wide label row could still end past the frame edge and hide nodes.
+    A diagram that already fits is left untouched, pixel for pixel.
+    Returns True when it had to move anything.
+    """
+    tops = list({id(m): m for m in mobs if m is not None}.values())
+    family_ids: set[int] = set()
+    # A mobject that is part of another one moves with its parent: transforming
+    # it again would scale it twice.
+    for m in tops:
+        for sub in m.get_family()[1:]:
+            family_ids.add(id(sub))
+    tops = [m for m in tops if id(m) not in family_ids]
+    if not tops:
+        return False
+    x0 = min(float(m.get_left()[0]) for m in tops)
+    x1 = max(float(m.get_right()[0]) for m in tops)
+    y0 = min(float(m.get_bottom()[1]) for m in tops)
+    y1 = max(float(m.get_top()[1]) for m in tops)
+    sx0, sx1 = -FRAME_W / 2 + margin, FRAME_W / 2 - margin
+    sy0 = -FRAME_H / 2 + margin
+    sy1 = (title_bottom - 0.22) if title_bottom is not None else FRAME_H / 2 - margin
+    if x0 >= sx0 - 1e-3 and x1 <= sx1 + 1e-3 and y0 >= sy0 - 1e-3 and y1 <= sy1 + 1e-3:
+        return False
+    scale = min(1.0, (sx1 - sx0) / max(x1 - x0, 1e-6), (sy1 - sy0) / max(y1 - y0, 1e-6))
+    center = np.array([(x0 + x1) / 2, (y0 + y1) / 2, 0.0])
+    w, h = (x1 - x0) * scale, (y1 - y0) * scale
+    # Keep the content where it was when it fits on that axis; otherwise centre
+    # it in the safe area.
+    cx = float(np.clip(center[0], sx0 + w / 2, sx1 - w / 2))
+    cy = float(np.clip(center[1], sy0 + h / 2, sy1 - h / 2))
+    shift = np.array([cx, cy, 0.0]) - center
+    for m in tops:
+        if scale < 1.0:
+            m.scale(scale, about_point=center)
+        m.shift(shift)
+    return True
 
 
 def _boxes_overlap(a: tuple, b: tuple) -> bool:
@@ -463,11 +510,17 @@ def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
     payload = json.dumps(
         {
             "v": RENDERER_VERSION,
+            # 1: layouts shrink to fit and _fit_into_frame keeps every
+            # diagram on screen; clips cached before that can be cut off.
+            "fit": 2,
             "d": diagram,
             "t": round(duration, 2),
             "title": title,
             "fps": fps,
             **({"px": _PX_KEY} if _PX_KEY else {}),
+            # Empty for the default theme, so clips cached before themes stay valid.
+            **themes.cache_tag(),
+            **boards.cache_tag(),
             # Only stamped when the diagram actually uses a provider, so adding
             # them doesn't invalidate every clip already cached. Without it,
             # changing the default icon set would keep serving diagrams drawn
@@ -586,6 +639,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 _clamp_to_frame(t, margin=0.2)
                 add("write", t, 18.0, SEQ_TITLE)
 
+            title_mob = t if show_title else None
             by_id = {}
             node_mobs = {}
 
@@ -997,7 +1051,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.08,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -1005,7 +1059,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         width=mw,
                         height=mh * 0.15,
                         stroke_width=0,
-                        fill_color="#333355",
+                        fill_color=THEME["surface_line"],
                         fill_opacity=1,
                     )
                     bar.move_to([center[0], center[1] + mh * 0.42, 0])
@@ -1033,7 +1087,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.12,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                 elif shape == "class_box":
@@ -1046,7 +1100,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.06,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.92,
                     )
                     outer.move_to(center)
@@ -1098,7 +1152,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.06,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     tab = Rectangle(
@@ -1106,7 +1160,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         height=mh * 0.2,
                         stroke_width=3,
                         stroke_color=stroke,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     tab.move_to([center[0], center[1] + mh * 0.45, 0])
@@ -1309,7 +1363,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                             height=sec_h,
                             stroke_color=stroke,
                             stroke_width=3,
-                            fill_color="#1a1a2e",
+                            fill_color=THEME["surface"],
                             fill_opacity=0.92,
                         )
                         box.move_to([center[0], y, 0])
@@ -1471,7 +1525,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.1,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     endpoints = VGroup(
@@ -1573,7 +1627,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.06,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to([center[0], center[1] - mh * 0.1, 0])
@@ -1686,7 +1740,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.08,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to([center[0], center[1] - mh * 0.05, 0])
@@ -1838,7 +1892,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         height=mh * 0.55,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     screen.move_to([center[0], center[1] + mh * 0.08, 0])
@@ -1961,7 +2015,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.06,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2042,7 +2096,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         side_length=min(mw, mh) * 0.55,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2067,7 +2121,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.04,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2185,7 +2239,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         height=mh * 0.7,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     frame.move_to(center)
@@ -2193,7 +2247,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         width=mw * 0.8,
                         height=mh * 0.1,
                         stroke_width=0,
-                        fill_color="#333355",
+                        fill_color=THEME["surface_line"],
                         fill_opacity=1,
                     )
                     bar.move_to([center[0], center[1] + mh * 0.3, 0])
@@ -2201,7 +2255,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         width=mw * 0.5,
                         height=mh * 0.05,
                         stroke_width=0,
-                        fill_color="#222244",
+                        fill_color=THEME["surface_mid"],
                         fill_opacity=1,
                     )
                     url.move_to([center[0] + mw * 0.05, center[1] + mh * 0.3, 0])
@@ -2224,7 +2278,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.1,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2232,7 +2286,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         width=mw * 0.28,
                         height=mh * 0.55,
                         stroke_width=0,
-                        fill_color="#111122",
+                        fill_color=THEME["surface_deep"],
                         fill_opacity=1,
                     )
                     screen.move_to([center[0], center[1] + mh * 0.02, 0])
@@ -2250,7 +2304,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.08,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2258,7 +2312,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         width=mw * 0.48,
                         height=mh * 0.55,
                         stroke_width=0,
-                        fill_color="#111122",
+                        fill_color=THEME["surface_deep"],
                         fill_opacity=1,
                     )
                     screen.move_to(center)
@@ -2511,7 +2565,7 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         corner_radius=0.06,
                         stroke_color=stroke,
                         stroke_width=4,
-                        fill_color="#1a1a2e",
+                        fill_color=THEME["surface"],
                         fill_opacity=0.9,
                     )
                     body.move_to(center)
@@ -2867,6 +2921,11 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                 add("write", badge, 12.0, SEQ_LAST)
                 obstacle_boxes.append(_box_of(badge))
 
+            _fit_into_frame(
+                [st[1] for st in steps if st[3] != SEQ_TITLE],
+                title_mob.get_bottom()[1] if title_mob is not None else None,
+            )
+
             # One self.play() per mobject meant one partial-movie file — and
             # one ffmpeg pass — per node, arrow and label: a 7-node diagram
             # paid for ~16 encodes. Beats of related mobjects now animate
@@ -2897,6 +2956,25 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
     return SketchDiagramScene
 
 
+def _with_background(scene_cls, png: str):
+    """`scene_cls` with the board's texture added full-frame behind everything."""
+
+    class BoardScene(scene_cls):
+        def setup(self):
+            super().setup()
+            from manim import ImageMobject
+
+            bg = ImageMobject(png)
+            bg.stretch_to_fit_width(FRAME_W)
+            bg.stretch_to_fit_height(FRAME_H)
+            bg.move_to([0, 0, 0])
+            bg.set_z_index(-1000)
+            self.add(bg)
+
+    BoardScene.__name__ = scene_cls.__name__
+    return BoardScene
+
+
 def render_scene_to_mp4(scene_cls, kind: str, key: str, out_mp4: str, fps: int = 15) -> bool:
     """Shared Manim render harness: renders `scene_cls` to a cached mp4 keyed by
     (kind, key), then copies it to `out_mp4`. Returns True on success.
@@ -2918,6 +2996,11 @@ def render_scene_to_mp4(scene_cls, kind: str, key: str, out_mp4: str, fps: int =
         return True
 
     from manim import tempconfig
+
+    boards.register_fonts()
+    bg_png = boards.background_png()
+    if bg_png:
+        scene_cls = _with_background(scene_cls, bg_png)
 
     media_dir = os.path.join(ASSETS_MANIM_DIR, f"run_{stem}")
     _ensure_dir(media_dir)
@@ -3000,7 +3083,7 @@ def render_manim_diagram(
     """Render diagram to MP4 with Manim. Returns True on success."""
     if not manim_available():
         return False
-    diagram = diagram or {}
+    diagram = visuals.settle(diagram or {})
     duration = max(0.8, float(duration))
     key = _cache_key(diagram, duration, title, fps)
     scene_cls = _build_scene_class(diagram, title, duration)
@@ -3014,6 +3097,7 @@ def prefetch_manim(diagram: dict | None, duration: float = 8.0, title: str = "")
     resolved = resolve_diagram(diagram) or diagram
     if not resolved or not (resolved.get("nodes") if isinstance(resolved, dict) else None):
         return
+    resolved = visuals.settle(resolved)
     key = _cache_key(resolved, duration, title or resolved.get("title") or "", 15)
     out = os.path.join(ASSETS_MANIM_DIR, f"diagram_{key}.mp4")
     if os.path.exists(out) and os.path.getsize(out) > 0:

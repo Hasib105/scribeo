@@ -1,0 +1,50 @@
+{
+  "label": "Scribeo Warm",
+  "kind": "dark",
+  "source": "Scribeo's original warm charcoal (Everforest / Gruvbox Material feel)",
+  "ui": {
+    "bg": "#1c2021",
+    "panel": "#242827",
+    "sidebar": "#181c1b",
+    "text": "#dad7c5",
+    "muted": "#848278",
+    "accent": "#d6996b",
+    "term_bg": "#141817",
+    "active_row": "#2a302e",
+    "tree_fg": "#bab7a8",
+    "indent_guide": "#303634",
+    "cell_border": "#3a403e",
+    "cell_fill": "#222625",
+    "cell_selected": "#d6996b",
+    "select_fill": "#503231",
+    "out_fill": "#1e2221",
+    "out_border": "#303432",
+    "badge_fill": "#1e2e24",
+    "on_accent": "#0a0a12",
+    "browser_shadow": "#101213",
+    "browser_pill": "#181b1c",
+    "browser_accent": "#569cd6"
+  },
+  "colors": {
+    "green": "#a7c080",
+    "yellow": "#d8bb77",
+    "orange": "#e69b78",
+    "red": "#ea6962",
+    "purple": "#b890a0"
+  },
+  "syntax": {
+    "keyword": "#e69b78",
+    "constant": "#e69b78",
+    "self": "#e69b78",
+    "function": "#dad7c5",
+    "class": "#d8bb77",
+    "builtin": "#a7c080",
+    "decorator": "#d8bb77",
+    "exception": "#e69b78",
+    "string": "#a7c080",
+    "number": "#b890a0",
+    "comment": "#848278",
+    "operator": "#d8bb77",
+    "punctuation": "#dad7c5"
+  }
+}

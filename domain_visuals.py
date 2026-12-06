@@ -27,7 +27,9 @@ import hashlib
 import json
 from pathlib import Path
 
-from canvas import THEME
+import boards
+import themes
+from boards import SCENE as THEME  # the board (boards.py); default = IDE theme
 from paths import VISUALS_CACHE_DIR
 
 #: Bumped when either generator's pixels change for unchanged input. Folded into
@@ -72,7 +74,13 @@ CIRCUIT_PARTS: dict[str, str] = {
 def _cache_path(kind: str, payload) -> Path:
     key = hashlib.sha1(
         json.dumps(
-            {"v": DOMAIN_VERSION, "k": kind, "p": payload},
+            {
+                "v": DOMAIN_VERSION,
+                "k": kind,
+                "p": payload,
+                **themes.cache_tag(),
+                **boards.cache_tag(),
+            },
             sort_keys=True,
             ensure_ascii=False,
             default=str,
@@ -203,6 +211,11 @@ def render_mol(smiles: str, width_px: int = 900, height_px: int = 620) -> Path |
     out = _cache_path("mol", key)
     if out.is_file() and out.stat().st_size > 0:
         return out
+    if not available("mol"):
+        # Said plainly: this used to report "not a valid SMILES string" for a
+        # correct formula like O=C=O, sending the author to fix the wrong thing.
+        print("[mol] rdkit is not installed (uv sync --extra stem); drawing the plain shape")
+        return None
     mol = parse_smiles(smiles)
     if mol is None:
         print(f"[mol] not a valid SMILES string: {smiles!r}")
