@@ -34,7 +34,7 @@ from paths import VISUALS_CACHE_DIR
 
 #: Bumped when a spec's pixels change for unchanged input, so `visuals` can
 #: stamp it into the Manim cache key.
-PLOT_VERSION = 1
+PLOT_VERSION = 2
 
 KINDS = ("function", "line", "scatter", "bar")
 
@@ -235,33 +235,33 @@ def _draw(spec, series, out: Path, width_px, height_px) -> Path | None:
                 label=label or None,
             )
         elif kind == "scatter":
-            ax.scatter(xs, ys, s=70, color=color, label=label or None, zorder=3)
+            ax.scatter(xs, ys, s=140, color=color, label=label or None, zorder=3)
         else:
-            ax.plot(xs, ys, color=color, linewidth=3.2, label=label or None, solid_capstyle="round")
+            ax.plot(xs, ys, color=color, linewidth=5.5, label=label or None, solid_capstyle="round")
 
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
         ax.spines[side].set_color(muted)
-        ax.spines[side].set_linewidth(1.6)
-    ax.tick_params(colors=muted, labelsize=16, width=1.4)
+        ax.spines[side].set_linewidth(2.4)
+    ax.tick_params(colors=muted, labelsize=24, width=2.0, length=7)
     for lbl in (*ax.get_xticklabels(), *ax.get_yticklabels()):
         lbl.set_color(muted)
     if spec.get("xlabel"):
-        ax.set_xlabel(str(spec["xlabel"]), color=ink, fontsize=20, labelpad=10)
+        ax.set_xlabel(str(spec["xlabel"]), color=ink, fontsize=28, labelpad=10)
     if spec.get("ylabel"):
-        ax.set_ylabel(str(spec["ylabel"]), color=ink, fontsize=20, labelpad=10)
+        ax.set_ylabel(str(spec["ylabel"]), color=ink, fontsize=28, labelpad=10)
     if spec.get("grid"):
-        ax.grid(True, color=muted, alpha=0.22, linewidth=1.0)
+        ax.grid(True, color=muted, alpha=0.25, linewidth=1.4)
     if labelled:
-        leg = ax.legend(frameon=False, fontsize=17)
+        leg = ax.legend(frameon=False, fontsize=26, handlelength=1.6)
         for text in leg.get_texts():
             text.set_color(ink)
     # The diagram's own title already sits above the frame, so a chart title
     # here would be a second one; `caption` is offered for the rare case where
     # the plot needs naming independently of the step.
     if spec.get("caption"):
-        ax.set_title(str(spec["caption"]), color=ink, fontsize=22, pad=14)
+        ax.set_title(str(spec["caption"]), color=ink, fontsize=30, pad=14)
 
     fig.tight_layout(pad=1.2)
     fig.savefig(out, transparent=True, dpi=dpi)

@@ -14,9 +14,9 @@
   <a href=".claude/skills/tutorial-video/SKILL.md"><img src="https://img.shields.io/badge/Claude%20Code-skill-D97757" alt="Claude Code skill"></a>
 </p>
 
-<p align="center"><b>The open-source tutorial video generator: write a script, get a narrated video.</b></p>
+<p align="center"><b>Open-source AI tutorial video generator for edtech: write a script, get a narrated lesson video.</b></p>
 
-<p align="center">One JSON file in. A VS Code-style lesson out, with real code running, a real voice, and diagrams that explain.</p>
+<p align="center">One JSON file in. A coding lesson, science explainer or course video out, with real code running, a real voice, and diagrams that explain.</p>
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -28,28 +28,38 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-Scribeo turns a tutorial script into a finished video. You write what to type, what to run and what to say. Scribeo speaks the narration, types the code at a human pace in a VS Code-style editor, **runs it for real** and shows the true output, opens real browsers for frontend lessons, and draws slides, diagrams, graphs and equations with Manim for the parts that need a picture. Every step is timed to its voice, so the code appears while it is being explained.
+Scribeo turns a tutorial script into a finished educational video. You write what to type, what to run and what to say. Scribeo speaks the narration, types the code at a human pace in a VS Code-style editor, **runs it for real** and shows the true output, opens real browsers for frontend lessons, and draws slides, diagrams, graphs and equations with Manim for the parts that need a picture. Every step is timed to its voice, so the code appears while it is being explained.
 
 It is built for coding agents as much as for people: a script is plain JSON, a validator checks it before anything renders, and the [tutorial-video skill](.claude/skills/tutorial-video/SKILL.md) teaches Claude Code (or any agent) to write good ones.
 
 ## Made with Scribeo
 
-Every video below was rendered by Scribeo from one JSON script in [`examples/showcase/`](examples/showcase/scripts), about a minute each. The previews play every step of the video; click one to watch the full MP4 with sound, or [watch all six back to back](https://github.com/Hasib105/scribeo/releases/download/showcase/scribeo-showcase.mp4).
+Every video below was rendered by Scribeo from one JSON script in [`examples/showcase/`](examples/showcase/scripts), about a minute each. The previews play every step of the video; click one to watch the full MP4 with sound, or [watch all eight back to back](https://github.com/Hasib105/scribeo/releases/download/showcase/scribeo-showcase.mp4).
 
 <table>
 <tr>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/01_coding_python.mp4"><img src="docs/showcase/01_coding_python.gif" width="400" alt="Python lesson: counting words with Counter, typed and run in a Dracula-themed editor"></a><br><b>Coding lesson</b><br><sub>Python, real output · <code>dracula</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/01_coding_python.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/01_coding_python.json">script</a></sub></td>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/02_framework_fastapi.mp4"><img src="docs/showcase/02_framework_fastapi.gif" width="400" alt="FastAPI lesson: an endpoint is written, uvicorn starts, and real requests return JSON and a 422"></a><br><b>Framework lesson</b><br><sub>FastAPI with a live server · <code>tokyo-night</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/02_framework_fastapi.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/02_framework_fastapi.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/01_coding_python.mp4"><img src="docs/showcase/01_coding_python.gif" width="200" alt="Python coding tutorial video: counting words with Counter, typed and run in a Dracula-themed editor"></a><br><b>Coding lesson</b><br><sub>Python, real output<br><code>dracula</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/01_coding_python.mp4">▶ watch</a> · <a href="examples/showcase/scripts/01_coding_python.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/02_framework_fastapi.mp4"><img src="docs/showcase/02_framework_fastapi.gif" width="200" alt="FastAPI tutorial video: an endpoint is written, uvicorn starts, and real requests return JSON and a 422"></a><br><b>Framework lesson</b><br><sub>FastAPI, live server<br><code>tokyo-night</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/02_framework_fastapi.mp4">▶ watch</a> · <a href="examples/showcase/scripts/02_framework_fastapi.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/03_frontend_react.mp4"><img src="docs/showcase/03_frontend_react.gif" width="200" alt="React tutorial video: a counter component, Vite dev server, and real clicks in a browser window"></a><br><b>Frontend lesson</b><br><sub>React in a real browser<br><code>github-light</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/03_frontend_react.mp4">▶ watch</a> · <a href="examples/showcase/scripts/03_frontend_react.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/04_deploy_terraform.mp4"><img src="docs/showcase/04_deploy_terraform.gif" width="200" alt="Terraform tutorial video: init, apply, then a change that adds one server"></a><br><b>DevOps lesson</b><br><sub>Terraform init + apply<br><code>nord</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/04_deploy_terraform.mp4">▶ watch</a> · <a href="examples/showcase/scripts/04_deploy_terraform.json">script</a></sub></td>
 </tr>
 <tr>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/03_frontend_react.mp4"><img src="docs/showcase/03_frontend_react.gif" width="400" alt="React lesson: a counter component, Vite dev server, and real clicks in a browser window"></a><br><b>Frontend lesson</b><br><sub>React clicked in a real browser · <code>github-light</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/03_frontend_react.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/03_frontend_react.json">script</a></sub></td>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/04_deploy_terraform.mp4"><img src="docs/showcase/04_deploy_terraform.gif" width="400" alt="Terraform lesson: init, apply, then a change that adds one server"></a><br><b>Infrastructure</b><br><sub>Terraform init and apply · <code>nord</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/04_deploy_terraform.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/04_deploy_terraform.json">script</a></sub></td>
-</tr>
-<tr>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/05_physics_projectile.mp4"><img src="docs/showcase/05_physics_projectile.gif" width="400" alt="Physics explainer on a chalkboard: projectile motion with a diagram, the trajectory equation and three plotted throws"></a><br><b>Physics explainer</b><br><sub>Projectile motion · <code>chalkboard</code> board</sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/05_physics_projectile.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/05_physics_projectile.json">script</a></sub></td>
-<td align="center" width="50%"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/06_math_derivative.mp4"><img src="docs/showcase/06_math_derivative.gif" width="400" alt="Math explainer on a blueprint board: the derivative as a slope, with a graph, the limit definition and Python that checks it"></a><br><b>Math explainer</b><br><sub>The derivative, checked with code · <code>blueprint</code> board</sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/06_math_derivative.mp4">▶ watch with sound</a> · <a href="examples/showcase/scripts/06_math_derivative.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/05_physics_projectile.mp4"><img src="docs/showcase/05_physics_projectile.gif" width="200" alt="Physics explainer video on a chalkboard: projectile motion with a diagram, the trajectory equation and three plotted throws"></a><br><b>Physics explainer</b><br><sub>Projectile motion<br><code>chalkboard</code> board</sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/05_physics_projectile.mp4">▶ watch</a> · <a href="examples/showcase/scripts/05_physics_projectile.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/06_math_derivative.mp4"><img src="docs/showcase/06_math_derivative.gif" width="200" alt="Math explainer video on a blueprint board: the derivative as a slope, with a graph, the limit definition and Python that checks it"></a><br><b>Math explainer</b><br><sub>The derivative, checked in code<br><code>blueprint</code> board</sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/06_math_derivative.mp4">▶ watch</a> · <a href="examples/showcase/scripts/06_math_derivative.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/07_system_design_request.mp4"><img src="docs/showcase/07_system_design_request.gif" width="200" alt="System design explainer video: DNS, load balancer, app servers, cache and database, drawn as animated diagrams"></a><br><b>System design</b><br><sub>One web request, end to end<br><code>neon</code> board</sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/07_system_design_request.mp4">▶ watch</a> · <a href="examples/showcase/scripts/07_system_design_request.json">script</a></sub></td>
+<td align="center" width="25%" valign="top"><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/08_rust_borrow.mp4"><img src="docs/showcase/08_rust_borrow.gif" width="200" alt="Rust tutorial video: borrowing a vector with a reference, compiled with rustc and run"></a><br><b>Rust lesson</b><br><sub>Borrowing, compiled and run<br><code>catppuccin-mocha</code></sub><br><sub><a href="https://github.com/Hasib105/scribeo/releases/download/showcase/08_rust_borrow.mp4">▶ watch</a> · <a href="examples/showcase/scripts/08_rust_borrow.json">script</a></sub></td>
 </tr>
 </table>
+
+## Who it's for
+
+- **Edtech platforms and online course creators** who need hundreds of consistent lesson videos, and need to update one when the code changes, without re-recording.
+- **Teachers, bootcamps and universities** making programming, math, physics and computer science course material.
+- **Developer educators and YouTube channels** making coding tutorials, explainers and shorts.
+- **Docs and DevRel teams** turning a getting-started guide into a screencast that stays in sync with the code.
+- **Multilingual education**: the same lesson narrated in English, Bangla, Hindi, Spanish, Japanese and more, with the code left in English.
+
+Because every video is generated from a script, a whole course can be re-rendered after a fix, translated, or restyled with a new theme in one command. That is the part screen recording can't do.
 
 ## What you can make
 
