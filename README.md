@@ -19,6 +19,7 @@
 <p align="center">One JSON file in. A coding lesson, science explainer or course video out, with real code running, a real voice, and diagrams that explain.</p>
 
 <p align="center">
+  <a href="https://hasib105.github.io/scribeo/">Website</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#made-with-scribeo">Showcase</a> ·
   <a href="#themes">Themes</a> ·
