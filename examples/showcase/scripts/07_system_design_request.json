@@ -1,0 +1,169 @@
+{
+  "title": "What happens when you open a website",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "board": "neon",
+  "files": {
+    "notes.md": ""
+  },
+  "steps": [
+    {
+      "action": "slide",
+      "reveal": "all",
+      "slide": {
+        "title": "What happens when you open a website?",
+        "subtitle": "One request, from your phone to the database",
+        "centered": true
+      },
+      "say": "You tap a link, and a page appears in under a second. Let's follow that one request on its trip."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "flow",
+        "title": "ONE REQUEST, FIVE STOPS",
+        "nodes": [
+          {
+            "id": "phone",
+            "shape": "phone",
+            "label": "Your phone"
+          },
+          {
+            "id": "dns",
+            "shape": "dns",
+            "label": "DNS"
+          },
+          {
+            "id": "lb",
+            "shape": "load_balancer",
+            "label": "Load balancer"
+          },
+          {
+            "id": "app",
+            "shape": "servers",
+            "label": "App servers"
+          },
+          {
+            "id": "db",
+            "shape": "database",
+            "label": "Database"
+          }
+        ],
+        "edges": [
+          {
+            "from": "phone",
+            "to": "dns"
+          },
+          {
+            "from": "dns",
+            "to": "lb"
+          },
+          {
+            "from": "lb",
+            "to": "app"
+          },
+          {
+            "from": "app",
+            "to": "db"
+          }
+        ]
+      },
+      "say": "First, DNS turns the site's name into an address. The request then reaches a load balancer, which hands it to one of the app servers. The app reads what it needs from the database and sends the page back."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "hub",
+        "title": "SPREAD THE LOAD",
+        "nodes": [
+          {
+            "id": "lb",
+            "shape": "load_balancer",
+            "label": "Load balancer"
+          },
+          {
+            "id": "s1",
+            "shape": "server",
+            "label": "Server 1"
+          },
+          {
+            "id": "s2",
+            "shape": "server",
+            "label": "Server 2"
+          },
+          {
+            "id": "s3",
+            "shape": "server",
+            "label": "Server 3"
+          }
+        ],
+        "edges": [
+          {
+            "from": "lb",
+            "to": "s1"
+          },
+          {
+            "from": "lb",
+            "to": "s2"
+          },
+          {
+            "from": "lb",
+            "to": "s3"
+          }
+        ]
+      },
+      "say": "Why a load balancer? One server can only serve so many people. The load balancer spreads requests across several servers, and if one fails, the others keep the site up."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "flow",
+        "title": "A CACHE SAVES THE TRIP",
+        "nodes": [
+          {
+            "id": "app",
+            "shape": "server",
+            "label": "App"
+          },
+          {
+            "id": "cache",
+            "shape": "redis",
+            "label": "Cache"
+          },
+          {
+            "id": "db",
+            "shape": "database",
+            "label": "Database"
+          }
+        ],
+        "edges": [
+          {
+            "from": "app",
+            "to": "cache",
+            "label": "about 1 ms"
+          },
+          {
+            "from": "cache",
+            "to": "db",
+            "label": "only on a miss"
+          }
+        ]
+      },
+      "say": "The database is usually the slow part. A cache like Redis keeps popular answers in memory, so most requests stop there in about a millisecond. Only a miss goes on to the database."
+    },
+    {
+      "action": "slide",
+      "reveal": "all",
+      "slide": {
+        "title": "The trip, in short",
+        "bullets": [
+          "DNS finds the address",
+          "The load balancer shares the work",
+          "The cache answers common requests",
+          "The database keeps the truth"
+        ]
+      },
+      "say": "So: DNS finds the address, the load balancer shares the work, the cache answers the common requests, and the database keeps the truth."
+    }
+  ]
+}

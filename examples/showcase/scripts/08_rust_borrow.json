@@ -1,0 +1,38 @@
+{
+  "title": "Rust: borrowing in one minute",
+  "ide": "vscode",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "pace": "slow",
+  "theme": "catppuccin-mocha",
+  "files": {
+    "main.rs": ""
+  },
+  "steps": [
+    {
+      "action": "create",
+      "file": "main.rs",
+      "add": "fn total(prices: &Vec<u32>) -> u32 {\n    prices.iter().sum()\n}\n",
+      "say": "In Rust, a function can borrow a value instead of taking it. The ampersand in front of Vec means total only borrows the prices, and sums them."
+    },
+    {
+      "action": "type",
+      "file": "main.rs",
+      "add": "\nfn main() {\n    let prices = vec![120, 80, 250];\n    println!(\"total = {}\", total(&prices));\n",
+      "say": "In main we make a vector of prices, and pass it with an ampersand, so we lend it to total."
+    },
+    {
+      "action": "type",
+      "file": "main.rs",
+      "add": "    println!(\"still mine: {:?}\", prices);\n}\n",
+      "say": "Because we only lent it, main still owns prices, and can print them afterwards."
+    },
+    {
+      "action": "run",
+      "file": "main.rs",
+      "cmd": "./main",
+      "output": "total = 450\nstill mine: [120, 80, 250]\n",
+      "say": "Run it. The total is four hundred fifty, and the vector is still there. Borrowing lets many parts of a program read the same data, with no copy at all."
+    }
+  ]
+}

@@ -512,7 +512,8 @@ def _cache_key(diagram: dict, duration: float, title: str, fps: int) -> str:
             "v": RENDERER_VERSION,
             # 1: layouts shrink to fit and _fit_into_frame keeps every
             # diagram on screen; clips cached before that can be cut off.
-            "fit": 2,
+            # 3: icons fill their box and captions are larger.
+            "fit": 3,
             "d": diagram,
             "t": round(duration, 2),
             "title": title,
@@ -737,16 +738,20 @@ def _build_scene_class(diagram: dict, title: str, duration: float):
                         label_room = 0.25 if label else 0.0
                         icon_area_h = mh * (1.0 - label_room)
                         icon.move_to([center[0], center[1] + mh * label_room / 2, 0])
-                        if icon.width > mw * 1.1:
-                            icon.scale_to_fit_width(mw * 1.0)
-                        if icon.height > icon_area_h * 1.1:
-                            icon.scale_to_fit_height(icon_area_h * 0.95)
+                        # Fill the box both ways. Only ever shrinking left icons
+                        # at their drawn size in a roomy diagram, small next to
+                        # their own captions, and let a wide one (the load
+                        # balancer) poke past its box into the arrows.
+                        if icon.width > 1e-6 and icon.height > 1e-6:
+                            icon.scale(
+                                min(mw * 0.92 / icon.width, icon_area_h * 0.92 / icon.height)
+                            )
                         add("create", icon, 22.0, node_seq.get(nid, 0))
                         group = VGroup(icon)
                         if label:
                             lab = _stacked_text(
                                 _label_lines(label.upper(), wrap=dl.WRAP_CHARS),
-                                font_size=18,
+                                font_size=24,
                                 color=label_color,
                             )
                             _fit_mobject(lab, mw * 0.95, mh * max(label_room, 0.2) * 0.9)

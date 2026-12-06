@@ -21,8 +21,10 @@ import sys
 from pathlib import Path
 
 FPS = 10
-COLORS = 96
-WIDTH = 640
+# 128 colours keep thin diagram lines and plot labels clean; the README shows
+# each preview at 200 px, so 480 is sharp on a 2x screen and stays small.
+COLORS = 128
+WIDTH = 480
 
 
 _FF = ["ffmpeg", "-loglevel", "error", "-y"]
