@@ -1,0 +1,51 @@
+{
+  "title": "Count words with Counter",
+  "ide": "vscode",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "pace": "slow",
+  "theme": "dracula",
+  "files": {
+    "words.py": ""
+  },
+  "steps": [
+    {
+      "action": "create",
+      "file": "words.py",
+      "add": "from collections import Counter\n\n",
+      "say": "We import Counter from collections. A Counter is a dictionary that tallies things for us, which makes finding repeats in a sentence easy."
+    },
+    {
+      "action": "type",
+      "file": "words.py",
+      "add": "text = \"the cat sat on the mat the end\"\nwords = text.split()\n",
+      "say": "The text variable holds a short sentence, and split breaks it into a list called words, cutting at every space."
+    },
+    {
+      "action": "type",
+      "file": "words.py",
+      "add": "counts = Counter(words)\nprint(counts.most_common(2))\n",
+      "say": "Counter walks through the words and counts each one. most_common, with two, returns the two most frequent words and their counts."
+    },
+    {
+      "action": "run",
+      "file": "words.py",
+      "cmd": "python words.py",
+      "output": "[('the', 3), ('cat', 1)]\n",
+      "say": "The word the appears three times. Every other word appears once, so cat, the first of them, comes second."
+    },
+    {
+      "action": "type",
+      "file": "words.py",
+      "add": "\nfor word, n in counts.most_common(3):\n    print(f\"{word:<5} {'#' * n}\")\n",
+      "say": "Now a tiny bar chart. The loop takes the top three words, pads each word to five characters, and prints one hash mark for every time it was seen."
+    },
+    {
+      "action": "run",
+      "file": "words.py",
+      "cmd": "python words.py",
+      "output": "[('the', 3), ('cat', 1)]\nthe   ###\ncat   #\nsat   #\n",
+      "say": "There it is: three marks for the, and one each for cat and sat. Six lines of Python, and we can see the shape of our text."
+    }
+  ]
+}

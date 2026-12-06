@@ -186,6 +186,7 @@ A `run` step can call a project tool, not just `python file.py`:
 | `npm test`, `npm run build`, `node --test` | `package.json` (npm only) |
 | `go test ./...` | — |
 | `cargo test`, `cargo run` | `Cargo.toml` |
+| `terraform init`, `terraform plan`, `terraform apply -auto-approve` | a `.tf` file; set `"workspace": true` so state carries between steps. Needs `terraform` on PATH. Provisioners, `external` and `http` data sources are refused. |
 
 Arguments are forwarded to the tool as written; any that point outside the
 work dir (`../x`, `/etc`, `C:\\x`) are refused. A tool that isn't installed is

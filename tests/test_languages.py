@@ -272,6 +272,26 @@ def test_tools_still_refuse_shell_metacharacters():
         assert plan is None, cmd
 
 
+def test_terraform_is_a_tool_with_a_gate():
+    files = {"main.tf": 'variable "n" {\n  default = 2\n}\n'}
+    lang = languages.for_filename("main.tf")
+    assert lang is not None and lang.name == "terraform"
+    assert languages.lexer_name("prod.tfvars") == "terraform"
+    for cmd in ("terraform init", "terraform apply -auto-approve -var servers=3"):
+        plan, why = languages.resolve_command(cmd, files)
+        assert plan is not None and plan.toolchain.passthrough, (cmd, why)
+    plan, _ = languages.resolve_command("terraform apply -var-file=../../etc/x", files)
+    assert plan is None
+    # Blocks that hand the host a shell or the network are refused.
+    for src in (
+        'resource "terraform_data" "x" {\n  provisioner "local-exec" { command = "id" }\n}',
+        'data "external" "x" { program = ["sh"] }',
+        'data "http" "x" { url = "https://example.com" }',
+    ):
+        assert languages.check_source("main.tf", src) is not None, src
+    assert languages.check_source("main.tf", 'resource "terraform_data" "web" {}') is None
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

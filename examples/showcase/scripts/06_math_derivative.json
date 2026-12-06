@@ -1,0 +1,94 @@
+{
+  "title": "The derivative is a slope",
+  "ide": "vscode",
+  "voice": "deepgram:aura-2-odysseus-en",
+  "language": "en",
+  "pace": "slow",
+  "board": "blueprint",
+  "theme": "one-dark",
+  "files": {
+    "slope.py": ""
+  },
+  "steps": [
+    {
+      "action": "slide",
+      "reveal": "all",
+      "slide": {
+        "title": "The Derivative",
+        "subtitle": "How steep is a curve at one point?",
+        "centered": true
+      },
+      "say": "A straight line has one steepness everywhere. A curve does not. The derivative tells us how steep a curve is at a single point."
+    },
+    {
+      "action": "diagram",
+      "diagram": {
+        "layout": "auto",
+        "title": "Y = X² AND ITS TANGENT AT X = 1",
+        "nodes": [
+          {
+            "id": "p",
+            "shape": "plot",
+            "label": "",
+            "plot": {
+              "kind": "function",
+              "domain": [
+                -0.5,
+                2.5
+              ],
+              "xlabel": "x",
+              "ylabel": "y",
+              "grid": true,
+              "series": [
+                {
+                  "expr": "x**2",
+                  "label": "y = x²"
+                },
+                {
+                  "expr": "2*x - 1",
+                  "label": "tangent, slope 2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "say": "Here is y equals x squared. The straight line just touches the curve at x equals one. Its slope, two, is the derivative at that point."
+    },
+    {
+      "action": "math",
+      "math": {
+        "formula": "f'(x) = \\lim_{h \\to 0} \\frac{f(x+h) - f(x)}{h}",
+        "caption": "Rise over run, for a smaller and smaller run h"
+      },
+      "say": "To find it, take two points on the curve a tiny distance h apart, divide the rise by the run, and let h shrink towards zero."
+    },
+    {
+      "action": "create",
+      "file": "slope.py",
+      "add": "def f(x):\n    return x ** 2\n\n",
+      "say": "Let's check it with code. The function f returns x squared."
+    },
+    {
+      "action": "type",
+      "file": "slope.py",
+      "add": "for h in [0.1, 0.01, 0.001]:\n    print(h, round((f(1 + h) - f(1)) / h, 4))\n",
+      "say": "The loop tries three smaller and smaller values of h, and prints rise over run at x equals one for each, rounded to four places."
+    },
+    {
+      "action": "run",
+      "file": "slope.py",
+      "cmd": "python slope.py",
+      "output": "0.1 2.1\n0.01 2.01\n0.001 2.001\n",
+      "say": "Two point one, two point zero one, two point zero zero one. As h shrinks, the slope closes in on exactly two."
+    },
+    {
+      "action": "math",
+      "math": {
+        "formula": "\\frac{d}{dx}\\,x^2 = 2x",
+        "caption": "At x = 1, the slope is 2"
+      },
+      "say": "That is the rule: the derivative of x squared is two x. At x equals one, the slope is two, just as the code showed."
+    }
+  ]
+}

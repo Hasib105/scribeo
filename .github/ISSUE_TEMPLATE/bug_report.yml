@@ -1,0 +1,34 @@
+name: Bug report
+description: Something renders wrong, crashes, or the validator gets it wrong
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead. A frame grab helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: script
+    attributes:
+      label: Smallest script that shows it
+      description: The JSON script (or the steps that matter).
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command you ran
+      placeholder: uv run render.py my-course/01_intro
+  - type: textarea
+    id: log
+    attributes:
+      label: Error or log output
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: OS, Python version and Scribeo commit
+      placeholder: Ubuntu 24.04, Python 3.12, 5045a0b
