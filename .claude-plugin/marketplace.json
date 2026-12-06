@@ -1,0 +1,17 @@
+{
+  "name": "scribeo",
+  "owner": {
+    "name": "Hasib105",
+    "url": "https://github.com/Hasib105"
+  },
+  "description": "Scribeo video skills for Claude Code: narrated tutorial and explainer videos from one JSON script.",
+  "plugins": [
+    {
+      "name": "scribeo",
+      "source": "./",
+      "description": "Make narrated coding lessons, framework and frontend tutorials, math and science explainers, and system design videos from one JSON script: real code runs, VS Code-style typing, Manim diagrams and plots, TTS voices.",
+      "homepage": "https://github.com/Hasib105/scribeo",
+      "license": "MIT"
+    }
+  ]
+}

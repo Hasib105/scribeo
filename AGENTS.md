@@ -22,7 +22,8 @@ tests/                   pytest; tests/golden_frames.json is the pixel baseline
 tools/                   gallery and README preview generators
 examples/                committed demo scripts (quickstart, showcase)
 docs/                    guide, logo, gallery images
-.claude/skills/          authoring skills (canonical); .agents/skills/ points here
+skills/                  published agent skills (npx skills add / Claude Code plugin)
+.claude-plugin/          Claude Code plugin + marketplace manifest
 ```
 
 ## Where generated files go: the one rule
@@ -104,11 +105,16 @@ say so in the commit.
 Read the matching skill in full before writing or editing any script under
 `projects/<slug>/scripts/`:
 
-- Tutorials, masterclasses, explainers: [.claude/skills/tutorial-video/SKILL.md](.claude/skills/tutorial-video/SKILL.md)
+- Tutorials, masterclasses, explainers: [skills/scribeo/SKILL.md](skills/scribeo/SKILL.md)
   with its references (shape catalog, validator codes, masterclass template)
 - 9:16 shorts: [.claude/skills/shorts/SKILL.md](.claude/skills/shorts/SKILL.md)
 
-`.claude/skills/` is canonical. Agents that only scan `.agents/skills/` (Codex,
-opencode) find a pointer there with the frontmatter they need; never copy rules
-into a pointer. Every `SKILL.md` needs YAML frontmatter with `name` (matching
-its folder) and `description`.
+`skills/` holds the **published** skills: `npx skills add Hasib105/scribeo` and
+the Claude Code plugin (`.claude-plugin/`) install from there, so a published
+skill must work outside a checkout (it calls `uvx --from git+…` when there is no
+`src/scribeo/`). `.claude/skills/` and `.agents/skills/` hold pointers to it for
+agents working in this repo, plus repo-only skills such as `shorts`; never copy
+rules into a pointer. Every `SKILL.md` needs YAML frontmatter with `name`
+(matching its folder) and `description`. Bump `version` in
+`.claude-plugin/plugin.json` when a published skill changes, so plugin users
+get the update.

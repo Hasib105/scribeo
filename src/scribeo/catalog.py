@@ -11,7 +11,7 @@ back into fiction without a test failure.
 Consumed by:
   - validate_script.py   (E-SHAPE / E-SHAPE-DEAD)
   - gen_script.py         (replaces ~160 lines of hand-written shape prose)
-  - .claude/skills/tutorial-video/references/shapes.md (generated, see catalog_markdown())
+  - skills/scribeo/references/shapes.md (generated, see catalog_markdown())
 """
 
 from __future__ import annotations

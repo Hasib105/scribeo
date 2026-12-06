@@ -11,7 +11,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+">
   <a href="https://docs.astral.sh/uv/"><img src="https://img.shields.io/badge/built%20with-uv-DE5FE9" alt="Built with uv"></a>
-  <a href=".claude/skills/tutorial-video/SKILL.md"><img src="https://img.shields.io/badge/Claude%20Code-skill-D97757" alt="Claude Code skill"></a>
+  <a href="#give-your-coding-agent-the-skill-recommended"><img src="https://img.shields.io/badge/agent%20skill-npx%20skills%20add-D97757" alt="Agent skill: npx skills add Hasib105/scribeo"></a>
 </p>
 
 <p align="center"><b>Open-source AI tutorial video generator for edtech: write a script, get a narrated lesson video.</b></p>
@@ -24,13 +24,13 @@
   <a href="#themes">Themes</a> ·
   <a href="#boards">Boards</a> ·
   <a href="docs/guide.md">Guide</a> ·
-  <a href=".claude/skills/tutorial-video/SKILL.md">Script reference</a> ·
+  <a href="skills/scribeo/SKILL.md">Script reference</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 Scribeo turns a tutorial script into a finished educational video. You write what to type, what to run and what to say. Scribeo speaks the narration, types the code at a human pace in a VS Code-style editor, **runs it for real** and shows the true output, opens real browsers for frontend lessons, and draws slides, diagrams, graphs and equations with Manim for the parts that need a picture. Every step is timed to its voice, so the code appears while it is being explained.
 
-It is built for coding agents as much as for people: a script is plain JSON, a validator checks it before anything renders, and the [tutorial-video skill](.claude/skills/tutorial-video/SKILL.md) teaches Claude Code (or any agent) to write good ones.
+It is built for coding agents as much as for people: a script is plain JSON, a validator checks it before anything renders, and the [scribeo skill](skills/scribeo/SKILL.md) teaches Claude Code, Codex, Cursor or any agent to write good ones: `npx skills add Hasib105/scribeo`.
 
 ## Made with Scribeo
 
@@ -77,26 +77,46 @@ Because every video is generated from a script, a whole course can be re-rendere
 
 ## Quick start
 
-### With a coding agent (recommended)
+Using Claude Code, Codex, Cursor, Gemini CLI or another coding agent? Install the skill once, then ask your agent for a video. All it needs on your machine is [uv](https://docs.astral.sh/uv/): the skill runs Scribeo with `uvx`, so there is nothing to clone.
 
-Open this repository in [Claude Code](https://claude.com/claude-code). The [tutorial-video skill](.claude/skills/tutorial-video/SKILL.md) is picked up automatically, so you can just ask:
+### Give your coding agent the skill (recommended)
 
-> _Make a one-minute video that teaches Python's `Counter`, with the dracula theme, then validate and render it._
+```bash
+npx skills add Hasib105/scribeo
+```
 
-The agent writes `projects/<slug>/scripts/<name>.json`, runs the validator, fills in real outputs and renders the video. Other agents can read the same skill file.
+### Claude Code plugin
+
+```bash
+claude plugin marketplace add Hasib105/scribeo
+claude plugin install scribeo@scribeo
+```
+
+Then just ask:
+
+> _Make a one-minute video that teaches Python's `Counter`, with the dracula theme._
+
+The agent writes the script, fills in the real output of every run, validates it and renders the MP4 in your current folder (`projects/<slug>/videos/`). The skill is [`skills/scribeo/SKILL.md`](skills/scribeo/SKILL.md).
 
 ### By hand
 
+Run it without installing anything (uv fetches Python and the dependencies):
+
 ```bash
-git clone https://github.com/Hasib105/scribeo && cd scribeo
-uv sync                       # renderer + the free default voices
-uv run scribeo new my-course  # scaffold projects/my-course/
+uvx --from git+https://github.com/Hasib105/scribeo scribeo new my-course
 # write projects/my-course/scripts/01_hello.json, then:
-uv run scribeo validate projects/my-course/scripts/01_hello.json --fill-outputs
-uv run scribeo render my-course/01_hello   # -> projects/my-course/videos/01_hello.mp4
+uvx --from git+https://github.com/Hasib105/scribeo scribeo validate projects/my-course/scripts/01_hello.json --fill-outputs
+uvx --from git+https://github.com/Hasib105/scribeo scribeo render my-course/01_hello
 ```
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/) and FFmpeg. Optional extras: `--extra tts-cloud` (Deepgram and Gemini voices), `--extra browser` (frontend lessons), `--extra stem` (circuits and molecules), `--extra llm` (`scribeo gen`). A 30-second example to try first is in [`examples/quickstart/`](examples/quickstart).
+Or install the `scribeo` command for good, with the extras you want:
+
+```bash
+uv tool install 'scribeo[tts-cloud,browser,stem] @ git+https://github.com/Hasib105/scribeo'
+scribeo render my-course/01_hello            # -> projects/my-course/videos/01_hello.mp4
+```
+
+Extras: `tts-cloud` (Deepgram and Gemini voices), `browser` (frontend lessons), `stem` (circuits and molecules), `llm` (`scribeo gen`). Without a voice key the narration uses the free Edge voices. A 30-second example to try first is in [`examples/quickstart/`](examples/quickstart). To work on Scribeo itself, clone it and see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A script is short. This is the start of the coding demo above:
 

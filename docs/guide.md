@@ -3,7 +3,7 @@
 The full reference behind the [README](../README.md): where files go, every
 view, what runs, frameworks, the script format and the checks. The step-by-step
 authoring rules (narration, pacing, validator codes) are in the
-[tutorial-video skill](../.claude/skills/tutorial-video/SKILL.md).
+[scribeo skill](../skills/scribeo/SKILL.md).
 
 - [Repo layout](#repo-layout--where-things-go)
 - [View modes](#view-modes)
@@ -87,7 +87,7 @@ uv run scribeo render demo/stateless
 
 Full shape catalog (120 names, verified against the renderer by
 `tests/test_catalog_sync.py`): `catalog.py`, or the generated
-`.claude/skills/tutorial-video/references/shapes.md`. An unknown shape name is
+`skills/scribeo/references/shapes.md`. An unknown shape name is
 refused by the validator (`E-SHAPE`). For anything outside the catalog, use
 `icon:<concept>`, `plot`, `circuit` or `mol:<SMILES>`.
 
@@ -150,7 +150,7 @@ machine into `.cache/envs/`, and every CLI they bring (`flask`, `uvicorn`,
 `django-admin`, `vitest`) becomes a valid `run`/`serve` command. Presets in
 `stacks/` (`django`, `fastapi`, `express`, `react-vite`, …) are optional
 shortcuts with a default version and notes. Details:
-[the tutorial-video skill](../.claude/skills/tutorial-video/SKILL.md#stacks--any-framework-no-engine-code-no-new-files).
+[the scribeo skill](../skills/scribeo/SKILL.md#stacks--any-framework-no-engine-code-no-new-files).
 
 ## Install
 
@@ -226,7 +226,7 @@ uv run scribeo validate projects/<slug>/scripts/<stem>.json --fill-outputs  # wr
 Hard-fails on fabricated terminal output, narration/code mismatches, unknown
 shape names, and (with `--execute`) scripted output that disagrees with what
 the code actually prints. See
-`.claude/skills/tutorial-video/references/validator-codes.md` for every
+`skills/scribeo/references/validator-codes.md` for every
 code. `scribeo gen` runs this automatically and does one Groq repair
 round-trip on errors before writing the file.
 

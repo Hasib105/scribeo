@@ -47,7 +47,7 @@
         "bullets": [
           "Edit examples/quickstart/scripts/01_hello_scribeo.json",
           "Render: SYNC_VIDEO_PROJECTS=examples uv run scribeo render quickstart",
-          "Read .claude/skills/tutorial-video/SKILL.md for every step type"
+          "Read skills/scribeo/SKILL.md for every step type"
         ]
       }
     }
