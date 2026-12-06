@@ -89,14 +89,14 @@ The agent writes `projects/<slug>/scripts/<name>.json`, runs the validator, fill
 
 ```bash
 git clone https://github.com/Hasib105/scribeo && cd scribeo
-uv sync                                      # renderer + the free default voices
-uv run render.py --new my-course             # scaffold projects/my-course/
+uv sync                       # renderer + the free default voices
+uv run scribeo new my-course  # scaffold projects/my-course/
 # write projects/my-course/scripts/01_hello.json, then:
-uv run validate_script.py projects/my-course/scripts/01_hello.json --fill-outputs
-uv run render.py my-course/01_hello          # -> projects/my-course/videos/01_hello.mp4
+uv run scribeo validate projects/my-course/scripts/01_hello.json --fill-outputs
+uv run scribeo render my-course/01_hello   # -> projects/my-course/videos/01_hello.mp4
 ```
 
-Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/) and FFmpeg. Optional extras: `--extra tts-cloud` (Deepgram and Gemini voices), `--extra browser` (frontend lessons), `--extra stem` (circuits and molecules), `--extra llm` (`gen_script.py`). A 30-second example to try first is in [`examples/quickstart/`](examples/quickstart).
+Requirements: Python 3.12+, [uv](https://docs.astral.sh/uv/) and FFmpeg. Optional extras: `--extra tts-cloud` (Deepgram and Gemini voices), `--extra browser` (frontend lessons), `--extra stem` (circuits and molecules), `--extra llm` (`scribeo gen`). A 30-second example to try first is in [`examples/quickstart/`](examples/quickstart).
 
 A script is short. This is the start of the coding demo above:
 
@@ -122,7 +122,7 @@ Leave `output` empty and `--fill-outputs` writes what the code really prints.
 
 ## Themes
 
-Ten colour themes for the editor, terminal, syntax and browser frame. Pick one with `"theme"` in a script, or `--theme` for one run (`uv run render.py --themes` lists them).
+Ten colour themes for the editor, terminal, syntax and browser frame. Pick one with `"theme"` in a script, or `--theme` for one run (`uv run scribeo themes` lists them).
 
 | | |
 | --- | --- |
@@ -132,7 +132,7 @@ Ten colour themes for the editor, terminal, syntax and browser frame. Pick one w
 | ![tokyo-night](docs/themes/tokyo-night.png) `tokyo-night` | ![catppuccin-mocha](docs/themes/catppuccin-mocha.png) `catppuccin-mocha` |
 | ![nord](docs/themes/nord.png) `nord` | ![gruvbox-dark](docs/themes/gruvbox-dark.png) `gruvbox-dark` |
 
-Each theme is one JSON file; [`themes/README.md`](themes/README.md) shows how to add your own.
+Each theme is one JSON file; [`src/scribeo/themes/README.md`](src/scribeo/themes/README.md) shows how to add your own.
 
 ## Boards
 
@@ -146,7 +146,7 @@ Slides, diagrams, graphs and equations have their own look, separate from the ed
 | ![classic](docs/boards/classic.jpg) `classic` | ![minimal](docs/boards/minimal.jpg) `minimal` |
 | ![gradient](docs/boards/gradient.jpg) `gradient` | ![theme](docs/boards/theme.jpg) `theme` (default) |
 
-Each board brings a background, colours and a bundled open-licence font; see [`boards/README.md`](boards/README.md).
+Each board brings a background, colours and a bundled open-licence font; see [`src/scribeo/boards/README.md`](src/scribeo/boards/README.md).
 
 ## How it works
 
@@ -154,7 +154,7 @@ Each board brings a background, colours and a bundled open-licence font; see [`b
 2. **Code at a human pace.** The editor types the step's code within that time, with syntax highlighting, tabs, a file tree and a terminal that slides in for output.
 3. **Real execution.** `run`, `serve`, `request` and `browser` steps really run, behind a safety gate, and the video shows what actually happened.
 4. **Pictures when they help.** `slide`, `diagram`, `math`, `whiteboard` and `listing` steps render through Manim. Diagram nodes are laid out for you and always fit the frame.
-5. **Checked before it renders.** `validate_script.py` refuses made-up output, narration that talks about code not on screen yet, unknown shapes, themes and boards.
+5. **Checked before it renders.** `scribeo validate` refuses made-up output, narration that talks about code not on screen yet, unknown shapes, themes and boards.
 
 Everything is cached by content, so changing one step re-renders one step. The full guide is in [`docs/guide.md`](docs/guide.md): repo layout, every view, languages, frameworks, the script format and the checks.
 
@@ -164,4 +164,4 @@ Bug reports, new themes, boards, languages and stack presets are all welcome. Re
 
 ## License
 
-[MIT](LICENSE). The bundled file icons are from the [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT, see [icons/LICENSE](icons/LICENSE)); the board fonts are under the SIL Open Font License (see [fonts/](fonts)).
+[MIT](LICENSE). The bundled file icons are from the [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme) (MIT, see [src/scribeo/icons/LICENSE](src/scribeo/icons/LICENSE)); the board fonts are under the SIL Open Font License (see [src/scribeo/fonts/](src/scribeo/fonts)).

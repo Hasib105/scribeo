@@ -18,15 +18,11 @@ from __future__ import annotations
 
 import copy
 import importlib.util
-import os
-import sys
 import tempfile
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import code_runner as cr
-import validate_script as vs
-from workspace import Workspace
+from scribeo import code_runner as cr
+from scribeo import validate_script as vs
+from scribeo.workspace import Workspace
 
 MAKE_DB = {
     "init_db.py": (

@@ -10,12 +10,11 @@ import sys
 
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("SYNC_VIDEO_GPU", "0")
 
-import code_runner as cr
-import sync_video_gen as s
-from workspace import Workspace, activation_request
+from scribeo import code_runner as cr
+from scribeo import sync_video_gen as s
+from scribeo.workspace import Workspace, activation_request
 
 SHOW = {"show.py": "import sys\nprint(sys.prefix)\n"}
 
@@ -91,7 +90,7 @@ def test_the_prompt_names_the_active_venv():
 
 
 def test_a_script_gets_the_same_workspace_directory_every_time():
-    import stacks
+    from scribeo import stacks
 
     data = {"title": "stable", "workspace": True, "steps": []}
     first = stacks.open_workspace(data)

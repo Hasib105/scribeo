@@ -3559,7 +3559,7 @@ wheels = [
 [[package]]
 name = "scribeo"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "edge-tts" },
     { name = "imageio-ffmpeg" },

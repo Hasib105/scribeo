@@ -14,23 +14,17 @@ Run directly: `python tests/test_browser.py`.
 
 from __future__ import annotations
 
-import os
-import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import browser
-import browser_view
-import code_runner as cr
-import stacks
-import validate_script as vs
-from canvas import HEIGHT, WIDTH
-from workspace import Workspace
+from scribeo import browser, browser_view, stacks
+from scribeo import code_runner as cr
+from scribeo import validate_script as vs
+from scribeo.canvas import HEIGHT, WIDTH
+from scribeo.workspace import Workspace
 
 PAGE = """<!doctype html><html><body style="font-family:sans-serif">
 <h1 id="title">Count: 0</h1>

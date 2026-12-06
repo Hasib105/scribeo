@@ -1,11 +1,6 @@
 """A new top-level part of a file starts one blank line below the last."""
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import script_model as sm
+from scribeo import script_model as sm
 
 
 def _adds(*chunks, files=None):

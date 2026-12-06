@@ -12,12 +12,7 @@ Run directly: `python tests/test_workspace_seed.py`.
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import script_model as sm
+from scribeo import script_model as sm
 
 COURSE = {
     "title": "Course",

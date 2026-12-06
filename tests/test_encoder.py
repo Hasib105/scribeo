@@ -8,14 +8,9 @@ with `Unrecognized option 'cq'`. It now test-encodes with MoviePy's binary.
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import moviepy.config
 
-import sync_video_gen as svg
+from scribeo import sync_video_gen as svg
 
 
 def test_no_working_nvenc_means_libx264(monkeypatch):

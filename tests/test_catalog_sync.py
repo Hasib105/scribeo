@@ -10,11 +10,8 @@ from __future__ import annotations
 
 import ast
 import os
-import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import catalog
+from scribeo import catalog
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -31,7 +28,7 @@ def _string_literals(node) -> list[str]:
 
 
 def _implemented_in_manim_engine() -> set[str]:
-    path = os.path.join(ROOT, "manim_engine.py")
+    path = os.path.join(ROOT, "src", "scribeo", "manim_engine.py")
     tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
     names: set[str] = set()
 
@@ -60,7 +57,7 @@ def _implemented_in_manim_engine() -> set[str]:
 
 
 def _implemented_in_manim_icons() -> set[str]:
-    path = os.path.join(ROOT, "manim_icons.py")
+    path = os.path.join(ROOT, "src", "scribeo", "manim_icons.py")
     tree = ast.parse(open(path, encoding="utf-8").read(), filename=path)
     names: set[str] = set()
 
@@ -110,7 +107,7 @@ def main() -> int:
             f"{sorted(dead_but_cataloged)}"
         )
 
-    engine_path = os.path.join(ROOT, "manim_engine.py")
+    engine_path = os.path.join(ROOT, "src", "scribeo", "manim_engine.py")
     engine_tree = ast.parse(open(engine_path, encoding="utf-8").read(), filename=engine_path)
     has_builtin_shapes_const = any(
         isinstance(n, ast.Assign)

@@ -8,14 +8,11 @@ and played whatever an earlier render had left in the assets directory.
 """
 
 import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-import speech
-from sync_video_gen import audio_path_for, purge_stale_audio
+from scribeo import speech
+from scribeo.sync_video_gen import audio_path_for, purge_stale_audio
 
 # (voice, language) pairs whose routing differs with and without the language.
 ROUTING_CASES = [

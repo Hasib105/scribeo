@@ -11,11 +11,12 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+from scribeo import (
+    themes,
+    validate_script,
+)
 
-import themes  # noqa: E402
-import validate_script  # noqa: E402
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _luminance(rgb):
@@ -155,7 +156,11 @@ def test_renderer_process_uses_the_theme():
     """canvas.py resolves the theme at import, so check it in a fresh process."""
     env = {**os.environ, themes.ENV_VAR: "github-light"}
     out = subprocess.run(
-        [sys.executable, "-c", "import canvas; print(canvas.BG, canvas.ACTIVE_THEME.name)"],
+        [
+            sys.executable,
+            "-c",
+            "from scribeo import canvas; print(canvas.BG, canvas.ACTIVE_THEME.name)",
+        ],
         env=env,
         cwd=str(ROOT),
         capture_output=True,

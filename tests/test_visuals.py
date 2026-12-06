@@ -5,18 +5,10 @@ its vendored and cached layers, which is also the contract that matters most: a
 machine with no network must still render, just without the long tail.
 """
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 import pytest
 
-import catalog
-import diagram_layout as dl
-import icon_pack
-import plots
-import visuals
+from scribeo import catalog, icon_pack, plots, visuals
+from scribeo import diagram_layout as dl
 
 
 @pytest.fixture(autouse=True)
@@ -232,7 +224,7 @@ def test_circuit_and_mol_get_panel_sized_boxes():
 
 
 def test_version_key_covers_the_domain_generators(monkeypatch):
-    import domain_visuals
+    from scribeo import domain_visuals
 
     before = visuals.version_key()
     monkeypatch.setattr(domain_visuals, "DOMAIN_VERSION", 99)
@@ -241,7 +233,7 @@ def test_version_key_covers_the_domain_generators(monkeypatch):
 
 @pytest.mark.parametrize("smiles", ["c1ccccc1", "CCO", "CC(=O)Oc1ccccc1C(=O)O"])
 def test_real_smiles_parse(smiles):
-    import domain_visuals
+    from scribeo import domain_visuals
 
     pytest.importorskip("rdkit")
     assert domain_visuals.parse_smiles(smiles) is not None
@@ -249,7 +241,7 @@ def test_real_smiles_parse(smiles):
 
 @pytest.mark.parametrize("bad", ["not-a-molecule", "C(((", "", "   "])
 def test_a_bad_smiles_is_rejected_rather_than_drawn(bad):
-    import domain_visuals
+    from scribeo import domain_visuals
 
     pytest.importorskip("rdkit")
     assert domain_visuals.parse_smiles(bad) is None
@@ -260,7 +252,7 @@ def test_an_unknown_circuit_part_is_refused_not_guessed():
     """The part map is explicit rather than `getattr(elm, name.title())`, which
     would accept any attribute of the module — the same 'prompt advertises
     fiction' failure catalog.py exists to prevent."""
-    import domain_visuals
+    from scribeo import domain_visuals
 
     pytest.importorskip("schemdraw")
     assert domain_visuals.render_circuit({"parts": [{"type": "flux-capacitor"}]}) is None
@@ -269,7 +261,7 @@ def test_an_unknown_circuit_part_is_refused_not_guessed():
 
 
 def test_a_circuit_renders_a_real_file():
-    import domain_visuals
+    from scribeo import domain_visuals
 
     pytest.importorskip("schemdraw")
     out = domain_visuals.render_circuit(
@@ -284,7 +276,7 @@ def test_a_circuit_renders_a_real_file():
 def test_every_advertised_circuit_part_is_a_real_schemdraw_element():
     """The prompt lists these names. One that isn't a real element would be
     advertised fiction — and would only fail at render time."""
-    import domain_visuals
+    from scribeo import domain_visuals
 
     pytest.importorskip("schemdraw")
     import schemdraw.elements as elm  # pyright: ignore[reportMissingImports]

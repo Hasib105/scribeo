@@ -5,8 +5,8 @@ script; render any of them yourself:
 
 ```bash
 uv sync --extra tts-cloud --extra browser      # Deepgram voice, browser steps
-SYNC_VIDEO_PROJECTS=examples uv run render.py showcase                     # all eight
-SYNC_VIDEO_PROJECTS=examples uv run render.py showcase/05_physics_projectile  # one
+SYNC_VIDEO_PROJECTS=examples uv run scribeo render showcase                     # all eight
+SYNC_VIDEO_PROJECTS=examples uv run scribeo render showcase/05_physics_projectile  # one
 ```
 
 | Script | Shows | Needs |

@@ -16,12 +16,7 @@ Run directly: `python tests/test_validator_latex.py`.
 
 from __future__ import annotations
 
-import os
-import sys
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from validate_script import _LATEX_RE
+from scribeo.validate_script import _LATEX_RE
 
 # Correct Python that must never be flagged. Written as concatenations of a
 # real backslash so the intent survives any future reformatting of this file.
