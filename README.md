@@ -2,7 +2,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="docs/logo/light.svg">
-    <img alt="Scribeo" src="docs/logo/light.svg" width="440">
+    <img alt="Scribeo" src="docs/logo/light.svg" width="380">
   </picture>
 </p>
 

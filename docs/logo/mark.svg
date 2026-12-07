@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="160" viewBox="0 -32 128 160" role="img" aria-label="Scribeo">
-  <mask id="m"><rect x="0" y="-40" width="128" height="200" fill="#fff"/><path d="M30 46 L47 64 L30 82" fill="none" stroke="#000" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M62 45 L62 83 L94 64 Z" fill="#000" stroke="#000" stroke-width="8" stroke-linejoin="round"/><g fill="#000" stroke="#000" stroke-width="14" transform="translate(0,-2)"><path d="M64 -20 L118 2 L64 24 L10 2 Z" stroke-linejoin="round"/><path d="M36 10 L36 26 Q64 40 92 26 L92 10 L64 22 Z"/></g></mask>
-  <rect width="128" height="128" rx="30" fill="#16161D" mask="url(#m)"/>
-  <g fill="#16161D" stroke="#16161D"><g transform="translate(0,-2)"><path d="M64 -20 L118 2 L64 24 L10 2 Z" stroke-linejoin="round"/><path d="M36 10 L36 26 Q64 40 92 26 L92 10 L64 22 Z"/></g></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 12 92 76" width="92" height="76" role="img" aria-label="Scribeo"><polyline points="36,24 13,50 36,76" fill="none" stroke="#93C5FD" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/><polygon points="52,26 88,50 52,74" fill="#2563EB" stroke="#2563EB" stroke-width="8" stroke-linejoin="round"/></svg>
